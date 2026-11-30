@@ -2310,12 +2310,17 @@ export class Service {
       return void res.end(JSON.stringify({ reindexed: count, supersede_edges: audit.edges, domain_indexes: dIdx.expected.length }));
     }
 
-    // Rebuild EVERY vector of one root under the sidecar's CURRENT model
+    // Rebuild every vector of one root under the sidecar's CURRENT model
     // (2026-10-28): switching the embedding model strands all existing
     // vectors — allPageVectors() filters by model, so history silently drops
-    // out of recall. This is the deliberate-switch tool: wipe the derived
-    // store, re-embed fact/experience pages in batches, write under the
-    // guard. Derived data only — markdown truth untouched.
+    // out of recall. This is the deliberate-switch tool. Derived data only —
+    // markdown truth untouched.
+    //
+    // Loss rule (2026-12-01): a vector is only ever replaced by a freshly
+    // built one. The old store is never wiped — a failed batch or a page past
+    // the cap keeps whatever vector it had (degraded recall beats no recall,
+    // and a partial run must never shrink the corpus). A root with more pages
+    // than the cap is refused (413) and nothing is written.
     if (path === "/admin/reembed" && req.method === "POST") {
       let rootKey: string;
       if (scope.kind === "runner" || scope.kind === "platform") {
@@ -2332,14 +2337,24 @@ export class Service {
       }
       const root = this.rootForKey(rootKey);
       const max = Math.max(1, Number(process.env.FD_MEMORY_REEMBED_MAX_PAGES ?? 2000));
+      const total = (root.db.db.prepare(
+        "SELECT COUNT(*) AS n FROM pages WHERE type IN ('fact','experience')",
+      ).get() as { n: number }).n;
       const rows = root.db.db.prepare(
         "SELECT path, title, body FROM pages WHERE type IN ('fact','experience') ORDER BY updated_at DESC LIMIT ?",
       ).all(max) as Array<{ path: string; title: string; body: string }>;
-      // Compute-then-commit (2026-10-28 production lesson): the first run
-      // deleted the derived store upfront and an upstream 502 left the root
-      // with ZERO vectors. Embed EVERYTHING first; only a fully successful
-      // run swaps the store. A partial failure keeps the old (off-model)
-      // vectors — degraded recall beats no recall.
+      // Cap is honest: a run that cannot cover every page refuses outright —
+      // the old shape rebuilt the first `max` and DELETEd the rest, so pages
+      // past the cap lost their vectors permanently.
+      if (total > rows.length) {
+        noteVectorEvent("reembed_runs");
+        res.writeHead(413, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ rootKey, error: "page_cap_exceeded", pages: total, cap: max, reembedded: 0, failed: 0, committed: false }));
+      }
+      // Compute-then-commit (2026-10-28 production lesson): an upstream 502
+      // once left the root with ZERO vectors. Any failure aborts BEFORE the
+      // store is touched; pages whose batch never succeeded keep their old
+      // (possibly off-model) vector.
       let model = "";
       const built: Array<{ path: string; vector: Float32Array }> = [];
       let failed = 0;
@@ -2349,23 +2364,18 @@ export class Service {
         const texts = batch.map((r) => `${r.title}\n${String(r.body ?? "").replace(/\s+/g, " ").slice(0, 800)}`);
         try {
           const out = await sidecarEmbed(process.env, texts, fetch);
-          if (!out.model) { failed += batch.length; continue; }
+          if (!out.model) throw new Error("embed returned no model");
           model = out.model;
           for (let j = 0; j < batch.length; j++) {
             const vec = out.vectors[j];
-            if (vec) built.push({ path: batch[j].path, vector: new Float32Array(vec) });
-            else failed += 1;
+            built.push({ path: batch[j].path, vector: new Float32Array(vec) });
           }
-        } catch {
-          failed += batch.length;
-          if (!model) {
-            // The very first batch failing usually means the lane is down —
-            // keep the old store rather than half-rebuilding.
-            noteVectorEvent("reembed_runs");
-            console.warn(`[reembed] ${rootKey}: embed lane down at batch ${i / BATCH} — old vectors KEPT`);
-            res.writeHead(200, { "content-type": "application/json" });
-            return void res.end(JSON.stringify({ rootKey, model: "", reembedded: 0, failed, cap: max, committed: false, note: "embed lane unavailable; existing vectors kept" }));
-          }
+        } catch (e) {
+          failed = rows.length - built.length;
+          noteVectorEvent("reembed_runs");
+          console.warn(`[reembed] ${rootKey}: embed failed at batch ${i / BATCH} (${(e as Error)?.message ?? e}) — old vectors KEPT, nothing written`);
+          res.writeHead(502, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ rootKey, model: "", reembedded: 0, failed, cap: max, committed: false, note: "embed failed mid-run; existing vectors kept" }));
         }
       }
       if (!built.length) {
@@ -2373,11 +2383,20 @@ export class Service {
         res.writeHead(200, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ rootKey, model: "", reembedded: 0, failed, cap: max, committed: false, note: "nothing embeddable; existing vectors kept" }));
       }
-      root.db.db.exec("DELETE FROM page_vectors");
+      // Replace in one transaction: every path built above is overwritten by
+      // its new vector, and only those — no DELETE, so a page this run could
+      // not rebuild keeps the vector it had.
+      root.db.db.exec("BEGIN");
       let reembedded = 0;
-      for (const b of built) {
-        const guarded = root.db.setPageVectorGuarded(b.path, model, b.vector);
-        if (guarded.written) reembedded += 1; else failed += 1;
+      try {
+        for (const b of built) {
+          const guarded = root.db.setPageVectorGuarded(b.path, model, b.vector, { policy: "allow" });
+          if (guarded.written) reembedded += 1; else failed += 1;
+        }
+        root.db.db.exec("COMMIT");
+      } catch (e) {
+        root.db.db.exec("ROLLBACK");
+        throw e;
       }
       noteVectorEvent("reembed_runs");
       noteVectorEvent("reembedded_pages", reembedded);
