@@ -745,7 +745,7 @@ export class DistillScheduler {
           // no opinion, keep the entry's own refs. An explicit (even empty) array
           // means the sidecar answered, so only those refs are writable. Reading
           // absent as empty would strip every citation the moment this build met
-          // an un-upgraded sidecar — caught on real fd-prod traffic 2026-11-25.
+          // an un-upgraded sidecar — caught on production traffic 2026-11-25.
           const allowedSources = Array.isArray(result.sources) ? new Set(result.sources.map(String)) : undefined;
           const raws = [...(result.facts ?? []).map((e) => ({ e, kind: "fact" as const })), ...(result.experiences ?? []).map((e) => ({ e, kind: "experience" as const }))];
           const distillBatch = raws.map(({ e, kind }) => {

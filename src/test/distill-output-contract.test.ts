@@ -277,7 +277,7 @@ test("R2: a source outside the batch's own set is dropped; the memory survives",
 });
 
 test("R2: an OLD sidecar that sends no `sources` keeps the entry's refs (real-payload regression)", async () => {
-  // Caught against fd-prod traffic 2026-11-25: reading absent `sources` as an
+  // Caught against production traffic 2026-11-25: reading absent `sources` as an
   // EMPTY allow-set stripped every citation the instant this build met an
   // un-upgraded sidecar. Absent means "no opinion", not "nothing allowed".
   const { TokenStore } = await import("../auth.js");

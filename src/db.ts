@@ -498,7 +498,7 @@ export class RootDb {
       -- read as another's permission.
       --
       -- Explicit by construction. There is no way to derive a grant from a name,
-      -- a path, or any string: d-u-chengsishi containing chengsishi is a
+      -- a path, or any string: d-u-alice containing alice is a
       -- coincidence of naming, not a permission.
       CREATE TABLE IF NOT EXISTS share_grants (
         reader_root TEXT PRIMARY KEY, granted_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''

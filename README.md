@@ -45,7 +45,7 @@ FD-memory 把这些收敛到一个服务里，让记忆是**案件内层**（L0 
 
 ### 服务与部署形态
 
-- **单进程 Node**：零外部依赖（内置 SQLite + FTS5），`fd-memory serve`
+- **单进程 Node**：零外部依赖（内置 SQLite + FTS5），`yongyi serve`
 - **可插拔蒸馏器**：不启动 sidecar 也可以用全部读写面；装上后 L2 蒸馏自动分层
 - **NPM 包**：`npm pack` 一件脱机交付（src + scripts + Docker + fixtures）；发布面定型 `@finddatatechnology/yongyi`（`yongyi --help`）
 
@@ -144,17 +144,20 @@ yongyi connect zcode --url http://localhost:49375 --as you@example.com
 
 与 claude-code 等价：MCP 挂载 + 捕获接线 + AGENTS.md 受管纪律区块，幂等语义相同；断开用 `yongyi disconnect zcode`。
 
-### 另外六家（2026-11-28 增补）
+### 其余 harness（2026-11-28 增补）
 
 harness 的捕获面分三种形态，适配器按形态落地——**形状不同不能套同一个模板**：
 
 | 形态 | harness | 怎么接 |
 |---|---|---|
-| **shell hook 型** | `hermes`、`qoder` | 往客户端自己的配置文件写 `hooks` 条目，命令是 `yongyi hook <harness> <event>` |
+| **shell hook 型** | `workbuddy`、`gemini-cli`、`qwen`、`hermes`、`qoder` | 往客户端自己的配置文件写 `hooks` 条目，命令是 `yongyi hook <harness> <event>` |
 | **进程内插件型** | `openclaw`、`opencode`、`pi` | 生成一个**薄桥模块**，由客户端插件机制加载，内部 spawn 同一条 `yongyi hook` |
 | **运行后收割型** | `trae` | trae 没有 hook 面；读它跑完写的 `--trajectory-file`，事后交一次 |
 
 ```bash
+yongyi connect workbuddy --url http://localhost:49375 --as you@example.com
+yongyi connect gemini-cli --url http://localhost:49375 --as you@example.com
+yongyi connect qwen     --url http://localhost:49375 --as you@example.com
 yongyi connect hermes   --url http://localhost:49375 --as you@example.com
 yongyi connect qoder    --url http://localhost:49375 --as you@example.com
 yongyi connect openclaw --url http://localhost:49375 --as you@example.com
@@ -180,7 +183,7 @@ yongyi connect trae     --url http://localhost:49375 --as you@example.com
   **它不是实时钩子**，别按实时钩子的预期去排障。
 
 ```bash
-yongyi disconnect hermes   # 同理 qoder / openclaw / opencode / pi / trae
+yongyi disconnect hermes   # 同理 qoder / workbuddy / gemini-cli / qwen / openclaw / opencode / pi / trae
 ```
 
 ### 任意 MCP 客户端
@@ -337,13 +340,13 @@ yongyi replay --root <rootKey>
 
 ```bash
 # 最小只读服务
-FD_MEMORY_DATA=/var/lib/fdmm FD_MEMORY_HOST=0.0.0.0 fd-memory serve
+FD_MEMORY_DATA=/var/lib/fdmm FD_MEMORY_HOST=0.0.0.0 yongyi serve
 
 # 完整（含蒸馏）
 FD_MEMORY_DATA=/var/lib/fdmm FD_MEMORY_HOST=0.0.0.0 \
 FD_MEMORY_DISTILLER_URL=http://fd-memory-distiller:8100 \
 FD_MEMORY_DISTILL_ENABLED=1 \
-fd-memory serve
+yongyi serve
 
 # Docker（仓库内现成 Dockerfile）
 docker build -t fd-memory . && docker run -v fdmm-data:/data -p 49375:49375 fd-memory
@@ -362,7 +365,7 @@ scripts/
   eval-continue.mjs    # 继续性评估 harness（评估一个场景集，出硬门）
 distiller/             # Python sidecar（LLM/嵌入调用——可以装起来也可以不装）
 
-测试：`npm test`，70+ 单测（全部内置、无网络、mock sidecar）。
+测试：`npm test`，495 单测（全部内置、无网络、mock sidecar）。
 评估套件跑：`node scripts/eval-continue.mjs`（21 合成场景，判定门：headroom win ≥70% + 全集非劣 ≥70% + note-depth delta ≥1 分）。
 ```
 
@@ -376,7 +379,7 @@ distiller/             # Python sidecar（LLM/嵌入调用——可以装起来�
 
 ## 开源路线图
 
-- [x] 代码结构清晰：3454 行 TS，dep 唯一 `yaml`，node:sqlite/node:test 内置，本地一条命令跑起来
+- [x] 代码结构清晰：~15.7k 行 TS，dep 唯一 `yaml`，node:sqlite/node:test 内置，本地一条命令跑起来
 - [x] 内部硬编码为零（src/ 无内部 IP/秘密/内部项目名）
 - [ ] 公开 CI 通到公开镜像仓库（ghcr.io / Docker Hub）
 - [ ] L0-L2 公开开发文档（当前 docs 是生产 runbook，面向运维）

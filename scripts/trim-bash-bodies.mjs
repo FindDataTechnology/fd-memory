@@ -36,7 +36,7 @@ const CAP = 256;
 
 const { values } = parseArgs({
   options: {
-    root: { type: "string", default: "u-chengsishi" },
+    root: { type: "string", default: "u-alice" },
     data: { type: "string" },
     apply: { type: "boolean", default: false },
     limit: { type: "string" },

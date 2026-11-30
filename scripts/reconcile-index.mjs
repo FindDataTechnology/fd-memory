@@ -45,7 +45,7 @@ const { DatabaseSync } = require("node:sqlite");
 
 const { values } = parseArgs({
   options: {
-    root: { type: "string", default: "u-chengsishi" },
+    root: { type: "string", default: "u-alice" },
     data: { type: "string" },
     apply: { type: "boolean", default: false },
     "repair-stale": { type: "boolean", default: false },

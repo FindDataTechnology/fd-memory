@@ -42,3 +42,6 @@ jobs:
 
       - name: test
         run: npm test
+
+      - name: leak-check
+        run: node scripts/leak-check.mjs

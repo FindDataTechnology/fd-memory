@@ -15,7 +15,7 @@ change: add-harness-memory-import / 任务 0.2。本文是勘察产物，字段�
 
 - `conversationId` 是 UUID，**目录名与文件名相同**（`<uuid>/<uuid>.jsonl`）。
 - `projectSlug` 是工作目录把 `/` 换成 `-` 的结果
-  （例：`Users-chengsishi-code-scraw-documents-process`）。**这个编码有损**：原目录名
+  （例：`Users-alice-code-myproject-docs`）。**这个编码有损**：原目录名
   里本来就可能带 `-`，反解不能靠猜，只能近匹配 + 以 `first_user_message`/内容为准。
 
 实测规模：**19 个会话文件 / 588 行 / 0 行不可解析**。

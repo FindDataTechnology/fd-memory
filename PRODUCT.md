@@ -21,7 +21,7 @@ Not a vector store (raw recall never sees the session file), and not a chat fram
 ## Operating Context
 
 - **Product type:** long-term working-memory service, agentic infrastructure (not a consumer assistant, not a data lake)
-- **Run modes:** single-process Node service (`fd-memory serve`), all layers included; optional Python/LLM sidecar for hybrid retrieval/distillation
+- **Run modes:** single-process Node service (`yongyi serve`), all layers included; optional Python/LLM sidecar for hybrid retrieval/distillation
 - **Fundamentals:** markdown truth wiki + derived SQLite indexes; token authority by family (runner / platform / person / deployment/pod); root isolation per owner; supersede-aware L2; echo dedup; full-scan vector + field-weighted keyword recall; dual-dimension notes
 - **Built on it (internal):** agent work platform, IM bridge, cluster and cron engine, agent sessions — deployer-side context, not part of the OSS surface
 - **Design home:** Chinese-first. zh-CN leads every surface; en is readable but secondary, never the lead.

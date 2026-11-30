@@ -15,14 +15,14 @@
 // Read-only. Exits 0 always (it is a report, not a gate); the caller decides
 // what the numbers mean.
 //
-// Usage: node scripts/db-stats.mjs [--root u-chengsishi] [--data <dir>] [--days N]
+// Usage: node scripts/db-stats.mjs [--root u-alice] [--data <dir>] [--days N]
 import { statSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { homedir } from "node:os";
 import { execFileSync } from "node:child_process";
 
 function args(argv) {
-  const out = { root: "u-chengsishi", days: 1 };
+  const out = { root: "u-alice", days: 1 };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--root") out.root = argv[++i];
     else if (argv[i] === "--data") out.data = argv[++i];

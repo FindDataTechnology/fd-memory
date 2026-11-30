@@ -213,10 +213,10 @@ test("genuine ZCode user statements survive", () => {
 
 test("task-dispatch briefs are not memories", () => {
   const cases = [
-    "你在 /Users/chengsishi/finddata/fd-wire 仓库实施 OpenSpec change `x` 的团队端点部分",
-    "你是 fd-industry-data 爬虫内容仓的建造代理。任务：新建爬虫单元",
+    "你在 /Users/alice/projects/my-app 仓库实施 OpenSpec change `x` 的团队端点部分",
+    "你是 my-data 爬虫内容仓的建造代理。任务：新建爬虫单元",
     "你负责撰写一个谦面（facet）预设技能稿。",
-    "你在 /Users/chengsishi/finddata 写一份**初步洽淡用方案书**（不含价格）",
+    "你在 /Users/alice/projects 写一份**初步洽淡用方案书**（不含价格）",
   ];
   for (const c of cases) {
     assert.equal(applyRules([turn(c)]).kept.length, 0, `dispatch brief: ${c.slice(0, 30)}`);
@@ -250,7 +250,7 @@ test("tool_call titles carry a gist, not just the tool name", () => {
   // 2026-11-16: 275 of 405 captured pages shared the title "tool_call Bash",
   // making the layer unsearchable by label.
   const withCmd = mapHookEvent("zcode", "post-tool-use", {
-    tool_name: "Bash", cwd: "/tmp", tool_input: { command: "kubectl get pods -n fd-prod" },
+    tool_name: "Bash", cwd: "/tmp", tool_input: { command: "kubectl get pods -n default" },
   });
   assert.ok(withCmd);
   assert.ok(withCmd!.title.includes("kubectl get pods"), withCmd!.title);

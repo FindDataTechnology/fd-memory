@@ -48,8 +48,12 @@ const BUILTIN = [
   ["内部代号", /county-data-node|drillcust|lex-trial|lextrial/],
   ["平台叙述", /壹座|萬星|万星/],
   ["人名机器", /u-shi\b|shichengsi|chengsishi/],
-  ["凭据形制", /sk-[A-Za-z0-9_-]{12,}/],
-  ["凭据形制", /(api[_-]?key|token|password)\s*[:=]\s*["']?[A-Za-z0-9_+/.-]{12,}/i],
+  // `sk-` keys are a token at a boundary, not a substring: `task-notification`
+  // must not read as `sk-notification`. Require a non-identifier char before it.
+  ["凭据形制", /(?<![A-Za-z0-9_-])sk-[A-Za-z0-9_-]{12,}/],
+  // A value that is a call (`token = loadCredentials(...)`) is code, not a
+  // literal credential — exclude values followed by `(`.
+  ["凭据形制", /(api[_-]?key|token|password)\s*[:=]\s*(?![A-Za-z0-9_+/.-]*\s*\()["']?[A-Za-z0-9_+/.-]{12,}/i],
   ["凭据形制", /Bearer\s+[A-Za-z0-9._-]{20,}/],
 ];
 
