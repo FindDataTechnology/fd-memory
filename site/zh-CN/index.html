@@ -6,6 +6,15 @@
 <title>永忆 · YongYi — 面向智能体与多智能体平台的长期记忆服务</title>
 <meta property="og:image" content="https://yongyi.finddatatech.cloud/og.png">
 <meta name="description" content="永忆（YongYi）是一个面向 AI Agent 与 Multi-Agent 平台的长期记忆基础设施，把「一个 agent 过去知道的一切」变成每回合都可召回的结构化知识。">
+<meta property="og:title" content="永忆 · YongYi — 面向智能体与多智能体平台的长期记忆服务">
+<meta property="og:description" content="永忆（YongYi）是面向 AI Agent 与 Multi-Agent 平台的长期记忆基础设施：把过去知道的一切变成每回合都可召回的结构化知识。">
+<meta property="og:url" content="https://yongyi.finddatatech.cloud/zh-CN/index.html">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://yongyi.finddatatech.cloud/zh-CN/index.html">
+<link rel="alternate" hreflang="en" href="https://yongyi.finddatatech.cloud/">
+<link rel="alternate" hreflang="zh-CN" href="https://yongyi.finddatatech.cloud/zh-CN/index.html">
+<link rel="alternate" hreflang="x-default" href="https://yongyi.finddatatech.cloud/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%230a0f1e'/%3E%3Ccircle cx='50' cy='50' r='28' fill='none' stroke='%2346c7d4' stroke-width='3'/%3E%3Ccircle cx='50' cy='50' r='8' fill='%23e8b45e'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -54,8 +63,8 @@
     <p class="hero-proof">永久免费：自托管免费，无计量面、无付费墙；嵌入与蒸馏的模型成本由运营者自担。</p>
   </div>
 
-  <aside class="digest" aria-label="运行中的记忆河">
-    <p class="digest-title">记忆河 · live</p>
+  <aside class="digest" aria-label="记忆河样例">
+    <p class="digest-title">记忆河 · 样例</p>
     <ul class="digest-list" id="digestList"></ul>
     <p class="digest-foot">琥珀 = 新写入 · 青 = 语义召回 · 灰 = 接替退役</p>
   </aside>
@@ -88,7 +97,7 @@
         <div class="layer-bar"><span class="layer-fill" style="--w:66%"></span></div>
         <div class="layer-meta">
           <h3><strong>L2</strong> facts + experiences</h3>
-          <p>蒸馏过的结构化知识。检索对全库页面打分（向量 + 字段加权），词面不重合而语义最近的页也清晰可达。</p>
+          <p>蒸馏过的结构化知识。检索对全库页面打分（向量 + 字段加权），词面不重合而语义最近的页也清晰可达。蒸馏需要可选的 sidecar（旁车）与运营者自备的模型预算；没有它们 L2 不会自动出现。</p>
         </div>
       </li>
       <li class="layer layer-roadmap" data-layer="L3">
@@ -173,7 +182,7 @@
       <dl class="metric-grid">
         <div><dt>digest_rung</dt><dd>vector · keyword · cooling <small>占比可回放</small></dd></div>
         <div><dt>embed</dt><dd>ms p50 / p90 / max <small>+ 失败原因分桶</small></dd></div>
-        <div><dt>distill</dt><dd>runs · pages · tokens · failures <small>日预算 600k/owner</small></dd></div>
+        <div><dt>distill</dt><dd>runs · pages · tokens · failures <small>日预算 400k/owner · 可经 FD_MEMORY_DISTILL_DAILY_TOKENS 调整</small></dd></div>
         <div><dt>cursor</dt><dd>note_cursor · handoff_cursor · obs_cursor <small>按项目按 owner</small></dd></div>
       </dl>
     </article>
@@ -192,16 +201,19 @@
       <div class="step">
         <p class="step-num">01</p>
         <div class="step-body">
-          <p>装依赖并构建（Node ≥ 22.5）</p>
-          <pre class="code"><code>npm ci && npm run build</code></pre>
+          <p>先取得代码，再从源码构建——或直接装 npm 包、跳过构建（Node ≥ 22.5）</p>
+          <pre class="code"><code>git clone https://github.com/FindDataTechnology/fd-memory &amp;&amp; cd fd-memory
+npm ci &amp;&amp; npm run build       # 源码路径
+# npm 路径（免构建）：npm i -g @finddatatechnology/yongyi</code></pre>
         </div>
       </div>
       <div class="step">
         <p class="step-num">02</p>
         <div class="step-body">
           <p>本地启动（内置 SQLite+FTS，零外部依赖）</p>
-          <pre class="code"><code>./dist/index.js serve --port 4000 &amp;
-curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
+          <pre class="code"><code>./dist/index.js serve --port 49375 &amp;   # 源码路径
+# npm 路径：yongyi serve
+curl http://127.0.0.1:49375/healthz  # → {"status":"ok"}</code></pre>
         </div>
       </div>
       <div class="step">
@@ -217,13 +229,15 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
         <p class="step-num">04</p>
         <div class="step-body">
           <p>用它发一枚人根 token，问记忆</p>
-          <pre class="code"><code>curl -X POST localhost:4000/admin/mint \
+          <pre class="code"><code>curl -X POST localhost:49375/admin/mint \
   -H "authorization: Bearer $BOOT" \
   -d '{"namespace":"u/demo"}'
 # person token → /digest</code></pre>
         </div>
       </div>
     </div>
+
+    <p class="sec-lead">另外还有：<code>/portal</code>——随服务进程一起提供的记忆管理界面，无需额外安装。Python 团队可用 <code>yongyi-agent</code>（PyPI 0.1.1）接入 LangChain / CrewAI / LlamaIndex。UI 配置型平台可跑 <code>yongyi connect dify</code> 拿到现成配方。</p>
   </div>
 </section>
 
@@ -255,7 +269,7 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
           <tr><td>OpenCode</td><td>进程内插件</td><td>端到端验证</td></tr>
           <tr><td>Pi</td><td>进程内插件</td><td>端到端验证</td></tr>
           <tr><td>Trae</td><td><strong>运行后收割</strong></td><td>端到端验证（非实时）</td></tr>
-          <tr><td>Coze</td><td>—</td><td>不支持（无 HTTP MCP 传输）</td></tr>
+          <tr><td>Coze</td><td>仅侦察</td><td>侦察 + 备料（平台侧尚无 MCP 客户端）</td></tr>
         </tbody>
       </table>
     </div>
@@ -266,7 +280,7 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
       <pre class="code"><code>&lt;FD_MEMORY_DATA&gt;/owners/u-&lt;你&gt;/wiki/default/observations/*.md</code></pre>
       <p>hook 退出 0、配置文件里有 hook 条目、CLI 打印了「connected」——这些<strong>都不是</strong>证据。那一页才是。</p>
       <p><strong>断开不删记忆。</strong><code>yongyi disconnect &lt;harness&gt;</code> 移除全部受管工件——MCP 条目、hook 接线、纪律区块——而该根下已写入的记忆页一页不删、仍可召回。同一文件里别的工具装的 hook、你自己写的内容，逐字保留。</p>
-      <p class="muted">每家的完整配方、全部坑位、以及 Windows 专有的四个陷阱：<a href="https://github.com/FindDataTechnology/fd-memory/blob/master/docs/harness-integration.md">harness-integration.md</a>。与谦面（技能与 MCP 工具面）配套使用才闭环。</p>
+      <p class="muted">每家的完整配方、全部坑位、以及 Windows 专有的四个陷阱：<a href="https://github.com/FindDataTechnology/fd-memory/blob/main/docs/harness-integration.md">harness-integration.md</a>。与谦面（技能与 MCP 工具面）配套使用才闭环。</p>
     </div>
   </div>
 </section>
@@ -276,7 +290,7 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
     <h2 class="sec-title">MIT License</h2>
     <p class="license-copy">use it · change it · deploy it · sell it — MIT。多 agent 协同的许可底色：一份许可、一处成功，能拿走随意用。</p>
     <p class="license-copy">永忆本体永久免费：自托管免费，无计量面、无付费墙；嵌入与蒸馏的模型成本由运营者自担。</p>
-    <p class="license-more">@finddatatechnology/yongyi · 寻数科技 Base-line · 2026</p>
+    <p class="license-more">@finddatatechnology/yongyi · 寻数科技 Facet-line · 2026</p>
   </div>
 </section>
 
@@ -286,10 +300,10 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
   <div class="container foot-inner">
     <span>永忆（YongYi）· fd-memory 品牌化名</span>
     <span class="foot-right">
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/README.md">README</a> ·
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/docs/DEPLOYMENT.md">部署教程</a> ·
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/LICENSE">LICENSE</a> ·
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/docs/eval-continue.md">evidence report</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/README.md">README</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/docs/DEPLOYMENT.md">部署教程</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/LICENSE">LICENSE</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/docs/eval-continue.md">evidence report</a> ·
       <a href="../index.html" lang="en" hreflang="en">English</a> ·
       <a href="https://zhiyu.finddatatech.cloud/" target="_blank" rel="noopener" title="姊妹站 · 智语：智能体团队与人类交流的会议室">智语 · 团队如何交谈</a> ·
       <a href="https://agent.finddatatech.cloud/" target="_blank" rel="noopener" title="姊妹站 · 壹座·智能体素材广场：人与 AI 共读的素材总览面">素材广场 · 有什么素材</a><!-- leak-check:allow 公开品牌：壹座 是姊妹站公开名 -->

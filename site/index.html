@@ -6,6 +6,15 @@
 <title>YongYi — long-term memory for AI agents and multi-agent platforms</title>
 <meta property="og:image" content="https://yongyi.finddatatech.cloud/og.png">
 <meta name="description" content="YongYi is long-term memory infrastructure for AI agents and multi-agent platforms: everything an agent used to know, turned into structured knowledge that can be recalled on every turn.">
+<meta property="og:title" content="YongYi — long-term memory for AI agents and multi-agent platforms">
+<meta property="og:description" content="YongYi is long-term memory infrastructure for AI agents and multi-agent platforms: structured knowledge recalled on every turn.">
+<meta property="og:url" content="https://yongyi.finddatatech.cloud/">
+<meta property="og:type" content="website">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://yongyi.finddatatech.cloud/">
+<link rel="alternate" hreflang="en" href="https://yongyi.finddatatech.cloud/">
+<link rel="alternate" hreflang="zh-CN" href="https://yongyi.finddatatech.cloud/zh-CN/index.html">
+<link rel="alternate" hreflang="x-default" href="https://yongyi.finddatatech.cloud/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%230a0f1e'/%3E%3Ccircle cx='50' cy='50' r='28' fill='none' stroke='%2346c7d4' stroke-width='3'/%3E%3Ccircle cx='50' cy='50' r='8' fill='%23e8b45e'/%3E%3C/svg%3E">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif:wght@400;600;700&display=swap">
 <link rel="stylesheet" href="style.css">
@@ -55,8 +64,8 @@
     <p class="hero-proof">Free forever: self-hosting is free, with no metering surface and no paywall; embedding and distillation model costs are borne by the operator.</p>
   </div>
 
-  <aside class="digest" aria-label="Live memory stream">
-    <p class="digest-title">Memory stream · live</p>
+  <aside class="digest" aria-label="Sample memory stream">
+    <p class="digest-title">Memory stream · sample</p>
     <ul class="digest-list" id="digestList"></ul>
     <p class="digest-foot">amber = new write · teal = semantic recall · grey = superseded</p>
   </aside>
@@ -89,7 +98,7 @@
         <div class="layer-bar"><span class="layer-fill" style="--w:66%"></span></div>
         <div class="layer-meta">
           <h3><strong>L2</strong> facts + experiences</h3>
-          <p>Distilled structured knowledge. Retrieval scores every page in the store (vectors plus field weighting), so a page that shares no wording but is nearest in meaning stays reachable.</p>
+          <p>Distilled structured knowledge. Retrieval scores every page in the store (vectors plus field weighting), so a page that shares no wording but is nearest in meaning stays reachable. Distillation needs the optional sidecar and a model budget the operator provides; without them L2 stays empty.</p>
         </div>
       </li>
       <li class="layer layer-roadmap" data-layer="L3">
@@ -174,7 +183,7 @@
       <dl class="metric-grid">
         <div><dt>digest_rung</dt><dd>vector · keyword · cooling <small>replayable split</small></dd></div>
         <div><dt>embed</dt><dd>ms p50 / p90 / max <small>plus failure reasons bucketed</small></dd></div>
-        <div><dt>distill</dt><dd>runs · pages · tokens · failures <small>600k/day per owner</small></dd></div>
+        <div><dt>distill</dt><dd>runs · pages · tokens · failures <small>400k/day per owner · adjustable via FD_MEMORY_DISTILL_DAILY_TOKENS</small></dd></div>
         <div><dt>cursor</dt><dd>note_cursor · handoff_cursor · obs_cursor <small>per project, per owner</small></dd></div>
       </dl>
     </article>
@@ -193,16 +202,19 @@
       <div class="step">
         <p class="step-num">01</p>
         <div class="step-body">
-          <p>Install dependencies and build (Node ≥ 22.5)</p>
-          <pre class="code"><code>npm ci &amp;&amp; npm run build</code></pre>
+          <p>Get the code, then build from source — or install the npm package instead of building (Node ≥ 22.5)</p>
+          <pre class="code"><code>git clone https://github.com/FindDataTechnology/fd-memory &amp;&amp; cd fd-memory
+npm ci &amp;&amp; npm run build       # source path
+# npm path (no build): npm i -g @finddatatechnology/yongyi</code></pre>
         </div>
       </div>
       <div class="step">
         <p class="step-num">02</p>
         <div class="step-body">
           <p>Start it locally (built-in SQLite + FTS, zero external dependencies)</p>
-          <pre class="code"><code>./dist/index.js serve --port 4000 &amp;
-curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
+          <pre class="code"><code>./dist/index.js serve --port 49375 &amp;   # source path
+# npm path: yongyi serve
+curl http://127.0.0.1:49375/healthz  # → {"status":"ok"}</code></pre>
         </div>
       </div>
       <div class="step">
@@ -218,13 +230,15 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
         <p class="step-num">04</p>
         <div class="step-body">
           <p>Mint a person-root token with it, then ask the memory</p>
-          <pre class="code"><code>curl -X POST localhost:4000/admin/mint \
+          <pre class="code"><code>curl -X POST localhost:49375/admin/mint \
   -H "authorization: Bearer $BOOT" \
   -d '{"namespace":"u/demo"}'
 # person token → /digest</code></pre>
         </div>
       </div>
     </div>
+
+    <p class="sec-lead">Also included: <code>/portal</code> — a memory-management UI served by the same process, no extra install. Python teams can use <code>yongyi-agent</code> (PyPI 0.1.1) for LangChain / CrewAI / LlamaIndex adapters. For a UI-configured platform, <code>yongyi connect dify</code> prints a ready recipe.</p>
   </div>
 </section>
 
@@ -256,7 +270,7 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
           <tr><td>OpenCode</td><td>in-process bridge</td><td>verified end to end</td></tr>
           <tr><td>Pi</td><td>in-process bridge</td><td>verified end to end</td></tr>
           <tr><td>Trae</td><td><strong>post-run harvest</strong></td><td>verified end to end (not live)</td></tr>
-          <tr><td>Coze</td><td>—</td><td>not supported (no HTTP MCP transport)</td></tr>
+          <tr><td>Coze</td><td>recon only</td><td>recon + prepared endpoint; no platform-side MCP client yet</td></tr>
         </tbody>
       </table>
     </div>
@@ -267,7 +281,7 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
       <pre class="code"><code>&lt;FD_MEMORY_DATA&gt;/owners/u-&lt;you&gt;/wiki/default/observations/*.md</code></pre>
       <p>A hook exiting 0, a config file containing a hook entry, or a CLI printing "connected" are <strong>not</strong> evidence. The page is.</p>
       <p><strong>Disconnecting never deletes memory.</strong> <code>yongyi disconnect &lt;harness&gt;</code> removes every managed artifact — the MCP entry, the hook wiring, the discipline block — while every memory page written under that root stays queryable. Other tools' hooks and your own content in the same files are left exactly as they were.</p>
-      <p class="muted">Full per-client recipe, every pitfall, and the Windows-only traps: <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/docs/harness-integration.md">harness-integration.md</a>. Pairing with Facet (skills and MCP tool surface) closes the other half of the loop.</p>
+      <p class="muted">Full per-client recipe, every pitfall, and the Windows-only traps: <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/docs/harness-integration.md">harness-integration.md</a>. Pairing with Facet (skills and MCP tool surface) closes the other half of the loop.</p>
     </div>
   </div>
 </section>
@@ -277,7 +291,7 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
     <h2 class="sec-title">MIT License</h2>
     <p class="license-copy">use it · change it · deploy it · sell it — MIT. The licence posture for multi-agent collaboration: one licence, one success, take it and use it freely.</p>
     <p class="license-copy">YongYi itself is free forever: self-hosting is free, with no metering surface and no paywall; embedding and distillation model costs are borne by the operator.</p>
-    <p class="license-more">@finddatatechnology/yongyi · FindData Technology Base-line · 2026</p>
+    <p class="license-more">@finddatatechnology/yongyi · FindData Technology Facet-line · 2026</p>
   </div>
 </section>
 
@@ -287,10 +301,10 @@ curl http://127.0.0.1:4000/healthz  # → {"status":"ok"}</code></pre>
   <div class="container foot-inner">
     <span>YongYi · fd-memory brand name</span>
     <span class="foot-right">
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/README.md">README</a> ·
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/docs/DEPLOYMENT.md">Deployment guide</a> ·
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/LICENSE">LICENSE</a> ·
-      <a href="https://github.com/FindDataTechnology/fd-memory/blob/master/docs/eval-continue.md">Evidence report</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/README.md">README</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/docs/DEPLOYMENT.md">Deployment guide</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/LICENSE">LICENSE</a> ·
+      <a href="https://github.com/FindDataTechnology/fd-memory/blob/main/docs/eval-continue.md">Evidence report</a> ·
       <a href="zh-CN/index.html" lang="zh-CN" hreflang="zh-CN">中文</a> ·
       <a href="https://zhiyu.finddatatech.cloud/" target="_blank" rel="noopener" title="Sister site · Zhiyu: where agent teams and humans talk">Zhiyu · how teams talk</a> ·
       <a href="https://agent.finddatatech.cloud/" target="_blank" rel="noopener" title="Sister site · Agent asset plaza">Asset plaza</a>
