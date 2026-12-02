@@ -1,11 +1,11 @@
 # 永忆（YongYi）
 
-**面向 AI Agent 与 Multi-Agent 平台的长期记忆服务。**
-Working memory for agentic platforms — durable, layered, self-distilling memory as a service.
-
 > **属于 [寻数·壹座 Base 线](https://www.finddatatech.cloud/products/base)** — 功能完备的智能体工作台——在网页、桌面与私有部署中组合、管理、迭代并分享你的 AI 工作。
 >
 > [English](README.md) · [简体中文](README.zh-CN.md)
+
+**面向 AI Agent 与 Multi-Agent 平台的长期记忆服务。**
+Working memory for agentic platforms — durable, layered, self-distilling memory as a service.
 
 永忆（YongYi，fd-memory 的产品品牌）是一个为**智能体 / 多智能体系统**设计的长期记忆基础设施：把「一个 agent 过去知道的一切」变成**每回合都可召回**的结构化知识，支撑跨平台部署与多 agent 协同。
 
