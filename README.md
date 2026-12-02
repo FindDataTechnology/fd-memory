@@ -1,5 +1,9 @@
 # YongYi (永忆)
 
+> **Part of the [Base line (寻数·壹座)](https://www.finddatatech.cloud/products/base)** — The full-featured agent workbench — compose, manage, iterate, and share your AI work on web, desktop, and private deployment.
+
+> [English](README.md) · [简体中文](README.zh-CN.md)
+
 **Long-term memory for AI agents and multi-agent platforms.**
 Working memory for agentic platforms — durable, layered, self-distilling memory as a service.
 
@@ -9,10 +13,6 @@ YongYi (永忆, the product brand of fd-memory) is long-term memory infrastructu
 
 > **Do not confuse it with `FindDataTechnology/finddata-memory`.** That is **our own agent memory ledger**
 > (Markdown index + incident evidence records, internal use), not this product's code repo. The name is similar; the content is unrelated.
-
-> **Part of the [Base line (寻数·壹座)](https://www.finddatatech.cloud/products/base)** — The full-featured agent workbench — compose, manage, iterate, and share your AI work on web, desktop, and private deployment.
-
-> [English](README.md) · [简体中文](README.zh-CN.md)
 
 ## Why
 
