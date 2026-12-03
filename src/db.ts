@@ -1754,7 +1754,16 @@ export class RootDb {
    * published is not shareable — that separation is the reason the two are
    * different columns rather than one flag.
    */
-  sharedPages(limit = 200): Array<{ path: string; title: string; tier: string; shared_at: string; type: string }> {
+  sharedPages(limit = 200, project?: string): Array<{ path: string; title: string; tier: string; shared_at: string; type: string }> {
+    if (project) {
+      return this.db
+        .prepare(
+          `SELECT path, title, tier, shared_at, type FROM pages
+           WHERE shared_at IS NOT NULL AND tier IN ('stable','canonical') AND project=?
+           ORDER BY shared_at DESC LIMIT ?`,
+        )
+        .all(project, Math.max(1, limit)) as Array<{ path: string; title: string; tier: string; shared_at: string; type: string }>;
+    }
     return this.db
       .prepare(
         `SELECT path, title, tier, shared_at, type FROM pages
