@@ -588,6 +588,54 @@ test("/digest: several partitions in one request, one budget, every entry labell
   }
 });
 
+// A merged read has no request-level `project`, so resolving each candidate's
+// wiki path from it made own-partition entries lose their annotations, and
+// with `meta=` they were dropped outright (allowedPaths only matched shared).
+test("/digest: own-partition entries keep confidence/date in a merged read, and survive meta=", async () => {
+  const data = tmpData();
+  const svc = new Service({ dataDir: data, port: 0, pepper: "p" });
+  let server: ReturnType<typeof createServer> | null = null;
+  try {
+    const person = svc.tokens.mint("person", "u/merged").token;
+    const root = svc.rootForKey("u-merged");
+    const { newPage } = await import("../okf.js");
+    const fact = (id: string, title: string, confidence: number, kind: string) => root.writePage(
+      id.startsWith("f_") ? "alpha" : "shared", "facts", id,
+      newPage("fact", title, `## Statement\n${title}\n`, { confidence, metadata: { kind } }),
+    );
+    fact("f_hit", "巡检口径甲命中", 0.72, "rule");
+    fact("f_miss", "巡检口径甲未命中", 0.4, "noise");
+    fact("s_hit", "巡检口径共享命中", 0.55, "rule");
+    server = createServer((req, res) => { void (svc as unknown as { route(req: unknown, res: unknown): Promise<void> }).route(req as never, res as never); });
+    await new Promise<void>((r) => server!.listen(0, "127.0.0.1", r));
+    const base = `http://127.0.0.1:${(server!.address() as { port: number }).port}`;
+    const H = { "content-type": "application/json", authorization: `Bearer ${person}` };
+
+    // No meta=: the own entry's annotation must equal the single-partition read,
+    // not just be present.
+    const one = await (await fetch(`${base}/digest?project=alpha&q=巡检口径&budget=800`, { headers: H })).json() as { digest: string };
+    const merged = await (await fetch(`${base}/digest?projects=alpha,shared&q=巡检口径&budget=800`, { headers: H })).json() as { digest: string };
+    const ann = (s: string, tag: string) => (s.match(new RegExp(`〔L2·fact｜置信 ([\\d.]+)｜([^｜〕]+)${tag}〕`)) ?? []).slice(1);
+    const singleAnn = ann(one.digest, "");
+    assert.deepEqual(singleAnn.length, 2, "single read annotates the own entry");
+    assert.deepEqual(ann(merged.digest, "｜alpha"), singleAnn, "merged read keeps the same confidence/date for the own entry");
+    const sharedAnn = ann(merged.digest, "｜shared");
+    assert.equal(sharedAnn[0], "0.55");
+    assert.match(sharedAnn[1] ?? "", /^\d{4}-\d{2}-\d{2}$/);
+
+    // Multi + meta=: both matching entries stay (own one annotated); the
+    // non-matching own entry is filtered out.
+    const filtered = await (await fetch(`${base}/digest?projects=alpha,shared&q=巡检口径&budget=800&meta=kind:rule`, { headers: H })).json() as { digest: string };
+    assert.ok(filtered.digest.includes("巡检口径甲命中"), "own-partition match survives meta=");
+    assert.ok(filtered.digest.includes("巡检口径共享命中"), "shared match survives meta=");
+    assert.ok(!filtered.digest.includes("巡检口径甲未命中"), "non-matching own entry is filtered out");
+    assert.deepEqual(ann(filtered.digest, "｜alpha"), singleAnn, "the surviving own entry still carries its annotation");
+  } finally {
+    if (server) await new Promise<void>((r) => server!.close(() => r()));
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
 // 2026-11-15 实测（cell 1da519d4c1c0bf89 投研晨会集群 wiki）：
 // 舰队回合缝每回合写一页 `metadata.kind: turn`、状态翻转再写一页 `health`
 // （paas server.js:1553/1555），这些页**天生最新**，于是把 digest 的 L1 五槽

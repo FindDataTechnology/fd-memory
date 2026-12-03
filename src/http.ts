@@ -911,29 +911,30 @@ export class Service {
       // of notes that DID match. Found 2026-11-18 via the meta-filter test,
       // which had been red since the filter landed.
       const kindDir = (kind: string) => (kind === "fact" ? "facts" : kind === "note" ? "notes" : kind === "observation" ? "observations" : kind === "handoff" ? "handoffs" : kind === "reference" ? "references" : "experiences");
-      const relOf = (c: { id: string; kind: string }, proj: string) => `${proj}/${kindDir(c.kind)}/${c.id}.md`;
+      // Each candidate resolves its OWN partition. A multi read has no single
+      // request-level `project`, so keying paths off it matched only shared
+      // paths: own-partition entries lost their annotations and, with `meta=`,
+      // were dropped from the digest entirely.
+      const relOf = (c: { id: string; kind: string; project?: string }) => `${c.project ?? primary}/${kindDir(c.kind)}/${c.id}.md`;
       const filteredCandidates = allowedPaths
-        ? candidates.filter((c) => allowedPaths.has(relOf(c, project)) || allowedPaths.has(relOf(c, "shared")))
+        ? candidates.filter((c) => allowedPaths.has(relOf(c)))
         : candidates;
       // Enrich candidates with confidence/updated_at from the page index +
       // frontmatter (render annotations must not depend on the caller).
-      // The map covers every root this digest reads: the loop below looks up
-      // `shared` paths too, and building the map from [project] alone meant a
-      // shared-partition candidate never found its row — no date, no
-      // confidence, silently (optimize-yongyi-read-surfaces 4.2).
-      const metaRoots = project === "shared" ? ["shared"] : [project, "shared"];
+      // The map covers every partition this digest reads. `recallProjects`
+      // already is that set (single: [project, "shared"]; multi: the requested
+      // set plus shared), deduped and never containing an empty root.
+      const metaRoots = recallProjects;
       const pageMeta = new Map(dRoot.db.recentPages(1000, metaRoots).map((p) => [p.path, p.updated_at]));
       const items: DigestItem[] = filteredCandidates.map((c) => {
         let updated_at: string | null = null;
         let confidence: number | null = null;
-        for (const p2 of metaRoots) {
-          const rel = `${p2}/${c.kind === "fact" ? "facts" : "experiences"}/${c.id}.md`;
-          if (!pageMeta.has(rel)) continue;
+        const rel = relOf(c);
+        if (pageMeta.has(rel)) {
           updated_at = pageMeta.get(rel)!;
           const page = dRoot.readPageByRel(rel);
           const conf = page?.frontmatter?.confidence;
           confidence = conf != null ? Number(conf) : null;
-          break;
         }
         return {
           id: c.id, layer: "L2", kind: c.kind, title: c.task,
