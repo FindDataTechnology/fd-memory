@@ -160,12 +160,11 @@ test("cellMemoryConfig：四件套缺一即关；URL 去尾斜杠", () => {
     null,
     "缺 dataRoot",
   );
-  assert.deepEqual(cellMemoryConfig(baseEnv("/data", "http://x/")), {
-    url: "http://x",
-    platformToken: "plat",
-    dataRoot: "/data",
-    feedKey: undefined,
-  });
+  // No CELL_MEMORY_FEED in this env: the key must be ABSENT, not undefined —
+  // callers deep-compare against the pre-feed golden shape.
+  const noFeed = cellMemoryConfig(baseEnv("/data", "http://x/"))!;
+  assert.deepEqual(noFeed, { url: "http://x", platformToken: "plat", dataRoot: "/data" });
+  assert.equal(Object.hasOwn(noFeed, "feedKey"), false);
   assert.equal(cellMemoryConfig(baseEnv("/data"))!.url, "http://memory.test", "尾斜杠剥离");
 });
 

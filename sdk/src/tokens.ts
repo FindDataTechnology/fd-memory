@@ -31,8 +31,13 @@ export function cellMemoryConfig(env: EnvLike = process.env): CellMemoryConfig |
   const url = String(env.CELL_MEMORY_URL || "").replace(/\/+$/, "");
   const platformToken = String(env.CELL_MEMORY_PLATFORM_TOKEN || "");
   const dataRoot = String(env.CELL_MEMORY_DATA || "");
-  const feedKey = String(env.CELL_MEMORY_FEED || "") || undefined;
-  return enabled && url && platformToken && dataRoot ? { url, platformToken, dataRoot, feedKey } : null;
+  if (!(enabled && url && platformToken && dataRoot)) return null;
+  const cfg: CellMemoryConfig = { url, platformToken, dataRoot };
+  // Omitted, not set to undefined: callers deep-compare the config against the
+  // pre-feed golden, and an own `feedKey: undefined` key changes that shape.
+  const feedKey = String(env.CELL_MEMORY_FEED || "");
+  if (feedKey) cfg.feedKey = feedKey;
+  return cfg;
 }
 
 function cachePath(dataRoot: string, ownerEmail: string): string {
