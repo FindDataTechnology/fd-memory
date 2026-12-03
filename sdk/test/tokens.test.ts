@@ -164,6 +164,7 @@ test("cellMemoryConfig：四件套缺一即关；URL 去尾斜杠", () => {
     url: "http://x",
     platformToken: "plat",
     dataRoot: "/data",
+    feedKey: undefined,
   });
   assert.equal(cellMemoryConfig(baseEnv("/data"))!.url, "http://memory.test", "尾斜杠剥离");
 });
@@ -195,6 +196,59 @@ test("cellMemoryMount：成功 = mcpEntry + 同一份纪律文本；失败 fail-
     const broken = mintRoutesMinder({ mintStatus: 500 });
     const otherOwner = `broken-${Date.now()}@t.local`;
     assert.equal(await cellMemoryMount(baseEnv(data), otherOwner, broken.impl), null, "铸造失败 fail-open");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("cellMemoryConfig: reads CELL_MEMORY_FEED into feedKey when set", () => {
+  const data = tmpData();
+  try {
+    const env = {
+      CELL_MEMORY_ENABLED: "1",
+      CELL_MEMORY_URL: "http://memory.test",
+      CELL_MEMORY_PLATFORM_TOKEN: "plat",
+      CELL_MEMORY_DATA: data,
+      CELL_MEMORY_FEED: "fdm_feed_key_123",
+    };
+    const cfg = cellMemoryConfig(env);
+    assert.ok(cfg);
+    assert.equal(cfg!.feedKey, "fdm_feed_key_123");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("cellMemoryConfig: feedKey is undefined when CELL_MEMORY_FEED not set", () => {
+  const data = tmpData();
+  try {
+    const env = {
+      CELL_MEMORY_ENABLED: "1",
+      CELL_MEMORY_URL: "http://memory.test",
+      CELL_MEMORY_PLATFORM_TOKEN: "plat",
+      CELL_MEMORY_DATA: data,
+    };
+    const cfg = cellMemoryConfig(env);
+    assert.ok(cfg);
+    assert.equal(cfg!.feedKey, undefined);
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("cellMemoryConfig: feedKey is undefined when CELL_MEMORY_FEED is empty string", () => {
+  const data = tmpData();
+  try {
+    const env = {
+      CELL_MEMORY_ENABLED: "1",
+      CELL_MEMORY_URL: "http://memory.test",
+      CELL_MEMORY_PLATFORM_TOKEN: "plat",
+      CELL_MEMORY_DATA: data,
+      CELL_MEMORY_FEED: "",
+    };
+    const cfg = cellMemoryConfig(env);
+    assert.ok(cfg);
+    assert.equal(cfg!.feedKey, undefined);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

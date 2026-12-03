@@ -89,6 +89,8 @@ export interface ReadPagesFilter {
 export interface ClusterClientOptions {
   url: string;
   token: string;
+  /** 记忆入口 key（feed key）：存在时仅用于读路径（/digest /pages /mcp），写仍用 token。 */
+  feedKey?: string;
   fetchImpl?: FetchLike;
   /** digest 读死线（毫秒）；缺省读 env.CELL_MEMORY_DIGEST_TIMEOUT_MS，默认 9000。 */
   timeoutMs?: number;
@@ -97,15 +99,17 @@ export interface ClusterClientOptions {
 
 // 从 cell 配置构建的客户端三面（clusterMemoryFor 的 faces 移植）。
 export function createClusterMemoryClient(opts: ClusterClientOptions): ClusterMemoryClient {
-  const { url, token } = opts;
+  const { url, token, feedKey } = opts;
   const fetchImpl = opts.fetchImpl ?? (fetch as FetchLike);
   const env = opts.env ?? process.env;
+  // 读路径用 feedKey（若提供），写路径用 person token
+  const readToken = feedKey ?? token;
   return {
     async readShared(project: string, limit = 5): Promise<MemoryPage[]> {
       // 出站纪律：共享死线包装（默认 env 界）；fetchImpl 保持测试缝。
       const r = await fetchWithTimeout(
         `${url}/pages?project=${encodeURIComponent(project)}&limit=${limit}`,
-        { headers: { authorization: `Bearer ${token}` } },
+        { headers: { authorization: `Bearer ${readToken}` } },
         { fetchImpl },
       );
       if (!r.ok) throw new Error(`pages HTTP ${r.status}`);
@@ -140,7 +144,7 @@ export function createClusterMemoryClient(opts: ClusterClientOptions): ClusterMe
         qs.append("meta", `${k}:${typeof v === "string" ? v : JSON.stringify(v)}`);
       }
       const r = await fetchWithTimeout(`${url}/pages?${qs.toString()}`, {
-        headers: { authorization: `Bearer ${token}` },
+        headers: { authorization: `Bearer ${readToken}` },
       }, { fetchImpl });
       if (!r.ok) throw new Error(`pages HTTP ${r.status}`);
       const doc = await r.json();
@@ -162,7 +166,7 @@ export function createClusterMemoryClient(opts: ClusterClientOptions): ClusterMe
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), opts.timeoutMs ?? digestTimeoutMs(env));
       try {
-        const r = await fetchImpl(u, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal });
+        const r = await fetchImpl(u, { headers: { authorization: `Bearer ${readToken}` }, signal: controller.signal });
         if (!r.ok) throw new Error(`digest HTTP ${r.status}`);
         return await r.json();
       } finally {
@@ -184,7 +188,7 @@ export async function clusterMemoryFor(
   if (!cfg || !ownerEmail) return null;
   try {
     const token = await personTokenFor(cfg, ownerEmail, fetchImpl);
-    return createClusterMemoryClient({ url: cfg.url, token, fetchImpl, env });
+    return createClusterMemoryClient({ url: cfg.url, token, feedKey: cfg.feedKey, fetchImpl, env });
   } catch (e: any) {
     console.warn(`[cluster-memory] unavailable (degrade open): ${e?.message || e}`);
     return null;

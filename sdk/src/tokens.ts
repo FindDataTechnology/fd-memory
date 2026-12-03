@@ -20,6 +20,8 @@ export interface CellMemoryConfig {
   url: string;
   platformToken: string;
   dataRoot: string;
+  /** 记忆入口 key（feed key）：存在时仅用于读路径（/digest /pages /mcp），写/捕获仍用 person 令牌。 */
+  feedKey?: string;
 }
 
 // 开关四件套：ENABLED=1 + URL + 平台令牌 + 数据根，缺一即整体关闭（返回
@@ -29,7 +31,8 @@ export function cellMemoryConfig(env: EnvLike = process.env): CellMemoryConfig |
   const url = String(env.CELL_MEMORY_URL || "").replace(/\/+$/, "");
   const platformToken = String(env.CELL_MEMORY_PLATFORM_TOKEN || "");
   const dataRoot = String(env.CELL_MEMORY_DATA || "");
-  return enabled && url && platformToken && dataRoot ? { url, platformToken, dataRoot } : null;
+  const feedKey = String(env.CELL_MEMORY_FEED || "") || undefined;
+  return enabled && url && platformToken && dataRoot ? { url, platformToken, dataRoot, feedKey } : null;
 }
 
 function cachePath(dataRoot: string, ownerEmail: string): string {
