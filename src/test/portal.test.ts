@@ -427,6 +427,14 @@ test("app.css contains feed card, slice table, and key panel styles", () => {
   }
 });
 
+test("app.css keeps the `hidden` attribute authoritative", () => {
+  // .modal/.tabs/.panel set `display`, which beats the UA's [hidden] rule and
+  // paints every view at once (the 发起更正 modal covered the login form).
+  const css = readAsset("app.css");
+  assert.ok(/\[hidden\]\s*\{[^}]*display:\s*none/.test(css),
+    "app.css must declare [hidden] { display: none } so views actually hide");
+});
+
 // ── 9. 钥匙只显示一次：创建后列表不再显示完整钥匙 ─────────────
 
 test("key panel only shows key once; list shows issued state not key", () => {

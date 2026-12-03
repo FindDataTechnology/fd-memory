@@ -25,6 +25,12 @@
 
 * { box-sizing: border-box; }
 
+/* The portal toggles visibility with the `hidden` attribute; several classes
+   below set `display`, which would otherwise beat it and leave every panel,
+   tab bar and modal painted at once (the 发起更正 dialog covered the login
+   form). Keep this rule before any `display` declaration. */
+[hidden] { display: none !important; }
+
 body {
   margin: 0;
   font-family: var(--font);
