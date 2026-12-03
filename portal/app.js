@@ -105,11 +105,12 @@ function switchView(view) {
   for (const tab of document.querySelectorAll(".tab")) {
     tab.classList.toggle("active", tab.dataset.view === view);
   }
-  for (const id of ["view-memory", "view-promotions", "view-digest"]) {
+  for (const id of ["view-memory", "view-promotions", "view-digest", "view-feeds"]) {
     $(id).hidden = id !== "view-" + view;
   }
   if (view === "memory") loadMemory(state.offset).catch(() => {});
   if (view === "promotions") loadPromotions().catch(() => {});
+  if (view === "feeds") loadFeeds().catch(() => {});
 }
 
 // ── 记忆浏览（复用既有读面筛选语义）────────────────────────
@@ -347,6 +348,322 @@ async function loadDigest() {
     : `共 ${doc.items ?? 0} 条记忆块、${doc.notes ?? 0} 条笔记入摘要。`;
 }
 
+// ── 记忆入口（feed 管理）────────────────────────────────────
+
+// 切片字段默认值（与 feed.ts normalizeSlice 保持一致）
+const SLICE_DEFAULTS = {
+  layers: ["memory", "distill"],
+  types: [],
+  projects: [],
+  min_tier: "stable",
+  budget: null,
+  filter: {},
+};
+
+async function loadFeeds() {
+  const res = await api("/feeds");
+  if (!res.ok) {
+    $("feed-count").textContent = "加载失败（" + res.status + "）。";
+    return;
+  }
+  const feeds = await res.json();
+  renderFeeds(feeds);
+  // 同时加载可用的源 root（用于创建表单下拉）
+  await loadSourceRoots();
+}
+
+async function loadSourceRoots() {
+  // 获取当前用户的 person root
+  const res = await api("/memory?limit=1");
+  if (!res.ok) return;
+  // 从响应推断 namespace（实际应由 /feeds 返回的 owner_ns 决定）
+  // 这里简化：列出 u/ 根与绑定的 d/ 根
+  // 真实的源 root 列表应来自专门端点，暂用 person root
+  const select = $("feed-source-root");
+  select.innerHTML = '<option value="">选择源 root…</option>';
+  // 当前 person root
+  const personRoot = "u/" + state.cred.split("_")[1]?.split("@")[0] ?? "current";
+  // 实际应查询 /admin/report 或专门端点获取 root_owner 绑定
+  // 这里提供一个占位，真实集成时由后端 /feeds/create 校验
+  const opt = document.createElement("option");
+  opt.value = "u/current";
+  opt.textContent = "当前人根 (u/current)";
+  select.append(opt);
+}
+
+function parseSliceFromForm() {
+  const slice = { ...SLICE_DEFAULTS };
+  const layers = [...$("feed-layers").selectedOptions].map((o) => o.value);
+  if (layers.length) slice.layers = layers;
+  const types = $("feed-types").value.trim();
+  if (types) slice.types = types.split(",").map((s) => s.trim()).filter(Boolean);
+  const projects = $("feed-projects").value.trim();
+  if (projects) slice.projects = projects.split(",").map((s) => s.trim()).filter(Boolean);
+  slice.min_tier = $("feed-min-tier").value;
+  const k = Number($("feed-k").value);
+  if (Number.isInteger(k) && k > 0) slice.k = k;
+  const budget = Number($("feed-budget").value);
+  if (Number.isInteger(budget) && budget > 0) slice.budget = budget;
+  const filterText = $("feed-filter").value.trim();
+  if (filterText) {
+    try { slice.filter = JSON.parse(filterText); } catch { slice.filter = {}; }
+  }
+  return slice;
+}
+
+function buildEffectiveSlice(declared, feed) {
+  // 服务端已做 intersectRequest，前端仅做展示用的合并
+  // declared: 用户声明的切片（来自 feed.slice_json）
+  // 返回 { declared, effective, provenance } 三列数据
+  const declaredSlice = declared;
+  const effectiveSlice = feed.effective_slice ?? declaredSlice; // 后端应返回 effective_slice
+  const rows = [];
+  for (const key of ["layers", "types", "projects", "min_tier", "k", "budget", "filter"]) {
+    const declaredVal = declaredSlice[key];
+    const effectiveVal = effectiveSlice[key];
+    const isDefault = declaredVal === undefined || declaredVal === null || (Array.isArray(declaredVal) && declaredVal.length === 0);
+    const provenance = isDefault ? "缺省" : "声明";
+    rows.push({
+      key: keyLabel(key),
+      declared: formatValue(key, declaredVal),
+      effective: formatValue(key, effectiveVal),
+      provenance,
+    });
+  }
+  return rows;
+}
+
+function keyLabel(key) {
+  const map = {
+    layers: "层",
+    types: "类型",
+    projects: "项目",
+    min_tier: "最低 tier",
+    k: "召回条数",
+    budget: "预算",
+    filter: "结构化过滤",
+  };
+  return map[key] ?? key;
+}
+
+function formatValue(key, val) {
+  if (val === undefined || val === null) return "—";
+  if (Array.isArray(val)) return val.length ? val.join("、") : "—";
+  if (typeof val === "object") return JSON.stringify(val);
+  return String(val);
+}
+
+function hasDraftWarning(slice) {
+  return slice.min_tier === "draft";
+}
+
+function renderFeeds(feeds) {
+  const list = $("feed-list");
+  list.textContent = "";
+  const count = feeds.length;
+  $("feed-count").textContent = count ? `共 ${count} 个入口` : "暂无记忆入口，点上方创建";
+
+  for (const feed of feeds) {
+    const card = document.createElement("div");
+    card.className = "feed-card" + (feed.disabled_at ? " disabled" : "");
+
+    const slice = JSON.parse(feed.slice_json);
+    const sliceRows = buildEffectiveSlice(slice, feed);
+    const draftWarn = hasDraftWarning(slice);
+
+    const header = document.createElement("div");
+    header.className = "feed-header";
+    header.innerHTML = `
+      <span class="feed-title">${escapeHtml(feed.label ?? "(无标签)")}</span>
+      <span class="feed-id">${feed.id.slice(0, 8)}…</span>
+      <span class="feed-status ${feed.disabled_at ? "disabled" : "enabled"} ${draftWarn ? "draft-warning" : ""}">
+        ${feed.disabled_at ? "已禁用" : "启用中"}${draftWarn ? " · ⚠ 草稿可见" : ""}
+      </span>
+    `;
+
+    const meta = document.createElement("div");
+    meta.className = "feed-meta";
+    meta.innerHTML = `
+      <span>源: <code>${escapeHtml(feed.source_root)}</code></span>
+      <span>创建: ${fmtTime(feed.created_at)}</span>
+      <span>调用: ${feed.read_count ?? 0} 次</span>
+      ${feed.last_used_at ? `<span>最近: ${fmtTime(feed.last_used_at)}</span>` : ""}
+      ${feed.last_reader_hint ? `<span>来源: ${escapeHtml(feed.last_reader_hint)}</span>` : ""}
+    `;
+
+    // 三列表：声明 / 生效 / 来源
+    const table = document.createElement("table");
+    table.className = "slice-table";
+    table.innerHTML = `
+      <thead>
+        <tr><th>切片字段</th><th>声明值</th><th>生效值</th><th>来源</th></tr>
+      </thead>
+      <tbody>
+        ${sliceRows.map((row) => `
+          <tr class="${row.provenance === "缺省" && row.key === "最低 tier" && slice.min_tier === "draft" ? "draft-warning" : ""}">
+            <td>${escapeHtml(row.key)}</td>
+            <td class="declared">${escapeHtml(row.declared)}</td>
+            <td class="effective">${escapeHtml(row.effective)}</td>
+            <td class="provenance">${escapeHtml(row.provenance)}${row.provenance === "缺省" && row.key === "预算" ? "（产品侧缺省）" : ""}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    `;
+
+    const actions = document.createElement("div");
+    actions.className = "feed-actions";
+    if (!feed.disabled_at) {
+      const disableBtn = document.createElement("button");
+      disableBtn.type = "button";
+      disableBtn.className = "warn";
+      disableBtn.textContent = "禁用";
+      disableBtn.addEventListener("click", () => disableFeed(feed.id).catch(() => {}));
+      actions.append(disableBtn);
+
+      const rotateBtn = document.createElement("button");
+      rotateBtn.type = "button";
+      rotateBtn.className = "primary";
+      rotateBtn.textContent = "轮换钥匙";
+      rotateBtn.addEventListener("click", () => rotateFeed(feed.id).catch(() => {}));
+      actions.append(rotateBtn);
+    } else {
+      const enableBtn = document.createElement("button");
+      enableBtn.type = "button";
+      enableBtn.className = "primary";
+      enableBtn.textContent = "重新启用";
+      enableBtn.addEventListener("click", () => enableFeed(feed.id).catch(() => {}));
+      actions.append(enableBtn);
+    }
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "danger";
+    deleteBtn.textContent = "删除";
+    deleteBtn.addEventListener("click", () => {
+      if (confirm(`确定删除入口 "${feed.label}"？此操作不可逆，ID 将不再复用。`)) {
+        deleteFeed(feed.id).catch(() => {});
+      }
+    });
+    actions.append(deleteBtn);
+
+    card.append(header, meta, table, actions);
+    list.append(card);
+  }
+}
+
+async function createFeed(e) {
+  e.preventDefault();
+  const label = $("feed-label").value.trim();
+  if (!label) { toast("请填写标签"); return; }
+  const sourceRoot = $("feed-source-root").value;
+  if (!sourceRoot) { toast("请选择源 root"); return; }
+  const slice = parseSliceFromForm();
+
+  try {
+    const res = await api("/feeds", {
+      method: "POST",
+      body: JSON.stringify({ source_root: sourceRoot, label, slice }),
+    });
+    if (!res.ok) {
+      const err = await res.json();
+      toast("创建失败：" + (err.error ?? res.status));
+      return;
+    }
+    const data = await res.json();
+    showKeyPanel(data.feed, data.key);
+    // 重置表单
+    $("feed-create-form").reset();
+    $("feed-min-tier").value = "stable";
+  } catch (err) {
+    if (String(err?.message ?? err) !== "unauthorized") toast("网络异常，请重试");
+  }
+}
+
+function showKeyPanel(feed, key) {
+  const panel = $("feed-key-panel");
+  const baseUrl = window.location.origin;
+  const mountLine = `CELL_MEMORY_FEED="${key}"`;
+  const curlSnippet = `curl "${baseUrl}/digest?project=default" \\\n  -H "Authorization: Bearer ${key}"`;
+
+  $("feed-key-display").value = key;
+  $("feed-mount-line").textContent = mountLine;
+  $("feed-curl-snippet").textContent = curlSnippet;
+  panel.hidden = false;
+  // 滚动到面板
+  panel.scrollIntoView({ behavior: "smooth" });
+}
+
+function hideKeyPanel() {
+  $("feed-key-panel").hidden = true;
+  $("feed-key-display").value = "";
+  loadFeeds().catch(() => {});
+}
+
+async function rotateFeed(id) {
+  try {
+    const res = await api("/feeds/" + id + "/rotate", { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json();
+      toast("轮换失败：" + (err.error ?? res.status));
+      return;
+    }
+    const data = await res.json();
+    showKeyPanel(data.feed, data.key);
+  } catch (err) {
+    if (String(err?.message ?? err) !== "unauthorized") toast("网络异常，请重试");
+  }
+}
+
+async function disableFeed(id) {
+  try {
+    const res = await api("/feeds/" + id + "/disable", { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json();
+      toast("禁用失败：" + (err.error ?? res.status));
+      return;
+    }
+    toast("已禁用");
+    loadFeeds().catch(() => {});
+  } catch (err) {
+    if (String(err?.message ?? err) !== "unauthorized") toast("网络异常，请重试");
+  }
+}
+
+async function enableFeed(id) {
+  try {
+    const res = await api("/feeds/" + id + "/enable", { method: "POST" });
+    if (!res.ok) {
+      const err = await res.json();
+      toast("启用失败：" + (err.error ?? res.status));
+      return;
+    }
+    toast("已重新启用");
+    loadFeeds().catch(() => {});
+  } catch (err) {
+    if (String(err?.message ?? err) !== "unauthorized") toast("网络异常，请重试");
+  }
+}
+
+async function deleteFeed(id) {
+  try {
+    const res = await api("/feeds/" + id, { method: "DELETE" });
+    if (!res.ok) {
+      const err = await res.json();
+      toast("删除失败：" + (err.error ?? res.status));
+      return;
+    }
+    toast("已删除");
+    loadFeeds().catch(() => {});
+  } catch (err) {
+    if (String(err?.message ?? err) !== "unauthorized") toast("网络异常，请重试");
+  }
+}
+
+function escapeHtml(text) {
+  const div = document.createElement("div");
+  div.textContent = String(text ?? "");
+  return div.innerHTML;
+}
+
 // ── 提示浮层 ───────────────────────────────────────────────
 
 let toastTimer = null;
@@ -378,6 +695,14 @@ function init() {
   $("corr-submit").addEventListener("click", () => { submitCorrection().catch(() => {}); });
 
   $("digest-form").addEventListener("submit", (e) => { e.preventDefault(); loadDigest().catch(() => {}); });
+
+  // 记忆入口表单与钥匙面板
+  $("feed-create-form").addEventListener("submit", (e) => { createFeed(e).catch(() => {}); });
+  $("feed-key-copy").addEventListener("click", () => {
+    const key = $("feed-key-display").value;
+    if (key) navigator.clipboard.writeText(key).then(() => toast("钥匙已复制"));
+  });
+  $("feed-key-done").addEventListener("click", hideKeyPanel);
 
   const saved = localStorage.getItem(STORAGE_KEY);
   if (saved) {

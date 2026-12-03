@@ -14,6 +14,7 @@
     <button type="button" class="tab active" data-view="memory">记忆浏览</button>
     <button type="button" class="tab" data-view="promotions">晋升候选</button>
     <button type="button" class="tab" data-view="digest">今日摘要</button>
+    <button type="button" class="tab" data-view="feeds">记忆入口</button>
   </nav>
   <div class="auth-zone">
     <span id="login-state" class="muted" hidden></span>
@@ -113,6 +114,60 @@
     </form>
     <p id="digest-note" class="hint" role="status"></p>
     <pre id="digest-out" class="digest"></pre>
+  </section>
+
+  <!-- 记忆入口：建立与管理 feed（源 root、切片、钥匙、使用证据） -->
+  <section id="view-feeds" class="view" hidden>
+    <h2>记忆入口</h2>
+    <p class="muted">记忆入口是一个可命名、可撤销、有使用证据的窄读视野。创建后钥匙仅完整展示一次，请妥善保存。切片只收窄、不放大：有效视野 = 切片 ∩ 令牌原本可及范围。</p>
+
+    <!-- 创建入口表单 -->
+    <form id="feed-create-form" class="filters">
+      <label>源 root
+        <select id="feed-source-root">
+          <option value="">选择源 root…</option>
+        </select>
+      </label>
+      <label>标签 <input id="feed-label" placeholder="如：识律合同助理、周报摘要" required></label>
+      <label>layers
+        <select id="feed-layers" multiple>
+          <option value="memory">memory</option>
+          <option value="distill">distill</option>
+          <option value="handoff">handoff</option>
+        </select>
+      </label>
+      <label>types <input id="feed-types" placeholder="如：session,note,fact (逗号分隔，留空不限)"></label>
+      <label>projects <input id="feed-projects" placeholder="如：default,shared (逗号分隔，留空不限)"></label>
+      <label>min_tier
+        <select id="feed-min-tier">
+          <option value="stable">stable（默认，不含草稿）</option>
+          <option value="draft">draft（含草稿，警示）</option>
+        </select>
+      </label>
+      <label>k <input id="feed-k" type="number" min="1" max="50" placeholder="召回条数（默认不限）"></label>
+      <label>budget <input id="feed-budget" type="number" min="1" placeholder="渲染预算（默认不限）"></label>
+      <label>filter <textarea id="feed-filter" rows="2" placeholder="结构化过滤 JSON，如 {\"tag\":[\"重要\"]}"></textarea></label>
+      <button type="submit" class="primary">创建入口</button>
+    </form>
+
+    <!-- 新钥匙一次性展示区 -->
+    <section id="feed-key-panel" class="panel" hidden>
+      <h3>新入口已创建 — 钥匙仅显示一次</h3>
+      <p class="muted">请立即复制并妥善保存。关闭后将无法再次查看完整钥匙，只能看到签发时间。</p>
+      <div class="row">
+        <input id="feed-key-display" type="text" readonly spellcheck="false">
+        <button type="button" id="feed-key-copy" class="primary">复制钥匙</button>
+      </div>
+      <p class="muted">等价挂载行（可直接粘贴到配置）：</p>
+      <pre id="feed-mount-line" class="mount-line"></pre>
+      <p class="muted">等价 HTTP 调用片段：</p>
+      <pre id="feed-curl-snippet" class="curl-snippet"></pre>
+      <button type="button" id="feed-key-done" class="primary">我已保存，关闭</button>
+    </section>
+
+    <!-- 入口列表 -->
+    <p id="feed-count" class="muted" role="status"></p>
+    <div id="feed-list" class="feed-list"></div>
   </section>
 </main>
 

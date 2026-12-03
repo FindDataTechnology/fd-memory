@@ -113,6 +113,17 @@ All are overridable by env vars (e.g. `FD_MEMORY_LIST_LIMIT_MAX`, `FD_MEMORY_HAN
 
 **A retired page has exactly one verdict.** A page superseded via `supersedes` appears on no read surface (search, recent, body, overview); to see history, pass `include_superseded: true` explicitly.
 
+### Memory Feed MCP face (read-only)
+
+A **feed key** (记忆入口凭证) can be used in place of a person token to mount the same MCP endpoint (`/mcp`). The tool surface differs:
+
+- **Read tools only**: `memory_query`, `memory_recent`, `memory_read_page`, `memory_overview`, `memory_handoff_list` — all scoped to the feed's slice
+- **No write tools**: `memory_write_page`, `memory_handoff_begin`, `memory_handoff_accept`, `memory_handoff_cancel` are **removed from the tool list** — agents never see them, so they never attempt writes
+- **Same URL, swap credential**: `yongyi connect mcp --url http://host:port` outputs a JSON snippet; replace the `Authorization` header value with the feed key
+- **Consistent view**: HTTP `/digest` `/memory` `/pages` and MCP tools return the same visible entry set for a given feed
+
+Create and manage feeds in the Portal (「记忆入口」 tab) or via `/feeds` API — see [`docs/harness-integration.md#6-记忆入口memory-feed`](docs/harness-integration.md#6-记忆入口memory-feed).
+
 ## Integration
 
 One command connects a harness to YongYi: MCP mount, turn capture (hook → `/observe`), discipline injection, and identity binding in one go. Full contract and API reference: [`docs/harness-integration.md`](docs/harness-integration.md).

@@ -422,7 +422,117 @@ CrewAI 的 MCP 集成随版本演进，挂载形态以所装版本为准（要�
 
 ---
 
-## 6. 最小可跑示例
+## 6. 记忆入口（Memory Feed）
+
+记忆入口是一个**可命名、可撤销、有使用证据的窄读视野**。它把「源 root + 切片 + 一把 feed key + 使用证据」打包成一个持久对象，供外部集成方（壹座成员注入、谦面 pack、自研 runner、Dify 等）以**零改造**方式接入：只需把凭证从 person 令牌换成 feed key，URL 与调用形态完全不变。
+
+### 6.1 核心契约
+
+| 维度 | 规则 |
+|------|------|
+| **身份** | feed key 是一种令牌族（`kind: feed`），namespace 复用源 root（`u/<user>` 或 `d/<pack>`），不另造命名空间 |
+| **视野** | 有效视野 = `feed.slice ∩ 该 feed key 本来可及的范围`；**只收窄、不放大** |
+| **切片键集** | `layers` / `types` / `projects` / `min_tier` / `k` / `budget` / `filter` —— 闭合集合，未知键拒收并点名 |
+| **缺省值** | `layers: ["memory","distill"]`、`min_tier: "stable"`、`budget: null(无限)`、其余空 —— 与产品侧知识画像缺省一致 |
+| **放宽草稿** | `min_tier=draft` 必须显式声明，管理面带警示，缺省 `stable` 排除草稿页 |
+| **求交拒绝放宽** | 请求参数超出切片（如切片 `budget=1200` 请求 `5000`、切片 `min_tier=stable` 请求 `draft`、请求切片外 `projects`）返回 400 并指名字段，**不静默截断** |
+| **只读** | feed key 无 grant 行，`allows()` 恒 false；只放行 `/healthz` `/digest` `/memory` `/pages(GET)` `/mcp` 五个面 |
+| **自证** | 每个读取响应回显 `feed: {id, slice_hash}`，切片改动立即生效，`slice_hash` 变化可验证 |
+| **使用证据** | 记录 `read_count`、`last_used_at`、`last_reader_hint`，管理面可读，**不含页正文** |
+| **轮换/禁用** | 轮换：旧 key 立即 401、新 key 可用，`id` 与切片与证据保持；禁用：读取返回明确禁用错误，入口保留可重新启用 |
+
+### 6.2 HTTP 形态
+
+**管理面（仅 person 令牌）：**
+
+| 端点 | 方法 | 说明 |
+|------|------|------|
+| `/feeds` | GET | 列出调用者名下所有入口（含使用证据，**不含 key**） |
+| `/feeds` | POST | 创建入口，体 `{source_root, label, slice}`，**响应一次性返回 `{feed, key}`**，key 此后不可再取回 |
+| `/feeds/:id` | PATCH | 修改 `label` 和/或 `slice` |
+| `/feeds/:id` | DELETE | 删除入口（`id` 永不复用） |
+| `/feeds/:id/rotate` | POST | 轮换 key，响应返回新 key |
+| `/feeds/:id/disable` | POST | 禁用入口 |
+| `/feeds/:id/enable` | POST | 重新启用 |
+
+**读面（feed key 或 person 令牌）：**
+
+| 端点 | 方法 | feed key 行为 |
+|------|------|---------------|
+| `/digest` | GET | 切片前置注入 `projects/k/budget/filter`，响应加 `feed: {id, slice_hash}` |
+| `/memory` | GET | 同上，切片收窄请求参数 |
+| `/pages` | GET | 同上，仅 GET 放行 |
+| `/mcp` | POST | MCP 工具面在切片内工作，**剔除写工具** |
+
+**错误码表（feed 相关）：**
+
+| 错误码 | HTTP 状态 | 触发场景 |
+|--------|-----------|----------|
+| `feed_read_only` | 403 | feed key 访问写面/管理面/捕获面/共享面等非白名单端点 |
+| `feed_not_found_or_disabled` | 403 | feed 已禁用、已删除、或 token 已轮换导致找不到有效 feed 记录 |
+| `feed_not_found` | 403 | feed 记录不存在（理论上不应发生，防御性） |
+| `无权使用该源 root` | 403 | 创建入口时 `source_root` 非调用者 person root 且非其绑定的 d/ root |
+| `未知切片键: <key>` | 400 | slice 包含非闭合集合内的键 |
+| `非法 min_tier: <val>` | 400 | min_tier 非 `stable`/`draft` |
+| `budget 必须为正整数` | 400 | budget 非正整数 |
+| `未知层: <layer>` | 400 | layers 包含非 `memory`/`distill`/`handoff` 值 |
+| `request_widens_slice` | 400 | 读取请求参数超出切片（响应体含 `widen: string[]` 指名具体字段） |
+| `feed_not_found_or_disabled` | 403 | 禁用入口的读取请求（不返回空块冒充成功） |
+
+### 6.3 MCP 形态
+
+feed key 可直接挂载为 MCP 服务端点（同一 `/mcp` URL，换凭证）：
+
+- **工具面**：与 person 令牌一致的读工具（`memory_query`、`memory_recent`、`memory_read_page`、`memory_overview`、`memory_handoff_list`）
+- **无写工具**：`memory_write_page`、`memory_handoff_begin`、`memory_handoff_accept`、`memory_handoff_cancel` **全部剔除**，agent 看不到即不会尝试
+- **视野一致性**：同一入口、同一查询，HTTP 与 MCP 返回的可见条目集合一致
+- **切片应用**：`readProjects` 返回切片内 `projects`，读工具 filter 前置注入 `sliceToFilter(slice)`
+
+### 6.4 SDK 形态（`@finddatatechnology/yongyi-client`）
+
+```typescript
+// tokens.ts: cellMemoryConfig 新增可选 feedKey
+export interface CellMemoryConfig {
+  url: string;
+  personToken?: string;      // 原有：person 令牌路径
+  feedKey?: string;          // 新增：feed key 路径（二选一）
+  // ... 其他字段不变
+}
+
+// ladder.ts: createClusterMemoryClient 接受 feed key
+export function createClusterMemoryClient(config: CellMemoryConfig): ClusterMemoryClient;
+```
+
+**行为**：
+- 传 `feedKey` 时：注入读路（`clusterMemoryFor`、`chatMemoryBlockFor`）使用 feed key，**捕获与写入仍用 person token**（feed 只读）
+- 不传 `feedKey` 时：行为与现有逐字节一致，向后兼容
+
+### 6.5 Portal 管理面
+
+浏览器打开 `/portal`，粘贴 person 令牌登录，切换到「记忆入口」页签：
+
+1. **建立入口**：选源 root（自己的 person root 或已绑定的部署根）、填切片（层/最低 tier/分区/召回条数/预算/结构化过筛）、填标签
+2. **一次性展示钥匙**：新钥匙与轮换后的新钥匙**只在此刻完整展示一次**，此后只能看到「已签发」与创建时间
+3. **使用证据**：调用次数、最后使用时间、最近来源提示
+4. **接入片段**：可直接复制的挂载行（`CELL_MEMORY_FEED="fdm_..."`）与等价 HTTP 调用片段
+5. **切片三列表**：声明值 / 生效值 / 来源（缺省 / 声明 / 部署默认）——`min_tier=draft` 带警示，缺省 budget 标注「产品侧缺省」
+6. **禁用/轮换/删除**：页签内直接操作，禁用后读取返回明确错误，轮换后旧钥 401
+
+### 6.6 切片字段完整参考
+
+| 字段 | 类型 | 缺省 | 说明 | 消费方 |
+|------|------|------|------|--------|
+| `layers` | `string[]` | `["memory","distill"]` | 读哪些层 | 读面 layer 过滤 |
+| `types` | `string[]` | `[]`(不限) | 读哪些 page.type | 读面 type 过滤 |
+| `projects` | `string[]` | `[]`(不限) | 读哪些 project | 多分区读取 |
+| `min_tier` | `"stable"\|"draft"` | `"stable"` | 最低可见 tier | 页 tier 过滤（SQL 侧） |
+| `k` | `number` | 读面上下界 | 召回条数 | hybridCandidates |
+| `budget` | `number` | `null`(无限) | 渲染预算 | digest/注入渲染 |
+| `filter` | `Record<string,unknown>` | `{}` | 结构化过滤 | PageFilter.metadata |
+
+---
+
+## 7. 最小可跑示例
 
 从零到召回，四步：
 

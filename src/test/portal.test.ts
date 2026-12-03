@@ -168,6 +168,13 @@ test("portal front-end calls the existing faces with their exact shapes", () => 
   assert.ok(js.includes('"Bearer " +'), "requests must present the person credential as Bearer");
   // 来源徽标：metadata.harness 存在才显示
   assert.ok(js.includes("meta.harness"), "harness badge must read metadata.harness");
+  // 记忆入口：feed 管理面
+  assert.ok(js.includes('"/feeds"'), "feed list must call GET /feeds");
+  assert.ok(js.includes('"/feeds", {'), "feed create must POST /feeds");
+  assert.ok(js.includes('"/feeds/" + id + "/rotate"'), "feed rotate must POST /feeds/:id/rotate");
+  assert.ok(js.includes('"/feeds/" + id + "/disable"'), "feed disable must POST /feeds/:id/disable");
+  assert.ok(js.includes('"/feeds/" + id + "/enable"'), "feed enable must POST /feeds/:id/enable");
+  assert.ok(js.includes('method: "DELETE"'), "feed delete must DELETE /feeds/:id");
 });
 
 // ── 晋升手势：接受才翻 tier（tier_origin=human），候选退出 ──
@@ -260,4 +267,173 @@ test("memory read face honors the tier filter the filter bar submits", async () 
     assert.equal(doc.offset, 0);
     assert.equal(doc.limit, 50);
   } finally { await close(); }
+});
+
+// ============================================================================
+// 记忆入口（feed）页签契约测试 (add-memory-feed §5)
+// 这些测试解析打包的 portal 静态资产（index.html, app.js, app.css）
+// 断言 DOM 结构 / CSS 规则 / 函数导出 — 无需启动真实服务器。
+// ============================================================================
+
+// ── 1. 记忆入口页签存在于导航栏 ──────────────────────────────────
+
+test("index.html has 记忆入口 tab in navigation", () => {
+  const html = readAsset("index.html");
+  assert.match(html, /<button[^>]*data-view="feeds"[^>]*>记忆入口<\/button>/, "nav must have 记忆入口 tab");
+  assert.match(html, /<section[^>]*id="view-feeds"/, "main must have view-feeds section");
+});
+
+// ── 2. 创建入口表单包含所有切片字段 ──────────────────────────────
+
+test("view-feeds section contains create form with all slice fields", () => {
+  const html = readAsset("index.html");
+  // 表单
+  assert.match(html, /<form[^>]*id="feed-create-form"/, "must have feed-create-form");
+  // 源 root 下拉
+  assert.match(html, /<select[^>]*id="feed-source-root"/, "must have feed-source-root select");
+  // 标签输入
+  assert.match(html, /<input[^>]*id="feed-label"/, "must have feed-label input");
+  // layers 多选
+  assert.match(html, /<select[^>]*id="feed-layers"[^>]*multiple/, "must have feed-layers multi-select");
+  assert.ok(html.includes('value="memory"'), "layers must include memory");
+  assert.ok(html.includes('value="distill"'), "layers must include distill");
+  assert.ok(html.includes('value="handoff"'), "layers must include handoff");
+  // types 输入
+  assert.match(html, /<input[^>]*id="feed-types"/, "must have feed-types input");
+  // projects 输入
+  assert.match(html, /<input[^>]*id="feed-projects"/, "must have feed-projects input");
+  // min_tier 下拉（缺省 stable）
+  assert.match(html, /<select[^>]*id="feed-min-tier"/, "must have feed-min-tier select");
+  assert.ok(html.includes('value="stable"'), "min_tier must have stable option");
+  assert.ok(html.includes('value="draft"'), "min_tier must have draft option");
+  // k 输入
+  assert.match(html, /<input[^>]*id="feed-k"/, "must have feed-k input");
+  // budget 输入
+  assert.match(html, /<input[^>]*id="feed-budget"/, "must have feed-budget input");
+  // filter 输入
+  assert.match(html, /<textarea[^>]*id="feed-filter"/, "must have feed-filter textarea");
+  // 提交按钮
+  assert.match(html, /<button[^>]*type="submit"[^>]*>创建入口<\/button>/, "must have create submit button");
+});
+
+// ── 3. 新钥匙一次性展示区 ──────────────────────────────────────
+
+test("view-feeds section contains one-time key display panel", () => {
+  const html = readAsset("index.html");
+  assert.match(html, /<section[^>]*id="feed-key-panel"/, "must have feed-key-panel section");
+  assert.match(html, /钥匙仅显示一次/, "must warn key shown only once");
+  assert.match(html, /<input[^>]*id="feed-key-display"[^>]*readonly/, "must have readonly key display input");
+  assert.match(html, /<button[^>]*id="feed-key-copy"/, "must have copy key button");
+  assert.match(html, /<pre[^>]*id="feed-mount-line"/, "must have mount line snippet");
+  assert.match(html, /<pre[^>]*id="feed-curl-snippet"/, "must have curl snippet");
+  assert.match(html, /<button[^>]*id="feed-key-done"/, "must have done button");
+});
+
+// ── 4. 入口列表与三列切片表 ────────────────────────────────────
+
+test("feed list renders with three-column slice table (declared / effective / provenance)", () => {
+  const js = readAsset("app.js");
+  // renderFeeds 函数应构建三列表
+  assert.ok(js.includes("buildEffectiveSlice"), "must have buildEffectiveSlice function");
+  assert.ok(js.includes("slice-table"), "must use slice-table class");
+  assert.ok(js.includes("声明值"), "table must have 声明值 header");
+  assert.ok(js.includes("生效值"), "table must have 生效值 header");
+  assert.ok(js.includes("来源"), "table must have 来源 header");
+  assert.ok(js.includes("provenance"), "must track provenance");
+  assert.ok(js.includes("缺省"), "must show 缺省 for default values");
+  assert.ok(js.includes("声明"), "must show 声明 for explicit values");
+});
+
+test("feed card shows draft-warning when min_tier=draft is explicitly declared", () => {
+  const js = readAsset("app.js");
+  const css = readAsset("app.css");
+  // JS: hasDraftWarning 检测 min_tier === "draft"
+  assert.ok(js.includes("hasDraftWarning"), "must have hasDraftWarning function");
+  assert.ok(js.includes('min_tier === "draft"'), "draft warning triggered on explicit draft");
+  // CSS: draft-warning class styles
+  assert.ok(css.includes(".feed-status.draft-warning"), "CSS must have draft-warning status style");
+  assert.ok(css.includes("#fef3c7") || css.includes("#fffbeb"), "CSS must have warning background color");
+  assert.ok(css.includes("draft-warning"), "CSS must reference draft-warning class");
+});
+
+// ── 5. 预算缺省时来源标为"缺省（产品侧缺省）" ──────────────────
+
+test("budget provenance shows 缺省（产品侧缺省） when not explicitly declared", () => {
+  const js = readAsset("app.js");
+  assert.ok(js.includes("产品侧缺省"), "must label default budget as 产品侧缺省");
+  assert.ok(js.includes('provenance === "缺省"'), "must detect default provenance");
+});
+
+// ── 6. app.js 导出的关键函数存在 ────────────────────────────────
+
+test("app.js exports required feed management functions", () => {
+  const js = readAsset("app.js");
+  const required = [
+    "loadFeeds",
+    "loadSourceRoots",
+    "parseSliceFromForm",
+    "buildEffectiveSlice",
+    "keyLabel",
+    "formatValue",
+    "hasDraftWarning",
+    "renderFeeds",
+    "createFeed",
+    "showKeyPanel",
+    "hideKeyPanel",
+    "rotateFeed",
+    "disableFeed",
+    "enableFeed",
+    "deleteFeed",
+    "escapeHtml",
+  ];
+  for (const fn of required) {
+    assert.ok(js.includes(`function ${fn}`) || js.includes(`const ${fn} =`) || js.includes(`async function ${fn}`),
+      `app.js must define ${fn}`);
+  }
+});
+
+// ── 7. 初始化绑定了 feed 表单与钥匙面板事件 ────────────────────
+
+test("init() binds feed form and key panel events", () => {
+  const js = readAsset("app.js");
+  assert.ok(js.includes('feed-create-form'), "init must bind feed-create-form submit");
+  assert.ok(js.includes('feed-key-copy'), "init must bind feed-key-copy click");
+  assert.ok(js.includes('feed-key-done'), "init must bind feed-key-done click");
+  assert.ok(js.includes('hideKeyPanel'), "init must call hideKeyPanel on done");
+});
+
+// ── 8. CSS 包含 feed 相关样式 ──────────────────────────────────
+
+test("app.css contains feed card, slice table, and key panel styles", () => {
+  const css = readAsset("app.css");
+  const required = [
+    ".feed-list",
+    ".feed-card",
+    ".feed-header",
+    ".feed-title",
+    ".feed-id",
+    ".feed-status",
+    ".feed-meta",
+    ".slice-table",
+    ".slice-table th",
+    ".slice-table td",
+    ".feed-actions",
+    ".mount-line",
+    ".curl-snippet",
+    "#feed-key-display",
+  ];
+  for (const selector of required) {
+    assert.ok(css.includes(selector), `CSS must contain ${selector}`);
+  }
+});
+
+// ── 9. 钥匙只显示一次：创建后列表不再显示完整钥匙 ─────────────
+
+test("key panel only shows key once; list shows issued state not key", () => {
+  const js = readAsset("app.js");
+  // 创建成功后调用 showKeyPanel，关闭后 loadFeeds 重新渲染列表
+  // 列表渲染 renderFeeds 不包含 key 字段（只显示 id 前 8 位、disabled_at、read_count 等）
+  assert.ok(js.includes("feed.id.slice(0, 8)"), "list shows truncated id not key");
+  assert.ok(!js.includes("feed.token"), "list must not include token");
+  assert.ok(js.includes("key_issued_at") || js.includes("created_at"), "list shows creation time not key");
 });
