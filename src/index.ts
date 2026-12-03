@@ -342,8 +342,8 @@ if (cmd === "serve") {
   }
   const root = new StoreRoot(dataDir(), rootKey);
   import("./connect/import/deliver.js")
-    .then((m) => {
-      const res = m.deliverToTarget(
+    .then(async (m) => {
+      const res = await m.deliverAndRecord(
         root,
         { id: "cli", file, format: "markdown" },
         {

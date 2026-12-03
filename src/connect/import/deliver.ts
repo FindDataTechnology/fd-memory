@@ -20,13 +20,98 @@
 // file the harness reads achieves the same user-visible outcome with no write
 // risk to the source of truth.
 
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import type { StoreRoot } from "../../store.js";
 
 /** Delivery block markers — distinct from `<!-- yongyi:begin -->`. */
 export const DELIVER_BEGIN = "<!-- yongyi:memory:begin -->";
 export const DELIVER_END = "<!-- yongyi:memory:end -->";
+
+// ── Shared applied ledger (openspec: harness-library-modules §5) ────────────
+//
+// 谦面 writes its own managed blocks into these same instruction files. Two
+// private "what did I write" maps cannot answer "is this file still shared, and
+// whose bytes are these" — so both sides register in one ledger when it is
+// reachable. The ledger lives in 谦面's package, so this module reaches it
+// lazily and by path: yongyi must stay installable standalone (its own pending
+// store is the fallback), and a hard dependency on a sibling package would break
+// that.
+//
+// Falling back is the right behaviour, not a degradation to hide: a machine with
+// no 谦面 install has no second writer, so the ledger would only ever hold
+// yongyi's own rows.
+
+type AppliedLedger = {
+  record: (e: Record<string, unknown>) => unknown;
+  drop: (e: Record<string, unknown>) => number;
+  hashOf: (b: string | Buffer) => string;
+  list: (f?: Record<string, unknown>) => Array<Record<string, unknown>>;
+};
+
+let ledgerPromise: Promise<AppliedLedger | null> | null = null;
+
+function ledgerCandidates(): string[] {
+  // FACET_LEDGER_MODULE is the test seam (an absolute path), mirroring
+  // FACET_APPLIED_PATH for the ledger file itself.
+  const explicit = process.env.FACET_LEDGER_MODULE;
+  if (explicit) return [explicit];
+  const home = process.env.HOME || homedir();
+  // Installed-into-a-PaaS-checkout and the published-CLI layouts.
+  return [
+    join(home, ".facet", "lib", "applied-ledger.js"),
+    join(home, "finddata", "paas", "lib", "applied-ledger.js"),
+  ];
+}
+
+async function sharedLedger(): Promise<AppliedLedger | null> {
+  if (!ledgerPromise) {
+    ledgerPromise = (async () => {
+      for (const p of ledgerCandidates()) {
+        if (!existsSync(p)) continue;
+        try {
+          const mod = (await import(p)) as unknown as AppliedLedger;
+          if (typeof mod?.record === "function" && typeof mod?.hashOf === "function") return mod;
+        } catch {
+          /* try the next candidate */
+        }
+      }
+      return null;
+    })();
+  }
+  return ledgerPromise;
+}
+
+const MEMORY_HARNESS = "yongyi";
+
+/** Record our block in the shared ledger, if one is reachable. */
+async function noteDelivered(target: DeliveryTarget, blockHash: string): Promise<void> {
+  const ledger = await sharedLedger();
+  if (!ledger) return;
+  try {
+    ledger.record({
+      harness: MEMORY_HARNESS,
+      kind: "instructions",
+      path: target.file,
+      hash: blockHash,
+      marker: "yongyi:memory",
+      packId: `memory:${target.id}`,
+      version: "1",
+    });
+  } catch {
+    /* the ledger is an affordance for retraction, never a gate on delivery */
+  }
+}
+
+/** Hash of the exact block we wrote (markers included) — what retraction checks. */
+function blockHash(text: string): string | null {
+  const r = blockRegion(text);
+  if (!r) return null;
+  const block = text.slice(r.start, r.end).replace(/\n$/, "");
+  return createHash("sha256").update(block).digest("hex");
+}
 
 export interface DeliveryTarget {
   /** Harness id, for reporting and per-target defaults. */
@@ -161,6 +246,35 @@ export function removeDeliveryBlock(content: string): { text: string; changed: b
   const atEof = after.trim() === "";
   const kept = atEof && before.endsWith("\n") ? before.slice(0, -1) : before;
   return { text: kept + (atEof ? "" : after), changed: true };
+}
+
+/**
+ * Deliver, then register the block in the shared applied ledger (§5.1).
+ *
+ * Kept separate from `deliverToTarget` so the sync contract of the existing
+ * face — and its nine call sites — does not change: the ledger is reached
+ * through a dynamic import because yongyi must remain installable without 谦面
+ * present, and an async import cannot live inside a sync function.
+ */
+export async function deliverAndRecord(
+  root: StoreRoot,
+  target: DeliveryTarget,
+  opts: DeliverOptions,
+): Promise<DeliverResult> {
+  const res = deliverToTarget(root, target, opts);
+  if (res.action === "written" || res.action === "unchanged") {
+    const current = existsSync(target.file) ? readFileSync(target.file, "utf8") : "";
+    const hash = blockHash(current);
+    if (hash) await noteDelivered(target, hash);
+  } else if (res.action === "removed") {
+    const ledger = await sharedLedger();
+    try {
+      ledger?.drop?.({ harness: MEMORY_HARNESS, kind: "instructions", path: target.file, marker: "yongyi:memory" });
+    } catch {
+      /* retraction already happened on disk; a stale ledger row is reported, not fatal */
+    }
+  }
+  return res;
 }
 
 /**
