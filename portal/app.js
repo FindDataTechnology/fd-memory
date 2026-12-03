@@ -460,7 +460,7 @@ function renderFeeds(feeds) {
     const card = document.createElement("div");
     card.className = "feed-card" + (feed.disabled_at ? " disabled" : "");
 
-    const slice = JSON.parse(feed.slice_json);
+    const slice = feed.slice ?? JSON.parse(feed.slice_json ?? "{}");
     const sliceRows = buildEffectiveSlice(slice, feed);
     const draftWarn = hasDraftWarning(slice);
 

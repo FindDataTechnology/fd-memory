@@ -402,6 +402,15 @@ test("init() binds feed form and key panel events", () => {
   assert.ok(js.includes('hideKeyPanel'), "init must call hideKeyPanel on done");
 });
 
+test("feed renderer reads the slice shape GET /feeds actually returns", () => {
+  // GET /feeds sends `slice` (already parsed). The renderer used to read only
+  // `slice_json`, so `JSON.parse(undefined)` threw on the first card and the
+  // list stayed empty while the count said 共 N 个入口.
+  const js = readAsset("app.js");
+  assert.ok(js.includes("feed.slice ?? JSON.parse(feed.slice_json"),
+    "renderFeeds must prefer feed.slice and only fall back to slice_json");
+});
+
 // ── 8. CSS 包含 feed 相关样式 ──────────────────────────────────
 
 test("app.css contains feed card, slice table, and key panel styles", () => {
