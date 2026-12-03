@@ -7,7 +7,7 @@
 import { readdirSync, existsSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { TokenStore, Scope, namespaceParts } from "./auth.js";
 import { StoreRoot, normalizeMetadata } from "./store.js";
 import { PageFilter, RootDb } from "./db.js";
@@ -38,6 +38,31 @@ export const FEED_DENIED_EXPLICIT = new Set([
   "/mcp/tools", "/mcp/tools/call",
   "/feeds", "/feeds/*",
 ]);
+
+// Team-root sharing (team-to-team-memory-sharing). A deployment token may act
+// for a fleet only when paas signs an assertion with the shared gateway secret:
+//   base64url(JSON{fleetId, owner, exp}) + "." + base64url(HMAC-SHA256(secret, payloadB64))
+// exp is UNIX seconds. The signature binds it to the fleet id; the route is the
+// operation. Without the secret team grants are off (fail closed).
+type AssertionCheck =
+  | { ok: true }
+  | { ok: false; error: "team_grant_unconfigured" | "assertion_required" | "assertion_invalid" | "assertion_root_mismatch" };
+
+function checkFleetOwnerAssertion(raw: string, fleetId: string, env: NodeJS.ProcessEnv, nowMs = Date.now()): AssertionCheck {
+  const secret = String(env.FD_MEMORY_GATEWAY_SECRET ?? "");
+  if (!secret) return { ok: false, error: "team_grant_unconfigured" };
+  const [payloadB64, sigB64] = String(raw ?? "").split(".");
+  if (!payloadB64 || !sigB64) return { ok: false, error: "assertion_required" };
+  const expected = createHmac("sha256", secret).update(payloadB64).digest();
+  let given: Buffer;
+  try { given = Buffer.from(sigB64, "base64url"); } catch { return { ok: false, error: "assertion_invalid" }; }
+  if (given.length !== expected.length || !timingSafeEqual(given, expected)) return { ok: false, error: "assertion_invalid" };
+  let payload: { fleetId?: unknown; exp?: unknown };
+  try { payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")); } catch { return { ok: false, error: "assertion_invalid" }; }
+  if (typeof payload.exp !== "number" || payload.exp * 1000 <= nowMs) return { ok: false, error: "assertion_invalid" };
+  if (payload.fleetId !== fleetId) return { ok: false, error: "assertion_root_mismatch" };
+  return { ok: true };
+}
 
 export interface ServiceOptions {
   dataDir: string;
@@ -1899,8 +1924,9 @@ export class Service {
       }
       const limit = Math.max(1, Math.min(200, Number(url.searchParams.get("limit") ?? 50) || 50));
       // 3.5: every row names where it came from, so a reader can never mistake a
-      // shared page for one of its own.
-      const pages = targetDb.sharedPages(limit).map((p) => ({ ...p, source_root: target }));
+      // shared page for one of its own. A fleet root shares ONLY its `shared`
+      // partition — a published member private page must still not leak out.
+      const pages = targetDb.sharedPages(limit, target.startsWith("d-") ? "shared" : undefined).map((p) => ({ ...p, source_root: target }));
       // Audit the read in the OWNER's database (batch 4 task 4.3): "who read my
       // shared pages, and when" is the owner's question, so the row lives where
       // the owner looks. Best-effort — a failed audit must not fail the read.
@@ -1913,13 +1939,29 @@ export class Service {
     //
     // Only the root's own owner can grant: the caller's namespace must BE the
     // root being granted from, otherwise anyone could hand out someone else's
-    // pages.
+    // pages. A person root (`u-`) already proves that by holding its own token.
+    // A fleet root (`d-`) is served by deployment tokens, so ownership must be
+    // proven separately: a paas-signed fleet assertion (team-to-team-memory-
+    // sharing). Loosening the `u-` check would let any deployment token grant.
     if (path === "/memory/shared/grant" && req.method === "POST") {
-      const body = await this.body<{ reader?: string; revoke?: boolean; note?: string; rootKey?: string }>(req);
+      const body = await this.body<{ reader?: string; revoke?: boolean; note?: string; rootKey?: string; partition?: string; assertion?: string }>(req);
       const ownRoot = namespaceParts(scope.namespace).rootKey;
-      if (!ownRoot.startsWith("u-")) {
+      if (!ownRoot.startsWith("u-") && !ownRoot.startsWith("d-")) {
         res.writeHead(403, { "content-type": "application/json" });
-        return void res.end(JSON.stringify({ error: "owner_root_only", hint: "grants live in a person root; deployment tokens cannot issue them" }));
+        return void res.end(JSON.stringify({ error: "owner_root_only", hint: "grants live in a person root or a proven fleet root; this token owns neither" }));
+      }
+      if (ownRoot.startsWith("d-")) {
+        const check = checkFleetOwnerAssertion(String(body.assertion ?? ""), ownRoot.slice(2), this.opts.env ?? process.env);
+        if (!check.ok) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: check.error, hint: "team grants require a paas-signed fleet-owner assertion (FD_MEMORY_GATEWAY_SECRET)" }));
+        }
+        // Team sharing is shared-partition only; member private partitions are
+        // not grantable (D2). Omitted means the default, `shared`.
+        if (body.partition !== undefined && String(body.partition) !== "shared") {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "partition_not_shared", hint: "a team grants its shared partition, never a member's private one" }));
+        }
       }
       const reader = String(body.reader ?? "").trim();
       if (!reader) {
