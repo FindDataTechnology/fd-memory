@@ -173,3 +173,28 @@ test("feed scope: 轮换后旧钥 401 新钥可用", async () => {
     rmSync(dataDir, { recursive: true, force: true });
   }
 });
+test("GET /feeds 返回 owner_ns（Portal 建入口下拉唯一合法源，缺它只能给占位被 403）", async () => {
+  const { service, dataDir } = await createTestService();
+  try {
+    const person = service.tokens.mint("person", "u/testuser", "test-person").token;
+    const res = await request(service, "GET", "/feeds", person);
+    assert.equal(res.status, 200);
+    const body = res.body as any;
+    assert.equal(body.owner_ns, "u/testuser");
+    assert.ok(Array.isArray(body.feeds));
+
+    // 拿同一个 owner_ns 建入口必须成功；别的值必须被拒。
+    const ok = await request(service, "POST", "/feeds", person, {
+      source_root: body.owner_ns, label: "from-portal", slice: { min_tier: "stable" },
+    });
+    assert.equal(ok.status, 201);
+    const bad = await request(service, "POST", "/feeds", person, {
+      source_root: "u/current", label: "placeholder", slice: { min_tier: "stable" },
+    });
+    assert.equal(bad.status, 403);
+    assert.equal((bad.body as any).error, "forbidden_source_root");
+  } finally {
+    closeService(service);
+    rmSync(dataDir, { recursive: true, force: true });
+  }
+});

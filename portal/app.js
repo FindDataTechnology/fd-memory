@@ -367,27 +367,20 @@ async function loadFeeds() {
     return;
   }
   const feeds = await res.json();
-  renderFeeds(feeds);
+  renderFeeds(feeds.feeds ?? []);
   // 同时加载可用的源 root（用于创建表单下拉）
-  await loadSourceRoots();
+  loadSourceRoots(feeds.owner_ns);
 }
 
-async function loadSourceRoots() {
-  // 获取当前用户的 person root
-  const res = await api("/memory?limit=1");
-  if (!res.ok) return;
-  // 从响应推断 namespace（实际应由 /feeds 返回的 owner_ns 决定）
-  // 这里简化：列出 u/ 根与绑定的 d/ 根
-  // 真实的源 root 列表应来自专门端点，暂用 person root
+// 源 root 必须是令牌的 owner namespace —— 后端 canUseRoot 只放行 `u/<user>`
+// 与已绑定 root；任何别的值都会被 403 forbidden_source_root 拒掉。
+function loadSourceRoots(ownerNs) {
   const select = $("feed-source-root");
   select.innerHTML = '<option value="">选择源 root…</option>';
-  // 当前 person root
-  const personRoot = "u/" + state.cred.split("_")[1]?.split("@")[0] ?? "current";
-  // 实际应查询 /admin/report 或专门端点获取 root_owner 绑定
-  // 这里提供一个占位，真实集成时由后端 /feeds/create 校验
+  if (!ownerNs) return;
   const opt = document.createElement("option");
-  opt.value = "u/current";
-  opt.textContent = "当前人根 (u/current)";
+  opt.value = ownerNs;
+  opt.textContent = ownerNs;
   select.append(opt);
 }
 

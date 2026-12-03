@@ -283,7 +283,7 @@ export class Service {
       }
       const feeds = this.tokens.listFeeds(scope.namespace);
       res.writeHead(200, { "content-type": "application/json" });
-      return void res.end(JSON.stringify({ feeds: feeds.map(f => ({
+      return void res.end(JSON.stringify({ owner_ns: scope.namespace, feeds: feeds.map(f => ({
         id: f.id,
         label: f.label,
         source_root: f.source_root,
