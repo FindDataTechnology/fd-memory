@@ -11,6 +11,7 @@ import { namespaceParts, Scope } from "./auth.js";
 import { PageFilter, pageFilterSql } from "./db.js";
 import { newPage } from "./okf.js";
 import { randomUUID } from "node:crypto";
+import { sliceToFilter, NormalizedFeedSlice } from "./feed.js";
 
 export interface McpTool {
   name: string;
@@ -68,7 +69,7 @@ function err(code: string, extra: Record<string, unknown> = {}): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify({ error: code, ...extra }) }], isError: true };
 }
 
-export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void): McpTool[] {
+export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice): McpTool[] {
   const { project: baseProject } = namespaceParts(scope.namespace);
   const isDeploy = scope.kind === "deployment" || scope.kind === "pod";
   const packNs = isDeploy ? "d/" + namespaceParts(scope.namespace).rootKey.slice(2) : null;
@@ -90,10 +91,24 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
   const may = (project: string, mode: "r" | "rw") => grants.allows(nsOfProject(project), mode);
   const sourceOf = (project: string): "own" | "shared" => (isDeploy && project === "shared" ? "shared" : "own");
 
+  // Feed slice: when present, restricts read tools to slice projects, injects filter, removes write tools
+  const sliceFilter = feedSlice ? sliceToFilter(feedSlice) : null;
+  const sliceProjects = sliceFilter?.projects ?? null;
+  const sliceMinTier = sliceFilter?.min_tier;
+  const sliceTypes = sliceFilter?.types;
+  const sliceMetadata = sliceFilter?.filter;
+
   // Readable partitions for the DEFAULT (union) read: deployment members get
   // [own, shared], pods [shared]; a person's owner grant covers their whole
   // root (null = no project filter), preserving the v1 face.
+  // Feed scope: if slice has projects, use those instead of grants-based union
   function readProjects(target: unknown): { projects: string[] | null; error?: ToolResult } {
+    if (sliceProjects && sliceProjects.length > 0) {
+      // Feed scope: return slice projects (filtered by grants)
+      const allowed = sliceProjects.filter(p => may(p, "r"));
+      if (allowed.length === 0) return { projects: [], error: err("no_accessible_partition") };
+      return { projects: allowed };
+    }
     if (target === undefined || target === null || target === "") {
       if (scope.kind === "person") return { projects: null };
       const out: string[] = [];
@@ -208,7 +223,17 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
   };
   function readFilter(args: Record<string, unknown>): { filter?: PageFilter; error?: ToolResult } {
     const raw = args.filter;
-    if (raw === undefined || raw === null) return {};
+    if (raw === undefined || raw === null) {
+      // Feed scope: if slice has filter, return it even without request filter
+      if (sliceFilter && (sliceMetadata || sliceTypes || sliceMinTier)) {
+        const filter: PageFilter = {};
+        if (sliceMetadata && Object.keys(sliceMetadata).length > 0) filter.metadata = sliceMetadata;
+        if (sliceTypes && sliceTypes.length > 0) filter.types = sliceTypes;
+        if (sliceMinTier) filter.min_tier = sliceMinTier;
+        return { filter };
+      }
+      return {};
+    }
     if (typeof raw !== "object" || Array.isArray(raw)) return { error: err("invalid_filter", { reason: "filter must be an object" }) };
     const src = raw as { metadata?: unknown; since?: unknown; until?: unknown; layer?: unknown };
     const meta = normalizeMetadata(src.metadata);
@@ -226,10 +251,16 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
       // types, L1 = everything else page-shaped.
       filter.types = l === "L2" ? ["fact", "experience", "reference"] : l === "L1" ? ["note", "handoff"] : [];
     }
+    // Feed scope: merge slice filter with request filter (slice takes precedence for metadata/types/min_tier)
+    if (sliceFilter) {
+      if (sliceMetadata && Object.keys(sliceMetadata).length > 0) filter.metadata = { ...sliceMetadata, ...(filter.metadata ?? {}) };
+      if (sliceTypes && sliceTypes.length > 0) filter.types = sliceTypes;
+      if (sliceMinTier) filter.min_tier = sliceMinTier;
+    }
     return { filter };
   }
 
-  return [
+  const allTools: McpTool[] = [
     {
       name: "memory_handoff_begin",
       description: "Write a typed handoff at session end: summary, open questions, next steps, files touched. Default lands in your own area; target 'shared' writes the pack's shared area and may carry to_agent (an agent-to-agent handoff).",
@@ -757,6 +788,11 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
       },
     },
   ];
+
+  // Filter out write tools for feed scope
+  const isFeedScope = !!feedSlice;
+  const writeToolNames = new Set(["memory_handoff_begin", "memory_handoff_accept", "memory_handoff_cancel", "memory_write_page"]);
+  return isFeedScope ? allTools.filter(t => !writeToolNames.has(t.name)) : allTools;
 }
 
 // `memory_write_page` is intentionally excluded from the seven-tool v1 wire

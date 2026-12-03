@@ -69,11 +69,13 @@ export interface OversightReadRow {
 // (callers map layer→types; two layerOf variants exist upstream so the DB
 // layer does not guess). Absent fields are absent clauses — a filter with no
 // fields is no filter.
+// min_tier (add-memory-feed 2.4): 最低可见 tier（stable/draft/canonical），下推到 SQL 过滤。
 export interface PageFilter {
   metadata?: Record<string, unknown>;
   since?: string;
   until?: string;
   types?: string[];
+  min_tier?: "stable" | "draft" | "canonical";
 }
 
 function projectFilterSql(projects: string[] | null, column: string): { clause: string; args: string[] } {
@@ -119,6 +121,16 @@ export function pageFilterSql(filter: PageFilter | undefined, projects: string[]
   if (filter?.since) { clause += ` AND ${timeColumn} >= ?`; args.push(filter.since); }
   if (filter?.until) { clause += ` AND ${timeColumn} <= ?`; args.push(filter.until); }
   if (filter?.types?.length) { clause += ` AND ${typeColumn ?? "type"} IN (SELECT value FROM json_each(?))`; args.push(JSON.stringify(filter.types)); }
+  // min_tier: tier ordering draft(0) < stable(1) < canonical(2). Keep tiers >= min_tier.
+  if (filter?.min_tier) {
+    const tierOrder: Record<string, number> = { draft: 0, stable: 1, canonical: 2 };
+    const minVal = tierOrder[filter.min_tier];
+    const allowed = Object.entries(tierOrder).filter(([, v]) => v >= minVal).map(([k]) => k);
+    if (allowed.length > 0) {
+      clause += ` AND tier IN (SELECT value FROM json_each(?))`;
+      args.push(JSON.stringify(allowed));
+    }
+  }
   const mf = metadataFilterSql(filter, "metadata");
   return { clause: clause + mf.clause, args: [...args, ...mf.args] };
 }

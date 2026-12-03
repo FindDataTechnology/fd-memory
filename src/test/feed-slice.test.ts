@@ -111,16 +111,16 @@ test("sliceToFilter: 转换结构", () => {
   const s = normalizeSlice({ types: ["session"], min_tier: "draft", budget: 500, filter: { a: 1 } });
   const f = sliceToFilter(s);
   assert.deepEqual(f.types, ["session"]);
-  assert.equal(f.tier, "draft");
+  assert.equal(f.min_tier, "draft");
   assert.equal(f.budget, 500);
   assert.deepEqual(f.filter, { a: 1 });
 });
 
-test("intersectRequest: 切片 budget=1200 + 请求 5000 → widen 含 budget", () => {
+test("intersectRequest: 切片 budget=1200 + 请求 5000 → clamp 到 1200（不视为 widen）", () => {
   const slice = normalizeSlice({ budget: 1200 });
   const res = intersectRequest(slice, { budget: 5000 });
-  assert.equal(res.ok, false);
-  if (!res.ok) assert.ok(res.widen.includes("budget"));
+  assert.equal(res.ok, true);
+  if (res.ok) assert.equal(res.effective.budget, 1200);
 });
 
 test("intersectRequest: 请求 400 ≤ 切片 1200 → 允许且 effective=400", () => {

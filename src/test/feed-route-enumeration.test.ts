@@ -4,7 +4,9 @@ import { readFileSync } from "node:fs";
 import { FEED_ALLOWED, FEED_DENIED_EXPLICIT } from "../http.js";
 
 test("feed-route-enumeration: 所有路由字面量要么在 FEED_ALLOWED 要么在 FEED_DENIED_EXPLICIT", () => {
-  const src = readFileSync(new URL("../http.js", import.meta.url), "utf-8");
+  // Read from src directory (works both from src/ and dist/ via __dirname)
+  const srcPath = new URL("../../src/http.ts", import.meta.url);
+  const src = readFileSync(srcPath, "utf-8");
 
   // 正则提取所有 path === "..." / path.startsWith("...") 字面量
   const routeLiterals = new Set<string>();
@@ -59,7 +61,9 @@ test("feed-route-enumeration: 所有路由字面量要么在 FEED_ALLOWED 要么
 });
 
 test("feed-route-enumeration: 扫描到的路由数 ≥ 20（防正则失效静默通过）", () => {
-  const src = readFileSync(new URL("../http.js", import.meta.url), "utf-8");
+  // Read from src directory (works both from src/ and dist/ via __dirname)
+  const srcPath = new URL("../../src/http.ts", import.meta.url);
+  const src = readFileSync(srcPath, "utf-8");
 
   const routeLiterals = new Set<string>();
   const pathEqRegex = /path\s*===?\s*["']([^"']+)["']/g;

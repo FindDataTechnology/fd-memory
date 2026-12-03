@@ -135,20 +135,20 @@ export function sliceHash(slice: NormalizedFeedSlice): string {
 /**
  * 将 FeedSlice 转换为 PageFilter 兼容的结构（供 db.ts 读取层使用）。
  * - layers → 合并到 types（"memory"+"distill" 映射为类型前缀，此处简化为透传 types）
- * - min_tier → tier
+ * - min_tier → min_tier（downstream SQL 过滤 tier >= min_tier）
  * - filter → 透传
  * - budget → 单次读取上限（在应用层执行，不写入 SQL）
  */
 export function sliceToFilter(slice: NormalizedFeedSlice): {
   types?: string[];
-  tier?: "stable" | "draft";
+  min_tier?: "stable" | "draft" | "canonical";
   projects?: string[];
   filter?: Record<string, unknown>;
   budget?: number;
 } {
   return {
     types: slice.types.length > 0 ? slice.types : undefined,
-    tier: slice.min_tier,
+    min_tier: slice.min_tier,
     projects: slice.projects.length > 0 ? slice.projects : undefined,
     filter: Object.keys(slice.filter).length > 0 ? slice.filter : undefined,
     budget: slice.budget ?? undefined,
@@ -197,10 +197,8 @@ export function intersectRequest(slice: NormalizedFeedSlice, req: {
     if (order[req.min_tier] > order[slice.min_tier]) widen.push("min_tier");
   }
 
-  // budget：请求预算超过切片预算 → widen
-  if (req.budget !== undefined && slice.budget !== null && req.budget > slice.budget) {
-    widen.push("budget");
-  }
+  // budget：请求预算超过切片预算 → 静默 clamp 到切片上限（不视为 widen）
+  // 设计注记：budget 是上限，求交取 min 符合最小权限原则；不拒绝请求，避免调用侧需预知切片上限。
 
   if (widen.length > 0) {
     return { ok: false, widen };

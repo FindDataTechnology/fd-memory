@@ -250,7 +250,7 @@ export class TokenStore {
   // 切片只收窄、不放大；feed key 默认拒绝，只放行 /healthz /digest /memory /pages /mcp
 
   // 源 root 校验：owner_ns 必须是 scope.namespace 的 u/<user>，或 root_owner 绑定给该用户的 d/<pack>
-  private canUseRoot(ownerNs: string, sourceRoot: string): boolean {
+  canUseRoot(ownerNs: string, sourceRoot: string): boolean {
     if (ownerNs.startsWith("u/")) {
       const user = ownerNs.slice(2).split("/")[0];
       if (!user) return false;

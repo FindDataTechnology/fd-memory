@@ -23,7 +23,7 @@ import { noteDigestRung, noteEmbedSample, noteVectorEvent, notePromotion, noteMe
 import { renderDigest, DigestItem } from "./digest.js";
 import { newPage } from "./okf.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
-import { intersectRequest, sliceHash, NormalizedFeedSlice } from "./feed.js";
+import { intersectRequest, sliceHash, sliceToFilter, NormalizedFeedSlice, FeedSlice, normalizeSlice } from "./feed.js";
 
 // Feed 令牌白名单/黑名单（add-memory-feed）：只放行 /healthz /digest /memory /pages(GET) /mcp
 export const FEED_ALLOWED = new Set(["/healthz", "/digest", "/memory", "/mcp"]);
@@ -36,6 +36,7 @@ export const FEED_DENIED_EXPLICIT = new Set([
   "/admin/mint", "/admin/bind-root-owner", "/admin/metrics", "/admin/reindex", "/admin/reembed", "/admin/report",
   "/observe", "/pages/write", "/pages/mutate",
   "/mcp/tools", "/mcp/tools/call",
+  "/feeds", "/feeds/*",
 ]);
 
 export interface ServiceOptions {
@@ -272,6 +273,119 @@ export class Service {
         res.writeHead(403, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "feed_read_only" }));
       }
+    }
+
+    // ── /feeds 管理面（add-memory-feed 3.x）：仅 person 令牌可访问
+    if (path === "/feeds" && req.method === "GET") {
+      if (scope.kind !== "person") {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "person_token_required" }));
+      }
+      const feeds = this.tokens.listFeeds(scope.namespace);
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ feeds: feeds.map(f => ({
+        id: f.id,
+        label: f.label,
+        source_root: f.source_root,
+        slice: JSON.parse(f.slice_json),
+        mode: f.mode,
+        created_at: f.created_at,
+        disabled_at: f.disabled_at,
+        expires_at: f.expires_at,
+        read_count: f.read_count,
+        last_used_at: f.last_used_at,
+        last_reader_hint: f.last_reader_hint,
+      })) }));
+    }
+
+    if (path === "/feeds" && req.method === "POST") {
+      if (scope.kind !== "person") {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "person_token_required" }));
+      }
+      const body = await this.body<{ source_root: string; label: string; slice: FeedSlice; mode?: string; expires_at?: string }>(req);
+      if (!body.source_root || !body.label || !body.slice) {
+        res.writeHead(400, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "source_root, label, slice required" }));
+      }
+      // 源 root 校验
+      if (!this.tokens.canUseRoot(scope.namespace, body.source_root)) {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "forbidden_source_root" }));
+      }
+      const slice = normalizeSlice(body.slice);
+      const feed = this.tokens.createFeed(scope.namespace, body.source_root, body.label, slice, body.mode ?? "ro", body.expires_at);
+      res.writeHead(201, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ feed: { id: feed.id, label: body.label, source_root: body.source_root, slice }, key: feed.token }));
+    }
+
+    if (path.startsWith("/feeds/") && req.method === "PATCH") {
+      if (scope.kind !== "person") {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "person_token_required" }));
+      }
+      const feedId = path.slice("/feeds/".length);
+      const body = await this.body<{ label?: string; slice?: FeedSlice }>(req);
+      if (!body.label && !body.slice) {
+        res.writeHead(400, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "label or slice required" }));
+      }
+      const patch: { label?: string; slice?: NormalizedFeedSlice } = {};
+      if (body.label) patch.label = body.label;
+      if (body.slice) patch.slice = normalizeSlice(body.slice);
+      const ok = this.tokens.updateFeed(feedId, scope.namespace, patch);
+      if (!ok) {
+        res.writeHead(404, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "feed_not_found" }));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ ok: true }));
+    }
+
+    if (path.startsWith("/feeds/") && req.method === "DELETE") {
+      if (scope.kind !== "person") {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "person_token_required" }));
+      }
+      const feedId = path.slice("/feeds/".length);
+      const ok = this.tokens.deleteFeed(feedId, scope.namespace);
+      if (!ok) {
+        res.writeHead(404, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "feed_not_found" }));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ ok: true }));
+    }
+
+    if (path.startsWith("/feeds/") && path.endsWith("/rotate") && req.method === "POST") {
+      if (scope.kind !== "person") {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "person_token_required" }));
+      }
+      const feedId = path.slice("/feeds/".length, -"/rotate".length);
+      const rotated = this.tokens.rotateFeed(feedId, scope.namespace);
+      if (!rotated) {
+        res.writeHead(404, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "feed_not_found" }));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ feed: { id: feedId }, key: rotated.token }));
+    }
+
+    if (path.startsWith("/feeds/") && (path.endsWith("/disable") || path.endsWith("/enable")) && req.method === "POST") {
+      if (scope.kind !== "person") {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "person_token_required" }));
+      }
+      const isDisable = path.endsWith("/disable");
+      const feedId = path.slice("/feeds/".length, isDisable ? -"/disable".length : -"/enable".length);
+      const ok = isDisable ? this.tokens.disableFeed(feedId, scope.namespace) : this.tokens.enableFeed(feedId, scope.namespace);
+      if (!ok) {
+        res.writeHead(404, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "feed_not_found" }));
+      }
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ ok: true }));
     }
 
     if (path === "/capture" && req.method === "POST") {
@@ -674,6 +788,23 @@ export class Service {
       const budget = Math.min(2000, Math.max(64, Number(url.searchParams.get("budget") ?? 1500) || 1500));
       let modelNote: string | undefined;
       const t0 = Date.now();
+
+      // Feed scope: apply intersectRequest to narrow request params against slice
+      let effectiveSliceHash: string | null = null;
+      if (feedScope && effectiveSlice) {
+        const requestedProjects = multi ? readProjects : [project];
+        const reqParams = {
+          projects: requestedProjects.length > 0 ? requestedProjects : undefined,
+          budget,
+          min_tier: effectiveSlice.min_tier,
+        };
+        const intersect = intersectRequest(effectiveSlice, reqParams);
+        if (!intersect.ok) {
+          res.writeHead(400, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "request_widens_slice", widen: intersect.widen }));
+        }
+        effectiveSliceHash = sliceHash(intersect.effective);
+      }
       // Per-call embed budget (fix-digest-adaptive-embed-deadline): a fixed
       // deadline bets the same number every time, so a lane whose latency
       // drifts between 5s and 13s either wastes the full wait or degrades a
@@ -757,8 +888,21 @@ export class Service {
         return void res.end(JSON.stringify({ error: fp.error }));
       }
       if (fp.filter) noteMetaFilter();
+      // Feed scope: merge slice filter (metadata, types, min_tier) with request filter
+      let mergedFilter = fp.filter;
+      if (feedScope && effectiveSlice) {
+        const sliceFilter = sliceToFilter(effectiveSlice);
+        if (sliceFilter) {
+          mergedFilter = {
+            ...fp.filter,
+            metadata: { ...(sliceFilter.filter ?? {}), ...(fp.filter?.metadata ?? {}) },
+            types: sliceFilter.types,
+            min_tier: sliceFilter.min_tier,
+          };
+        }
+      }
       const filterProjects = recallProjects;
-      const allowedPaths = fp.filter ? dRoot.db.filteredPagePaths(filterProjects, fp.filter) : null;
+      const allowedPaths = mergedFilter ? dRoot.db.filteredPagePaths(filterProjects, mergedFilter) : null;
       // Candidate id → wiki path. The kind→directory map must cover EVERY kind
       // hybridCandidates can return (digest.ts declares `kind: fact |
       // experience | note | observation`), not just the two L2 ones: notes live
@@ -945,6 +1089,7 @@ export class Service {
           : {}),
         ...(modelNote ? { model_note: modelNote } : {}),
         ...(multi ? { projects: readProjects, sources: readProjects } : {}),
+        ...(feedScope && feedId ? { feed: { id: feedId, slice_hash: effectiveSliceHash } } : {}),
       }));
     }
 
@@ -1057,15 +1202,54 @@ export class Service {
     // owner's read face. Person tokens only — agents keep their MCP face and
     // gain no owner-level enumeration. forget is a logical delete: the page
     // leaves every derived read face, its markdown truth and audit row stay.
+    // Feed scope (add-memory-feed): feed 令牌进入时用 intersectRequest 收窄请求，
+    // 切片 projects/k/budget/filter 前置注入；响应加 feed: {id, slice_hash}。
     if (path === "/memory" && req.method === "GET") {
       // Platform-seam variant (add-facade-memory-read-lane): platform/runner
       // tokens reach a named root via explicit rootKey (same trust tier as
       // /admin/report — the deployer mapping is the CALLER's job); agents are
       // refused outright; persons always resolve their own root.
+      // Feed tokens use their source_root and slice.
       const rootKeyParam = url.searchParams.get("rootKey");
       let memRoot: StoreRoot;
       let auditScopeBase: string;
-      if (scope.kind === "platform" || scope.kind === "runner") {
+      let feedSlice: NormalizedFeedSlice | null = null;
+      let feedId: string | null = null;
+      let feedScope = false;
+      let effectiveSliceHash: string | null = null;
+
+      if (scope.kind === "feed") {
+        feedScope = true;
+        const feed = this.tokens.getFeedByTokenId(scope.tokenId);
+        if (!feed) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "feed_not_found_or_disabled" }));
+        }
+        feedSlice = JSON.parse(feed.slice_json) as NormalizedFeedSlice;
+        feedId = feed.id;
+        const feedRecord = this.tokens.getFeedById(feed.id);
+        if (!feedRecord) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "feed_not_found" }));
+        }
+        const feedSourceRoot = feedRecord.source_root;
+        memRoot = this.rootForKey(feedSourceRoot);
+        auditScopeBase = feedSourceRoot;
+        // 记录 noteRead
+        this.tokens.noteRead(feed.id);
+        // Apply intersectRequest for request params
+        const projectFilter = url.searchParams.get("scope");
+        const reqParams = {
+          projects: projectFilter ? [projectFilter] : undefined,
+          min_tier: feedSlice.min_tier,
+        };
+        const intersect = intersectRequest(feedSlice, reqParams);
+        if (!intersect.ok) {
+          res.writeHead(400, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "request_widens_slice", widen: intersect.widen }));
+        }
+        effectiveSliceHash = sliceHash(intersect.effective);
+      } else if (scope.kind === "platform" || scope.kind === "runner") {
         if (!rootKeyParam) {
           res.writeHead(400, { "content-type": "application/json" });
           return void res.end(JSON.stringify({ error: "rootKey_required" }));
@@ -1133,7 +1317,10 @@ export class Service {
         try { memRoot.db.addOversightRead(`person:${scope.tokenId}`, rootKeyParam, projectFilter ?? "(all)", items.length); } catch { /* companion */ }
       }
       res.writeHead(200, { "content-type": "application/json" });
-      return void res.end(JSON.stringify({ items, offset, limit }));
+      return void res.end(JSON.stringify({
+        items, offset, limit,
+        ...(feedScope && feedId ? { feed: { id: feedId, slice_hash: effectiveSliceHash } } : {}),
+      }));
     }
 
     // ── /memory/index (cross-harness memory index, 2026-11-16): a bounded
@@ -2168,12 +2355,19 @@ export class Service {
 
     // Grants consulted per call (fresh table read): revoking a grant narrows
     // the tool face immediately, mirroring the token's own no-cache rule.
+    let feedSlice: NormalizedFeedSlice | undefined = undefined;
+    if (session.scope.kind === "feed") {
+      const feed = this.tokens.getFeedByTokenId(session.scope.tokenId);
+      if (feed) {
+        feedSlice = JSON.parse(feed.slice_json) as NormalizedFeedSlice;
+      }
+    }
     const tools = () => buildTools(session.scope, session.root, { allows: (ns, mode) => this.tokens.allows(session.scope.tokenId, ns, mode) }, (rootKey, project) => {
       // Write-triggered distillation (add-write-triggered-distill): a
       // successful note/handoff write marks the project pending — the
       // isDistillableRoot gate and FD_MEMORY_DISTILL_U switch apply inside.
       this.distill.notifyCapture(rootKey, project, [{ event: "session-end" }]);
-    });
+    }, feedSlice);
 
     if (msg.method === "tools/list") {
       res.writeHead(200, { "content-type": "application/json" });

@@ -25,6 +25,10 @@ usage:
   yongyi token mint --kind deployment|person|runner|platform --namespace <ns|*> [--label L]
   yongyi token list
   yongyi token revoke --id <id>
+  yongyi feed create --source <root> --label <label> --slice <json> [--mode ro] [--expires-at <iso>] --user <user>
+  yongyi feed list --user <user>
+  yongyi feed revoke --id <id> --user <user>
+  yongyi feed rotate --id <id> --user <user>
   yongyi connect <harness> --url U --as user [--project P] [--dir D]
       harness: claude-code|zcode|workbuddy|gemini-cli|qwen|hermes|openclaw|opencode|pi|trae|qoder|mcp|dify|coze
   yongyi disconnect <harness>
@@ -85,6 +89,56 @@ if (cmd === "serve") {
     console.log(JSON.stringify({ revoked: store.revoke(id) }));
   } else {
     console.error("token subcommand: mint|list|revoke");
+    process.exit(2);
+  }
+} else if (cmd === "feed") {
+  const store = new TokenStore(dataDir() + "/tokens.db", pepper());
+  const sub = process.argv[3];
+  if (sub === "create") {
+    const sourceRoot = argValue("--source");
+    const label = argValue("--label");
+    const sliceStr = argValue("--slice");
+    const mode = argValue("--mode") ?? "ro";
+    const expiresAt = argValue("--expires-at");
+    const user = argValue("--user") ?? "unknown";
+    if (!sourceRoot || !label || !sliceStr) {
+      console.error("usage: feed create --source <root> --label <label> --slice <json> [--mode ro] [--expires-at <iso>] --user <user>");
+      process.exit(2);
+    }
+    const slice = JSON.parse(sliceStr);
+    const feed = store.createFeed("u/" + user, sourceRoot, label, slice, mode, expiresAt);
+    console.log(JSON.stringify({ feed: { id: feed.id, label, source_root: sourceRoot, slice }, key: feed.token }, null, 1));
+  } else if (sub === "list") {
+    const user = argValue("--user");
+    if (!user) { console.error("usage: feed list --user <user>"); process.exit(2); }
+    const feeds = store.listFeeds("u/" + user);
+    console.log(JSON.stringify({ feeds: feeds.map(f => ({
+      id: f.id,
+      label: f.label,
+      source_root: f.source_root,
+      slice: JSON.parse(f.slice_json),
+      mode: f.mode,
+      created_at: f.created_at,
+      disabled_at: f.disabled_at,
+      expires_at: f.expires_at,
+      read_count: f.read_count,
+      last_used_at: f.last_used_at,
+      last_reader_hint: f.last_reader_hint,
+    })) }, null, 1));
+  } else if (sub === "revoke") {
+    const id = argValue("--id");
+    const user = argValue("--user");
+    if (!id || !user) { console.error("usage: feed revoke --id <id> --user <user>"); process.exit(2); }
+    console.log(JSON.stringify({ revoked: store.deleteFeed(id, "u/" + user) }));
+  } else if (sub === "rotate") {
+    const id = argValue("--id");
+    const user = argValue("--user");
+    if (!id || !user) { console.error("usage: feed rotate --id <id> --user <user>"); process.exit(2); }
+    const rotated = store.rotateFeed(id, "u/" + user);
+    if (!rotated) { console.error("feed not found"); process.exit(2); }
+    console.log(JSON.stringify({ feed: { id }, key: rotated.token }, null, 1));
+  } else {
+    console.error("feed subcommand: create|list|revoke|rotate");
     process.exit(2);
   }
 } else if (cmd === "replay") {
