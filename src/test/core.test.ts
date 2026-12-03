@@ -1028,6 +1028,46 @@ test("mcp read faces: a retired page is out of every read face, and history is o
   }
 });
 
+test("supersede exclusion is scoped to the page's own project (three read faces)", () => {
+  const data = tmpData();
+  try {
+    const root = new StoreRoot(data, "u-cross-project");
+    // Same basename `shared_name` in two partitions; only p1 retires it.
+    root.writePage("p1", "notes", "shared_name", newPage("note", "p1 旧页", "crossprojecttoken", {}));
+    root.writePage("p1", "notes", "successor", newPage("note", "p1 新页", "crossprojecttoken", { supersedes: ["shared_name"] }));
+    root.writePage("p2", "notes", "shared_name", newPage("note", "p2 活页", "crossprojecttoken", {}));
+
+    // searchPages, FTS leg (`p.` alias).
+    const rows2 = root.db.searchPages("crossprojecttoken", 20, ["p2"]);
+    assert.ok(rows2.some((r) => r.path === "p2/notes/shared_name.md"), "searchPages keeps p2's live page");
+    const rows1 = root.db.searchPages("crossprojecttoken", 20, ["p1"]);
+    assert.ok(!rows1.some((r) => r.path === "p1/notes/shared_name.md"), "searchPages still retires p1's page");
+    // Short query forces the LIKE fallback (no alias — the bare `page_id`/`project` columns).
+    const like2 = root.db.searchPages("活", 20, ["p2"]);
+    assert.ok(like2.some((r) => r.path === "p2/notes/shared_name.md"), "searchPages LIKE fallback keeps p2's live page");
+    const like1 = root.db.searchPages("旧", 20, ["p1"]);
+    assert.ok(!like1.some((r) => r.path === "p1/notes/shared_name.md"), "searchPages LIKE fallback still retires p1's page");
+
+    // recentPages (`p.` alias).
+    const recent2 = root.db.recentPages(20, ["p2"]);
+    assert.ok(recent2.some((r) => r.path === "p2/notes/shared_name.md"), "recentPages keeps p2's live page");
+    const recent1 = root.db.recentPages(20, ["p1"]);
+    assert.ok(!recent1.some((r) => r.path === "p1/notes/shared_name.md"), "recentPages still retires p1's page");
+
+    // recentNotes (no alias).
+    const notes2 = root.db.recentNotes("p2");
+    assert.ok(notes2.some((r) => r.path === "p2/notes/shared_name.md"), "recentNotes keeps p2's live page");
+    const notes1 = root.db.recentNotes("p1");
+    assert.ok(!notes1.some((r) => r.path === "p1/notes/shared_name.md"), "recentNotes still retires p1's page");
+
+    // History opt-in still shows the retired page on both faces.
+    assert.ok(root.db.recentNotes("p1", 20, { includeSuperseded: true }).some((r) => r.path === "p1/notes/shared_name.md"), "history opt-in on recentNotes");
+    assert.ok(root.db.searchPages("crossprojecttoken", 20, ["p1"], undefined, undefined, { includeSuperseded: true }).some((r) => r.path === "p1/notes/shared_name.md"), "history opt-in on searchPages");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
 test("supersede edges: rebuilt by reindex, and the audit catches a short table (3.2)", () => {
   const data = tmpData();
   try {

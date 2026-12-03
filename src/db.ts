@@ -1074,7 +1074,15 @@ export class RootDb {
   // history — the digest already hid it, while search/recent still served it.
   // `includeSuperseded` is the explicit history opt-in.
   private static aliveSql(alias: string, includeSuperseded?: boolean): string {
-    return includeSuperseded ? "" : ` AND ${alias}page_id NOT IN (SELECT superseded_id FROM superseded_edges)`;
+    // Project-scoped (2026-12-04): superseded_id is a page_id = a basename, so
+    // the same id can be retired in one project and alive in another. A global
+    // exclusion hid the other project's live page from every read face. Matches
+    // supersededIds(project) below; callers that span partitions still judge
+    // each candidate on its OWN project. Qualify the outer table (no alias
+    // means `FROM pages`): an unqualified `project` inside the subquery binds
+    // to `e.project` and the condition becomes a tautology.
+    const outer = alias || "pages.";
+    return includeSuperseded ? "" : ` AND NOT EXISTS (SELECT 1 FROM superseded_edges e WHERE e.superseded_id = ${outer}page_id AND e.project = ${outer}project)`;
   }
 
   private ftsQuery(q: string): string {
