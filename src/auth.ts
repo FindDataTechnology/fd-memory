@@ -11,8 +11,9 @@ import { DatabaseSync } from "node:sqlite";
 import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { NormalizedFeedSlice } from "./feed.js";
 
-export type TokenKind = "deployment" | "person" | "runner" | "platform" | "pod";
+export type TokenKind = "deployment" | "person" | "runner" | "platform" | "pod" | "feed";
 export type ScopeKind = "agent" | "pack" | "owner";
 export type GrantMode = "r" | "rw";
 
@@ -56,8 +57,9 @@ function hash(token: string, pepper: string): string {
 // Default grants written at mint (and backfilled for pre-grant tokens):
 // member = own agent rw + pack rw; pod = pack rw; person = owner rw;
 // runner/platform hold no data grants (their lanes are route-level special
-// cases, unchanged).
+// cases, unchanged). feed: no grants — read-only via route gate.
 export function defaultGrantsFor(kind: TokenKind, namespace: string): Array<{ scope_kind: ScopeKind; scope_ref: string; mode: GrantMode }> {
+  if (kind === "feed") return [];
   if (kind === "deployment" && namespace.startsWith("d/")) {
     const parts = namespace.slice(2).split("/");
     if (parts.length >= 2 && parts[0] && parts[1]) {
@@ -128,6 +130,12 @@ export class TokenStore {
       );
       CREATE TABLE IF NOT EXISTS root_owner (
         root_key TEXT PRIMARY KEY, owner_user TEXT NOT NULL, bound_at TEXT NOT NULL, source TEXT
+      );
+      CREATE TABLE IF NOT EXISTS feeds (
+        id TEXT PRIMARY KEY, owner_ns TEXT NOT NULL, source_root TEXT NOT NULL, label TEXT,
+        slice_json TEXT NOT NULL, mode TEXT NOT NULL, token_id TEXT NOT NULL UNIQUE,
+        created_at TEXT NOT NULL, disabled_at TEXT, expires_at TEXT,
+        read_count INTEGER NOT NULL DEFAULT 0, last_used_at TEXT, last_reader_hint TEXT
       )`,
     );
     // Pre-existing ledgers: add the run counters once (SQLite has no
@@ -192,6 +200,12 @@ export class TokenStore {
   }
 
   allows(tokenId: string, ns: string, mode: GrantMode): boolean {
+    // feed 令牌：显式早返回 false（默认拒绝，只放行路由白名单）
+    const tokenRow = this.db
+      .prepare("SELECT kind FROM tokens WHERE id=?")
+      .get(tokenId) as { kind: string } | undefined;
+    if (tokenRow?.kind === "feed") return false;
+
     const grants = new Map(this.grantsFor(tokenId).map((g) => [`${g.scope_kind}|${g.scope_ref}`, g.mode]));
     for (const s of scopesForNamespace(ns)) {
       const m = grants.get(`${s.kind}|${s.ref}`);
@@ -229,6 +243,110 @@ export class TokenStore {
     if (!user) return [];
     const rows = this.db.prepare("SELECT root_key FROM root_owner WHERE owner_user=? ORDER BY root_key LIMIT 100").all(user) as Array<{ root_key: string }>;
     return rows.map((r) => r.root_key);
+  }
+
+  // -- feeds (add-memory-feed) ------------------------------------------------
+  // 记忆入口：(源 root, 切片, 一把 feed key, 使用证据)
+  // 切片只收窄、不放大；feed key 默认拒绝，只放行 /healthz /digest /memory /pages /mcp
+
+  // 源 root 校验：owner_ns 必须是 scope.namespace 的 u/<user>，或 root_owner 绑定给该用户的 d/<pack>
+  private canUseRoot(ownerNs: string, sourceRoot: string): boolean {
+    if (ownerNs.startsWith("u/")) {
+      const user = ownerNs.slice(2).split("/")[0];
+      if (!user) return false;
+      if (sourceRoot === `u/${user}`) return true;
+      // 检查 root_owner 绑定（root_key 经过 safeSegment 规范化）
+      const cleanRoot = safeSegment(sourceRoot);
+      const bound = this.db.prepare("SELECT 1 FROM root_owner WHERE root_key=? AND owner_user=?").get(cleanRoot, user);
+      return !!bound;
+    }
+    return false;
+  }
+
+  createFeed(
+    ownerNs: string,
+    sourceRoot: string,
+    label: string,
+    slice: NormalizedFeedSlice,
+    mode: string = "ro",
+    expiresAt?: string,
+  ): { id: string; token: string; tokenId: string } {
+    if (!this.canUseRoot(ownerNs, sourceRoot)) {
+      throw new Error("无权使用该源 root");
+    }
+    const id = randomBytes(8).toString("hex");
+    const token = "fdm_" + randomBytes(24).toString("hex");
+    const tokenId = randomBytes(8).toString("hex");
+    const now = new Date().toISOString();
+    const sliceJson = JSON.stringify(slice);
+    this.db.prepare(
+      `INSERT INTO feeds (id, owner_ns, source_root, label, slice_json, mode, token_id, created_at, expires_at)
+       VALUES (?,?,?,?,?,?,?,?,?)`
+    ).run(id, ownerNs, sourceRoot, label, sliceJson, mode, tokenId, now, expiresAt ?? null);
+    // feed token 存入 tokens 表，kind=feed
+    this.db.prepare(
+      `INSERT INTO tokens (id, kind, namespace, token_hash, created_at, label) VALUES (?,?,?,?,?,?)`
+    ).run(tokenId, "feed", sourceRoot, hash(token, this.pepper), now, `feed:${label}`);
+    return { id, token, tokenId };
+  }
+
+  getFeed(id: string, ownerNs: string): { id: string; owner_ns: string; source_root: string; label: string; slice_json: string; mode: string; token_id: string; created_at: string; disabled_at: string | null; expires_at: string | null; read_count: number; last_used_at: string | null; last_reader_hint: string | null } | null {
+    const row = this.db.prepare("SELECT * FROM feeds WHERE id=? AND owner_ns=?").get(id, ownerNs) as { id: string; owner_ns: string; source_root: string; label: string; slice_json: string; mode: string; token_id: string; created_at: string; disabled_at: string | null; expires_at: string | null; read_count: number; last_used_at: string | null; last_reader_hint: string | null } | undefined;
+    return row ?? null;
+  }
+
+  listFeeds(ownerNs: string): Array<{ id: string; owner_ns: string; source_root: string; label: string; slice_json: string; mode: string; token_id: string; created_at: string; disabled_at: string | null; expires_at: string | null; read_count: number; last_used_at: string | null; last_reader_hint: string | null }> {
+    return this.db.prepare("SELECT * FROM feeds WHERE owner_ns=? ORDER BY created_at DESC").all(ownerNs) as Array<{ id: string; owner_ns: string; source_root: string; label: string; slice_json: string; mode: string; token_id: string; created_at: string; disabled_at: string | null; expires_at: string | null; read_count: number; last_used_at: string | null; last_reader_hint: string | null }>;
+  }
+
+  updateFeed(id: string, ownerNs: string, patch: { label?: string; slice?: NormalizedFeedSlice }): boolean {
+    const sets: string[] = [];
+    const params: (string | number | null)[] = [];
+    if (patch.label !== undefined) { sets.push("label=?"); params.push(patch.label); }
+    if (patch.slice !== undefined) { sets.push("slice_json=?"); params.push(JSON.stringify(patch.slice)); }
+    if (sets.length === 0) return false;
+    params.push(id, ownerNs);
+    const res = this.db.prepare(`UPDATE feeds SET ${sets.join(", ")} WHERE id=? AND owner_ns=?`).run(...params);
+    return res.changes > 0;
+  }
+
+  deleteFeed(id: string, ownerNs: string): boolean {
+    // 先拿到 token_id 再删 tokens 表
+    const row = this.db.prepare("SELECT token_id FROM feeds WHERE id=? AND owner_ns=?").get(id, ownerNs) as { token_id: string } | undefined;
+    if (!row) return false;
+    this.db.prepare("DELETE FROM tokens WHERE id=?").run(row.token_id);
+    const res = this.db.prepare("DELETE FROM feeds WHERE id=? AND owner_ns=?").run(id, ownerNs);
+    return res.changes > 0;
+  }
+
+  rotateFeed(id: string, ownerNs: string): { token: string; tokenId: string } | null {
+    const row = this.db.prepare("SELECT token_id FROM feeds WHERE id=? AND owner_ns=?").get(id, ownerNs) as { token_id: string } | undefined;
+    if (!row) return null;
+    const newToken = "fdm_" + randomBytes(24).toString("hex");
+    const newTokenId = randomBytes(8).toString("hex");
+    const now = new Date().toISOString();
+    this.db.prepare("DELETE FROM tokens WHERE id=?").run(row.token_id);
+    this.db.prepare(
+      `INSERT INTO tokens (id, kind, namespace, token_hash, created_at, label) VALUES (?,?,?,?,?,?)`
+    ).run(newTokenId, "feed", "feed", hash(newToken, this.pepper), now, `feed:rotated`);
+    this.db.prepare("UPDATE feeds SET token_id=? WHERE id=? AND owner_ns=?").run(newTokenId, id, ownerNs);
+    return { token: newToken, tokenId: newTokenId };
+  }
+
+  disableFeed(id: string, ownerNs: string): boolean {
+    const now = new Date().toISOString();
+    const res = this.db.prepare("UPDATE feeds SET disabled_at=? WHERE id=? AND owner_ns=?").run(now, id, ownerNs);
+    return res.changes > 0;
+  }
+
+  enableFeed(id: string, ownerNs: string): boolean {
+    const res = this.db.prepare("UPDATE feeds SET disabled_at=NULL WHERE id=? AND owner_ns=?").run(id, ownerNs);
+    return res.changes > 0;
+  }
+
+  noteRead(id: string): void {
+    const now = new Date().toISOString();
+    this.db.prepare("UPDATE feeds SET read_count=read_count+1, last_used_at=? WHERE id=?").run(now, id);
   }
 
   // -- distill budget (add-memory-distiller) ----------------------------------
@@ -297,6 +415,18 @@ export class TokenStore {
       .get(hash(token, this.pepper)) as (Omit<TokenRecord, "token_hash" | "created_at" | "label"> & { kind: string }) | undefined;
     if (!row || row.revoked_at) return null;
     return { tokenId: row.id, kind: row.kind as TokenKind, namespace: row.namespace };
+  }
+
+  // Feed 关联：通过 tokenId 找到 feed 记录（用于读面接线）
+  getFeedByTokenId(tokenId: string): { id: string; slice_json: string } | null {
+    const row = this.db.prepare("SELECT f.id, f.slice_json FROM feeds f WHERE f.token_id=? AND f.disabled_at IS NULL").get(tokenId) as { id: string; slice_json: string } | undefined;
+    return row ?? null;
+  }
+
+  // 通过 id 获取完整 feed 记录（含 source_root），不校验 owner_ns（用于读面接线）
+  getFeedById(id: string): { id: string; owner_ns: string; source_root: string; label: string; slice_json: string; mode: string; token_id: string; created_at: string; disabled_at: string | null; expires_at: string | null; read_count: number; last_used_at: string | null; last_reader_hint: string | null } | null {
+    const row = this.db.prepare("SELECT * FROM feeds WHERE id=?").get(id) as { id: string; owner_ns: string; source_root: string; label: string; slice_json: string; mode: string; token_id: string; created_at: string; disabled_at: string | null; expires_at: string | null; read_count: number; last_used_at: string | null; last_reader_hint: string | null } | undefined;
+    return row ?? null;
   }
 
   revoke(id: string): boolean {

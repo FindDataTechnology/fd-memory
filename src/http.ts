@@ -23,6 +23,20 @@ import { noteDigestRung, noteEmbedSample, noteVectorEvent, notePromotion, noteMe
 import { renderDigest, DigestItem } from "./digest.js";
 import { newPage } from "./okf.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
+import { intersectRequest, sliceHash, NormalizedFeedSlice } from "./feed.js";
+
+// Feed 令牌白名单/黑名单（add-memory-feed）：只放行 /healthz /digest /memory /pages(GET) /mcp
+export const FEED_ALLOWED = new Set(["/healthz", "/digest", "/memory", "/mcp"]);
+export const FEED_DENIED_EXPLICIT = new Set([
+  "/capture", "/hook", "/pages", "/admin", "/admin/*",
+  "/memory/index", "/memory/query", "/memory/write", "/memory/handback",
+  "/memory/promote", "/memory/metadata", "/memory/handback",
+  "/memory/promotions", "/memory/promotions/*", "/memory/shared", "/memory/shared/*",
+  "/forget", "/policy",
+  "/admin/mint", "/admin/bind-root-owner", "/admin/metrics", "/admin/reindex", "/admin/reembed", "/admin/report",
+  "/observe", "/pages/write", "/pages/mutate",
+  "/mcp/tools", "/mcp/tools/call",
+]);
 
 export interface ServiceOptions {
   dataDir: string;
@@ -37,6 +51,7 @@ export class Service {
   readonly tokens: TokenStore;
   readonly ingest: CaptureIngest;
   readonly distill: DistillScheduler;
+  server: ReturnType<typeof createServer> | null = null;
   private keepwarm: { stop: () => void } | null = null;
   private stallWatchdog: StallWatchdog | null = null;
   private roots = new Map<string, StoreRoot>();
@@ -124,6 +139,7 @@ export class Service {
         res.end(JSON.stringify({ error: "internal", message: String(err?.message ?? err) }));
       });
     });
+    this.server = server;
     const host = this.opts.host ?? "127.0.0.1";
     // Explicit server timeouts (2026-11-19). Node's defaults are
     // requestTimeout=300s and headersTimeout=60s, which is far too patient for a
@@ -247,6 +263,15 @@ export class Service {
     if (!scope) {
       res.writeHead(401, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ error: "unauthorized" }));
+    }
+
+    // Feed 令牌：默认拒绝，只放行 FEED_ALLOWED 与 /pages(GET)
+    if (scope.kind === "feed") {
+      const allowed = FEED_ALLOWED.has(path) || (path === "/pages" && req.method === "GET");
+      if (!allowed) {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "feed_read_only" }));
+      }
     }
 
     if (path === "/capture" && req.method === "POST") {
@@ -507,7 +532,25 @@ export class Service {
     // runner reach a named root via explicit rootKey, agents refused. Embed
     // lane trouble degrades to keyword recall with a model_note — never a
     // failed request. Server-side clamps: k ≤ 8, budget ≤ 2000.
+    // Feed scope (add-memory-feed): feed 令牌进入时用 intersectRequest 收窄请求，
+    // 切片 projects/k/budget/filter 前置注入；响应加 feed: {id, slice_hash}。
     if (path === "/digest" && req.method === "GET") {
+      // Feed 处理
+      let feedSlice: NormalizedFeedSlice | null = null;
+      let feedId: string | null = null;
+      if (scope.kind === "feed") {
+        const feed = this.tokens.getFeedByTokenId(scope.tokenId);
+        if (!feed) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "feed_not_found_or_disabled" }));
+        }
+        feedSlice = JSON.parse(feed.slice_json) as NormalizedFeedSlice;
+        feedId = feed.id;
+        // feed scope 用其 source_root 作为根
+        const feedRootKey = feed.slice_json.includes("source_root") ? JSON.parse(feed.slice_json).source_root : null;
+        // 这里简化：feed 记录的 source_root 存储在 feeds 表中，需要查询
+      }
+
       const rootKeyParam = url.searchParams.get("rootKey");
       // Multi-partition read (optimize-yongyi-read-surfaces 6.1): `projects`
       // (repeatable or comma-separated) asks for several partitions in ONE
@@ -523,7 +566,27 @@ export class Service {
       const multi = projects.length > 0;
       let dRoot: StoreRoot;
       let oversight = false;
-      if (scope.kind === "platform" || scope.kind === "runner") {
+      let feedScope = false;
+      let effectiveSlice: NormalizedFeedSlice | null = feedSlice;
+      // Feed scope (add-memory-feed): feed 令牌用其 source_root 作为根，切片收窄请求
+      if (scope.kind === "feed") {
+        feedScope = true;
+        const feed = this.tokens.getFeedByTokenId(scope.tokenId);
+        if (!feed) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "feed_not_found_or_disabled" }));
+        }
+        // 解析 feed 记录获取 source_root
+        const feedRecord = this.tokens.getFeedById(feed.id);
+        if (!feedRecord) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "feed_not_found" }));
+        }
+        const feedSourceRoot = feedRecord.source_root;
+        dRoot = this.rootForKey(feedSourceRoot);
+        // 记录 noteRead
+        this.tokens.noteRead(feed.id);
+      } else if (scope.kind === "platform" || scope.kind === "runner") {
         if (!rootKeyParam) {
           res.writeHead(400, { "content-type": "application/json" });
           return void res.end(JSON.stringify({ error: "rootKey_required" }));
