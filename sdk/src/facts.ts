@@ -4,18 +4,19 @@
 // 空间、用每成员的 deployment 令牌：
 //   岗位私有 (turn / health)      → 成员自己的分区 d/<pack>/<member>
 //   团队事实 (decision-* / swap) → 该队的共享分区（shared）
+//   舰队级报告 (cost-weekly / budget) → 遗留 f/<fleetId> owner 项目（person 令牌）
 // 每页携带一等 metadata {fleetId, memberId, kind}（openspec: agent-memory-
-// foundation）——标题重新只是人话，永不做机器寻址。遗留的 `f/<fleetId>`
-// owner 项目停止收写；其页保持可读，过渡窗内 digest 仍会合成它们（自然衰减
-// ——不再有新行落进去）。
+// foundation）——标题重新只是人话，永不做机器寻址。f/<fleetId> 除这两类舰队
+// 级报告外停止收写；其既有页保持可读，digest 仍会合成它们。
 //
 // 降级开放是契约（spec: capture 失败 MUST NOT 阻塞回合，digest 缺席即段缺
 // 席）：每个失败都是一个计数器，绝不把错误抛进回合。
 //
-// 五类事实（spec: fleet-turn-memory）：turn（经 outcome 的报数摘要）、health
-// （ok↔failed 状态迁移翻转）、decision-opened、decision-resolved、swap。
-// 幂等：进程内有界键集对 (fleetId, memberId, kind, ts) 重放去重；跨重启重放
-// 是非目标（fire-and-forget 捕获）。
+// 封闭事实集（spec: fleet-turn-memory + add-fleet-memory-anchors）：turn
+// （经 outcome 的报数摘要）、health（ok↔failed 状态迁移翻转）、
+// decision-opened、decision-resolved、swap，以及舰队级的 cost-weekly /
+// budget。幂等：进程内有界键集对 (fleetId, memberId, kind, ts) 重放去重；跨
+// 重启重放是非目标（fire-and-forget 捕获）。
 
 import { cellMemoryConfig, personTokenFor, memberTokenFor } from "./tokens.js";
 import { digestTimeoutMs } from "./ladder.js";
@@ -23,20 +24,30 @@ import { fetchWithTimeout, FetchLike, EnvLike } from "./http.js";
 
 export const CAPTURE_DEDUP_MAX = 512;
 
-/** 封闭五类：五类之外没有第六种口径（映射刻意不可配置）。 */
-export type FleetFactKind = "turn" | "health" | "decision-opened" | "decision-resolved" | "swap";
+/** 封闭事实集：五类回合事实 + 两类舰队级报告，之外没有别的口径（映射刻意不可配置）。 */
+export type FleetFactKind =
+  | "turn"
+  | "health"
+  | "decision-opened"
+  | "decision-resolved"
+  | "swap"
+  | "cost-weekly"
+  | "budget";
 
-export type FactPartition = "own" | "shared";
+export type FactPartition = "own" | "shared" | "fleet";
 
-// 封闭的 own/shared 拆分（spec：五类是封闭集——映射刻意不可配置；这里的第
-// 四种意见就是第四种口径）。turn/health 是岗位的私有产出；决定与换防是全员
-// 必须看见的团队事实。
+// 封闭的 own/shared/fleet 拆分（spec：事实集是封闭的——映射刻意不可配置；
+// 这里的第四种意见就是第四种口径）。turn/health 是岗位的私有产出；决定与换
+// 防是全员必须看见的团队事实；cost-weekly/budget 是舰队级报告，落该舰队的
+// 遗留 f/<fleetId> 项目（person 令牌），不冒充成员/团队分区。
 export const KIND_PARTITION: Readonly<Record<FleetFactKind, FactPartition>> = {
   turn: "own",
   health: "own",
   "decision-opened": "shared",
   "decision-resolved": "shared",
   swap: "shared",
+  "cost-weekly": "fleet",
+  budget: "fleet",
 };
 
 export function fleetProjectId(fleetId: unknown): string {
@@ -229,17 +240,19 @@ export async function fleetMemoryFor(
     };
     return {
       // 拆分写：分区来自封闭类型映射；metadata 携带结构化三元组，标题保持
-      // 人话。重要：两个分区都走成员的 deployment 令牌——fd-memory 只对
-      // deployment 令牌把项目名 "shared" 解析到该队的共享分区
-      // （d/<fleetId>/shared），这里用 person 令牌会把团队事实误归到 owner
-      // 的 u/ 根。
+      // 人话。重要：own/shared 两个分区都走成员的 deployment 令牌——fd-memory
+      // 只对 deployment 令牌把项目名 "shared" 解析到该队的共享分区
+      // （d/<fleetId>/shared），这里用 person 令牌会把团队事实误归到 owner 的
+      // u/ 根。舰队级报告（cost-weekly/budget）反过来：它们是 owner 的
+      // f/<fleetId> 项目页，只有 person 令牌能写，不得落到 d/ 分区冒充团队事实。
       async writeFact({ fleetId, memberId, kind, partition, title, body }) {
         const metadata = { fleetId, memberId, kind };
-        const tok = await tokenForMember(fleetId, memberId);
-        if (partition === "own") {
-          await post(tok, memberProjectId(memberId), title, body, metadata);
+        if (partition === "fleet") {
+          await post(token, fleetProjectId(fleetId), title, body, metadata);
+        } else if (partition === "own") {
+          await post(await tokenForMember(fleetId, memberId), memberProjectId(memberId), title, body, metadata);
         } else {
-          await post(tok, "shared", title, body, metadata);
+          await post(await tokenForMember(fleetId, memberId), "shared", title, body, metadata);
         }
       },
       // 团队级直接共享写（本来就知道自己是团队级的车道用，如其他载体上的

@@ -28,7 +28,7 @@ function recordingWriter(): { writer: FleetMemoryWriter; writes: Array<any> } {
   return { writer, writes };
 }
 
-test("五类分区映射：turn/health→own，decision-opened/decision-resolved/swap→shared", async () => {
+test("分区映射：五类回合事实不变；cost-weekly/budget → fleet", async () => {
   const { writer, writes } = recordingWriter();
   const cap = createFleetMemoryCapture({ memory: writer, clock: () => 1000 })!;
   const plan: Array<[string, string]> = [
@@ -37,12 +37,14 @@ test("五类分区映射：turn/health→own，decision-opened/decision-resolved
     ["decision-opened", "shared"],
     ["decision-resolved", "shared"],
     ["swap", "shared"],
+    ["cost-weekly", "fleet"],
+    ["budget", "fleet"],
   ];
   for (const [kind, expected] of plan) {
     const out = await cap.capture("fleet-9", "writer-a", kind, `标题 ${kind}`, `正文 ${kind}`);
     assert.equal(out, true, kind);
   }
-  assert.equal(cap.captured, 5);
+  assert.equal(cap.captured, 7);
   assert.equal(cap.failures, 0);
   assert.deepEqual(writes.map((w) => [w.kind, w.partition]), plan.map(([k, p]) => [k, p]));
   assert.deepEqual(KIND_PARTITION, {
@@ -51,6 +53,8 @@ test("五类分区映射：turn/health→own，decision-opened/decision-resolved
     "decision-opened": "shared",
     "decision-resolved": "shared",
     swap: "shared",
+    "cost-weekly": "fleet",
+    budget: "fleet",
   });
 });
 
@@ -170,6 +174,35 @@ test("writeFact 的 HTTP 落点：decision-resolved 页落 shared 分区并携�
       { namespace: "u/owner@test.local", label: "cell:owner@test.local" },
       { namespace: "d/fleet-9/writer-a", owner: "u/owner@test.local", label: "member:fleet-9:writer-a" },
     ]);
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("真实门：cost-weekly/budget 经 KIND_PARTITION + writeFact 落 f/<fleetId>（person 令牌），不落 d/ 分区", async () => {
+  const data = tmpData();
+  try {
+    const posts: Array<any> = [];
+    const minder = mintRoutesMinder({ pagesPost: (body) => { posts.push(body); return { body: { project: body.project } }; } });
+    const fm = await fleetMemoryFor(baseEnv(data), "owner@test.local", minder.impl);
+    assert.ok(fm, "客户端构建");
+    // 走真实捕获门（旧实现：KIND_PARTITION 无此二类 → capture 返回 false、零 POST）
+    const cap = createFleetMemoryCapture({ memory: fm!, clock: () => 1 })!;
+    assert.equal(await cap.capture("fleet-9", "fleet", "cost-weekly", "舰队成本周报 2026-W49", "正文"), true, "cost-weekly 捕获成功");
+    assert.equal(await cap.capture("fleet-9", "fleet", "budget", "模型预算日报", "exhausted=[]"), true, "budget 捕获成功");
+    assert.equal(cap.captured, 2);
+    assert.equal(cap.failures, 0);
+
+    assert.equal(posts.length, 2);
+    for (const p of posts) {
+      assert.equal(p.project, "f/fleet-9", "舰队级报告落 f/<fleetId>");
+      assert.match(p.metadata.kind, /^(cost-weekly|budget)$/);
+    }
+    // 只铸 person 令牌；不铸成员 deployment 令牌（deployment 会把项目名解析到 d/ 根）
+    const auth = minder.calls.filter((c) => c.url.endsWith("/pages") && c.method === "POST").map((c) => c.headers?.authorization);
+    assert.deepEqual(auth, ["Bearer tok-u/owner@test.local", "Bearer tok-u/owner@test.local"]);
+    const mints = minder.calls.filter((c) => c.url.endsWith("/admin/mint")).map((c) => JSON.parse(c.body!).namespace);
+    assert.deepEqual(mints, ["u/owner@test.local"], "只铸 person");
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
