@@ -98,13 +98,27 @@ class Probe:
             return self._verdict()
         feed_id, feed_key = created["feed"]["id"], created["key"]
 
-        # 2. The feed can read, and its response names itself.
-        status, digest = _req(f"{self.base}/digest?project=probe-project&q=probe&k=1", "GET", feed_key)
-        echoed = isinstance(digest, dict) and isinstance(digest.get("feed"), dict) and digest["feed"].get("id") == feed_id
-        self.check("read inside the slice, response echoes feed{id,slice_hash}", status == 200 and echoed,
-                   f"GET /digest as feed -> {status} feed={json.dumps(digest.get('feed')) if isinstance(digest, dict) else '?'}")
+        # 2. Seed one page inside the slice and one outside it (person token).
+        inside_title = f"feed-probe-inside-{tag}"
+        outside_title = f"feed-probe-outside-{tag}"
+        _req(f"{self.base}/pages", "POST", person,
+             {"project": "probe-project", "title": inside_title, "body": "inside the slice"})
+        _req(f"{self.base}/pages", "POST", person,
+             {"project": "someone-elses-project", "title": outside_title, "body": "outside the slice"})
 
-        # 3. Widening beyond the slice is refused, not silently narrowed.
+        # 3. The feed can read, hits the inside page, and names itself.
+        status, listing = _req(f"{self.base}/memory", "GET", feed_key)
+        titles = [i.get("title") for i in (listing.get("items", []) if isinstance(listing, dict) else [])]
+        echoed = isinstance(listing, dict) and isinstance(listing.get("feed"), dict) and listing["feed"].get("id") == feed_id
+        self.check("read inside the slice, response echoes feed{id,slice_hash}",
+                   status == 200 and echoed and inside_title in titles,
+                   f"GET /memory as feed -> {status} feed={json.dumps(listing.get('feed')) if isinstance(listing, dict) else '?'}")
+
+        # 4. The page outside the slice is invisible even without a scope param.
+        self.check("a page outside the slice is invisible", outside_title not in titles,
+                   f"GET /memory as feed -> titles={titles[:6]}")
+
+        # 5. Widening beyond the slice is refused, not silently narrowed.
         status, widened = _req(
             f"{self.base}/digest?projects=probe-project,someone-elses-project&q=probe&k=1", "GET", feed_key)
         self.check("a request that widens the slice is refused", status in (400, 403),

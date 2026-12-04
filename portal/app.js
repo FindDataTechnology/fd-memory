@@ -352,11 +352,11 @@ async function loadDigest() {
 
 // 切片字段默认值（与 feed.ts normalizeSlice 保持一致）
 const SLICE_DEFAULTS = {
-  layers: ["memory", "distill"],
-  types: [],
-  projects: [],
+  layers: ["L1", "L2"],
   min_tier: "stable",
-  budget: null,
+  projects: [],
+  k: null,
+  budget: 1200,
   filter: {},
 };
 
@@ -385,11 +385,9 @@ function loadSourceRoots(ownerNs) {
 }
 
 function parseSliceFromForm() {
-  const slice = { ...SLICE_DEFAULTS };
+  const slice = {};
   const layers = [...$("feed-layers").selectedOptions].map((o) => o.value);
   if (layers.length) slice.layers = layers;
-  const types = $("feed-types").value.trim();
-  if (types) slice.types = types.split(",").map((s) => s.trim()).filter(Boolean);
   const projects = $("feed-projects").value.trim();
   if (projects) slice.projects = projects.split(",").map((s) => s.trim()).filter(Boolean);
   slice.min_tier = $("feed-min-tier").value;
@@ -409,9 +407,10 @@ function buildEffectiveSlice(declared, feed) {
   // declared: 用户声明的切片（来自 feed.slice_json）
   // 返回 { declared, effective, provenance } 三列数据
   const declaredSlice = declared;
-  const effectiveSlice = feed.effective_slice ?? declaredSlice; // 后端应返回 effective_slice
+  // 生效值 = 声明覆盖产品侧缺省（服务端 normalizeSlice 同一组缺省）
+  const effectiveSlice = { ...SLICE_DEFAULTS, ...declaredSlice };
   const rows = [];
-  for (const key of ["layers", "types", "projects", "min_tier", "k", "budget", "filter"]) {
+  for (const key of ["layers", "projects", "min_tier", "k", "budget", "filter"]) {
     const declaredVal = declaredSlice[key];
     const effectiveVal = effectiveSlice[key];
     const isDefault = declaredVal === undefined || declaredVal === null || (Array.isArray(declaredVal) && declaredVal.length === 0);
@@ -429,7 +428,6 @@ function buildEffectiveSlice(declared, feed) {
 function keyLabel(key) {
   const map = {
     layers: "层",
-    types: "类型",
     projects: "项目",
     min_tier: "最低 tier",
     k: "召回条数",

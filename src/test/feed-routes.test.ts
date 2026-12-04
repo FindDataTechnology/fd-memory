@@ -58,12 +58,12 @@ test("feed scope: /digest 返回 feed 自证字段", async () => {
     writeTestPage(dataDir, "u-testuser", "default", "note", "Test Note", "This is a test note body for digest.", { kind: "note" });
 
     // 创建 feed
-    const slice = normalizeSlice({ types: ["note"], budget: 100 });
+    const slice = normalizeSlice({ layers: ["L1"], budget: 100 });
     const feed = service.tokens.createFeed("u/testuser", "u/testuser", "test-feed", slice);
     const feedToken = feed.token;
 
     // 用 feed token 读 /digest
-    const res = await request(service, "GET", "/digest?project=default&k=5&budget=1500", feedToken);
+    const res = await request(service, "GET", "/digest?project=default&k=5&budget=80", feedToken);
     assert.equal(res.status, 200);
     const body = res.body as any;
     // 验证响应包含 feed 自证字段
@@ -86,7 +86,7 @@ test("feed scope: /memory 返回 feed 自证字段", async () => {
     writeTestPage(dataDir, "u-testuser", "default", "note", "Test Note", "This is a test note for memory.", { kind: "note" });
 
     // 创建 feed
-    const slice = normalizeSlice({ types: ["note"], budget: 100 });
+    const slice = normalizeSlice({ layers: ["L1"], budget: 100 });
     const feed = service.tokens.createFeed("u/testuser", "u/testuser", "test-feed", slice);
     const feedToken = feed.token;
 
@@ -108,7 +108,7 @@ test("feed scope: /memory 返回 feed 自证字段", async () => {
 test("feed scope: 写面 /pages/write 被拒 403", async () => {
   const { service, dataDir } = await createTestService();
   try {
-    const slice = normalizeSlice({ types: ["note"] });
+    const slice = normalizeSlice({ layers: ["L1"] });
     const feed = service.tokens.createFeed("u/testuser", "u/testuser", "test-feed", slice);
     const feedToken = feed.token;
 
@@ -130,7 +130,7 @@ test("feed scope: 写面 /pages/write 被拒 403", async () => {
 test("feed scope: 禁用后 403", async () => {
   const { service, dataDir } = await createTestService();
   try {
-    const slice = normalizeSlice({ types: ["note"] });
+    const slice = normalizeSlice({ layers: ["L1"] });
     const feed = service.tokens.createFeed("u/testuser", "u/testuser", "test-feed", slice);
     const feedToken = feed.token;
 
@@ -150,7 +150,7 @@ test("feed scope: 禁用后 403", async () => {
 test("feed scope: 轮换后旧钥 401 新钥可用", async () => {
   const { service, dataDir } = await createTestService();
   try {
-    const slice = normalizeSlice({ types: ["note"] });
+    const slice = normalizeSlice({ layers: ["L1"] });
     const feed = service.tokens.createFeed("u/testuser", "u/testuser", "test-feed", slice);
     const oldToken = feed.token;
 

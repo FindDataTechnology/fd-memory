@@ -3,30 +3,34 @@ import { createHash } from "node:crypto";
 // ── FeedSlice 类型定义 ───────────────────────────────────────────────────
 //
 // 切片只收窄、不放大：有效视野 = feed.slice ∩ 该令牌本来能看的
-// - layers: 读哪些层（memory / distill / …），缺省 ["memory", "distill"]
-// - types: 读哪些 page.type（session / note / …），缺省不限
+// 键集与 spec 一致（yongyi-memory-feed「切片键集闭合且每个键有消费方」）：
+// - layers: L1 / L2 的子集，缺省两页都读（映射到既有 layer→types）
+// - min_tier: 最低可见 tier（draft / stable / canonical），缺省 "stable"
 // - projects: 读哪些 project，缺省不限
-// - min_tier: 最低可见 tier（stable / draft），缺省 "stable"
-// - budget: 单次读取 token 预算，缺省无限
-// - filter: 结构化过滤器（key/value 前缀/精确/范围），缺省 {}
+// - k: 召回条数，缺省不限
+// - budget: 渲染 token 预算，缺省与产品侧知识画像一致（1200）
+// - filter: 结构化过滤器（与既有 PageFilter 同一词表）
 //
 // 未知键会在 normalizeSlice 时被点名报错，防止拼写错误静默失效。
 
+export type FeedLayer = "L1" | "L2";
+export type FeedTier = "draft" | "stable" | "canonical";
+
 export interface FeedSlice {
-  layers?: string[];
-  types?: string[];
+  layers?: FeedLayer[];
+  min_tier?: FeedTier;
   projects?: string[];
-  min_tier?: "stable" | "draft";
+  k?: number;
   budget?: number;
   filter?: Record<string, unknown>;
 }
 
 export interface NormalizedFeedSlice {
-  layers: string[];
-  types: string[];
+  layers: FeedLayer[];
+  min_tier: FeedTier;
   projects: string[];
-  min_tier: "stable" | "draft";
-  budget: number | null;
+  k: number | null;
+  budget: number;
   filter: Record<string, unknown>;
 }
 
@@ -40,10 +44,23 @@ export interface SliceIntersectWiden {
 }
 export type SliceIntersect = SliceIntersectResult | SliceIntersectWiden;
 
-// 允许的层名集合（防拼写错误）
-const ALLOWED_LAYERS = new Set(["memory", "distill", "handoff"]);
-// 允许的 tier 值
-const ALLOWED_TIERS = new Set(["stable", "draft"] as const);
+const ALLOWED_LAYERS = new Set<FeedLayer>(["L1", "L2"]);
+const ALLOWED_TIERS = new Set<FeedTier>(["draft", "stable", "canonical"]);
+// 与产品侧 knowledge-profile 的 budget 界一致：64 下限，2000 是 /digest 的服务端上限
+export const FEED_BUDGET_MIN = 64;
+export const FEED_BUDGET_MAX = 2000;
+export const FEED_BUDGET_DEFAULT = 1200;
+// /memory 的 limit 上界 200；/digest 自己再夹到 8
+export const FEED_K_MIN = 1;
+export const FEED_K_MAX = 200;
+
+// L1/L2 → 既有 page.type 映射（与 http.ts / mcp.ts 的 layer 过滤同表）
+function typesForLayers(layers: FeedLayer[]): string[] {
+  const types: string[] = [];
+  if (layers.includes("L1")) types.push("note", "handoff");
+  if (layers.includes("L2")) types.push("fact", "experience", "reference");
+  return types;
+}
 
 // 错误类：normalizeSlice 报错用
 export class FeedSliceError extends Error {
@@ -55,64 +72,59 @@ export class FeedSliceError extends Error {
 
 /**
  * 规范化切片：键集闭合、未知键点名、越界拒绝、缺省值填充。
- * - 未知顶层键 → 抛错并点名
- * - min_tier 低于下限（stable）被拒
- * - budget 必须为正整数
- * - layers/types/projects 去重、过滤空串
+ * 越界值被拒，不静默夹到边界——静默夹紧会让创建者以为自己拿到了声称的视野。
  */
 export function normalizeSlice(raw: FeedSlice): NormalizedFeedSlice {
-  const allowedKeys = new Set(["layers", "types", "projects", "min_tier", "budget", "filter"]);
+  const allowedKeys = new Set(["layers", "min_tier", "projects", "k", "budget", "filter"]);
   for (const k of Object.keys(raw)) {
     if (!allowedKeys.has(k)) {
-      throw new FeedSliceError(`未知切片键: ${k}`, k);
+      throw new FeedSliceError(`未知切片键: ${k}（已知: ${[...allowedKeys].join(", ")}）`, k);
     }
   }
 
-  // layers：过滤空串、去重、验证允许值
-  const layers = (raw.layers ?? ["memory", "distill"])
-    .filter((s): s is string => typeof s === "string" && s.trim() !== "")
-    .map((s) => s.trim());
-  for (const l of layers) {
-    if (!ALLOWED_LAYERS.has(l)) {
-      throw new FeedSliceError(`未知层: ${l}（允许: ${[...ALLOWED_LAYERS].join(", ")})`, "layers");
-    }
+  const rawLayers = raw.layers ?? ["L1", "L2"];
+  if (!Array.isArray(rawLayers)) {
+    throw new FeedSliceError("layers 必须是数组", "layers");
   }
-  const uniqLayers = [...new Set(layers)];
+  const layers: FeedLayer[] = [];
+  for (const l of rawLayers) {
+    if (!ALLOWED_LAYERS.has(l as FeedLayer)) {
+      throw new FeedSliceError(`未知层: ${String(l)}（允许: L1, L2）`, "layers");
+    }
+    if (!layers.includes(l as FeedLayer)) layers.push(l as FeedLayer);
+  }
 
-  // types：去重、过滤空串
-  const types = [...new Set(
-    (raw.types ?? [])
-      .filter((s): s is string => typeof s === "string" && s.trim() !== "")
-      .map((s) => s.trim())
-  )];
+  const min_tier = (raw.min_tier ?? "stable") as FeedTier;
+  if (!ALLOWED_TIERS.has(min_tier)) {
+    throw new FeedSliceError(`非法 min_tier: ${String(min_tier)}（允许: draft, stable, canonical）`, "min_tier");
+  }
 
-  // projects：去重、过滤空串
+  if (raw.projects !== undefined && !Array.isArray(raw.projects)) {
+    throw new FeedSliceError("projects 必须是数组", "projects");
+  }
   const projects = [...new Set(
     (raw.projects ?? [])
       .filter((s): s is string => typeof s === "string" && s.trim() !== "")
       .map((s) => s.trim())
   )];
 
-  // min_tier：缺省 stable，只接受 stable/draft
-  const min_tier = (raw.min_tier ?? "stable") as "stable" | "draft";
-  if (!ALLOWED_TIERS.has(min_tier)) {
-    throw new FeedSliceError(`非法 min_tier: ${min_tier}（允许: stable, draft）`, "min_tier");
-  }
-
-  // budget：缺省 null（无限），必须为正整数
-  let budget: number | null = null;
-  if (raw.budget !== undefined && raw.budget !== null) {
-    const n = Number(raw.budget);
-    if (!Number.isInteger(n) || n <= 0) {
-      throw new FeedSliceError("budget 必须为正整数", "budget");
+  let k: number | null = null;
+  if (raw.k !== undefined && raw.k !== null) {
+    const n = Number(raw.k);
+    if (!Number.isInteger(n) || n < FEED_K_MIN || n > FEED_K_MAX) {
+      throw new FeedSliceError(`k 必须是 ${FEED_K_MIN}..${FEED_K_MAX} 的整数`, "k");
     }
-    budget = n;
+    k = n;
   }
 
-  // filter：任意结构，缺省空对象
+  const budget = raw.budget === undefined || raw.budget === null ? FEED_BUDGET_DEFAULT : Number(raw.budget);
+  if (!Number.isInteger(budget) || budget < FEED_BUDGET_MIN || budget > FEED_BUDGET_MAX) {
+    throw new FeedSliceError(`budget 必须是 ${FEED_BUDGET_MIN}..${FEED_BUDGET_MAX} 的整数`, "budget");
+  }
+
   const filter = raw.filter ?? {};
 
-  return { layers: uniqLayers, types, projects, min_tier, budget, filter };
+  return { layers, min_tier, projects, k, budget, filter };
 }
 
 /**
@@ -120,12 +132,11 @@ export function normalizeSlice(raw: FeedSlice): NormalizedFeedSlice {
  * 用于响应回显与审计。
  */
 export function sliceHash(slice: NormalizedFeedSlice): string {
-  // 为保证键序一致，手动按固定顺序序列化
   const canonical = JSON.stringify({
     layers: slice.layers,
-    types: slice.types,
-    projects: slice.projects,
     min_tier: slice.min_tier,
+    projects: slice.projects,
+    k: slice.k,
     budget: slice.budget,
     filter: slice.filter,
   });
@@ -133,97 +144,88 @@ export function sliceHash(slice: NormalizedFeedSlice): string {
 }
 
 /**
- * 将 FeedSlice 转换为 PageFilter 兼容的结构（供 db.ts 读取层使用）。
- * - layers → 合并到 types（"memory"+"distill" 映射为类型前缀，此处简化为透传 types）
- * - min_tier → min_tier（downstream SQL 过滤 tier >= min_tier）
- * - filter → 透传
- * - budget → 单次读取上限（在应用层执行，不写入 SQL）
+ * 将 FeedSlice 转换为 PageFilter 兼容的结构（供 db.ts / mcp.ts 读取层使用）。
+ * - layers → 既有 layer→types 词表
+ * - min_tier → min_tier（下游 SQL 过滤 tier）
+ * - filter → metadata 过滤
  */
 export function sliceToFilter(slice: NormalizedFeedSlice): {
   types?: string[];
-  min_tier?: "stable" | "draft" | "canonical";
+  min_tier?: FeedTier;
   projects?: string[];
   filter?: Record<string, unknown>;
   budget?: number;
+  k?: number;
 } {
+  const types = typesForLayers(slice.layers);
   return {
-    types: slice.types.length > 0 ? slice.types : undefined,
+    types: types.length > 0 ? types : undefined,
     min_tier: slice.min_tier,
     projects: slice.projects.length > 0 ? slice.projects : undefined,
     filter: Object.keys(slice.filter).length > 0 ? slice.filter : undefined,
-    budget: slice.budget ?? undefined,
+    budget: slice.budget,
+    k: slice.k ?? undefined,
   };
 }
 
+const TIER_RANK: Record<FeedTier, number> = { draft: 0, stable: 1, canonical: 2 };
+
 /**
  * 求交：将请求参数与切片合并，返回有效视野或需要放宽的字段。
- * - 请求字段如果在切片外 → widen 包含该字段名
- * - 请求字段如果在切片内 → 取 min(request, slice)
- * - 请求未提供 → 使用切片缺省
+ * - 请求比切片宽（更大 k/budget、切片外 projects/layers、更低 min_tier）→ widen 并指名
+ * - 请求更窄 → 允许，按请求收窄
+ * 不静默取最严：静默会让调用方误以为放宽成功。
  */
 export function intersectRequest(slice: NormalizedFeedSlice, req: {
-  layers?: string[];
-  types?: string[];
+  layers?: FeedLayer[];
   projects?: string[];
-  min_tier?: "stable" | "draft";
+  min_tier?: FeedTier;
+  k?: number;
   budget?: number;
 }): SliceIntersect {
   const widen: string[] = [];
 
-  // layers：请求层必须在切片层内
   if (req.layers) {
     for (const l of req.layers) {
       if (!slice.layers.includes(l)) widen.push("layers");
     }
   }
 
-  // types：请求类型必须在切片类型内（切片为空则不限）
-  if (req.types && slice.types.length > 0) {
-    for (const t of req.types) {
-      if (!slice.types.includes(t)) widen.push("types");
-    }
-  }
-
-  // projects：请求项目必须在切片项目内（切片为空则不限）
   if (req.projects && slice.projects.length > 0) {
     for (const p of req.projects) {
       if (!slice.projects.includes(p)) widen.push("projects");
     }
   }
 
-  // min_tier：请求 tier 低于切片 tier → widen
-  if (req.min_tier) {
-    const order = { stable: 0, draft: 1 } as const;
-    if (order[req.min_tier] > order[slice.min_tier]) widen.push("min_tier");
-  }
+  if (req.min_tier && TIER_RANK[req.min_tier] < TIER_RANK[slice.min_tier]) widen.push("min_tier");
 
-  // budget：请求预算超过切片预算 → 静默 clamp 到切片上限（不视为 widen）
-  // 设计注记：budget 是上限，求交取 min 符合最小权限原则；不拒绝请求，避免调用侧需预知切片上限。
+  if (req.k !== undefined && slice.k !== null && req.k > slice.k) widen.push("k");
+
+  if (req.budget !== undefined && req.budget > slice.budget) widen.push("budget");
 
   if (widen.length > 0) {
-    return { ok: false, widen };
+    return { ok: false, widen: [...new Set(widen)] };
   }
 
-  // 构建有效视野：取请求与切片的交集（更严格者胜）
   const effectiveLayers = req.layers ?? slice.layers;
-  const effectiveTypes = slice.types.length > 0
-    ? (req.types ?? []).filter((t) => slice.types.includes(t))
-    : (req.types ?? slice.types);
   const effectiveProjects = slice.projects.length > 0
-    ? (req.projects ?? []).filter((p) => slice.projects.includes(p))
+    ? (req.projects ?? slice.projects).filter((p) => slice.projects.includes(p))
     : (req.projects ?? slice.projects);
-  const effectiveMinTier = req.min_tier ?? slice.min_tier;
-  const effectiveBudget = slice.budget !== null
-    ? (req.budget !== undefined ? Math.min(req.budget, slice.budget) : slice.budget)
-    : req.budget ?? null;
+  const effectiveMinTier = req.min_tier && TIER_RANK[req.min_tier] > TIER_RANK[slice.min_tier]
+    ? req.min_tier
+    : slice.min_tier;
+  const effectiveK = slice.k !== null
+    ? (req.k !== undefined ? Math.min(req.k, slice.k) : slice.k)
+    : req.k ?? null;
+  const effectiveBudget = req.budget !== undefined ? Math.min(req.budget, slice.budget) : slice.budget;
 
   return {
     ok: true,
     effective: {
       layers: effectiveLayers,
-      types: effectiveTypes,
-      projects: effectiveProjects,
       min_tier: effectiveMinTier,
+      projects: effectiveProjects,
+      k: effectiveK,
       budget: effectiveBudget,
       filter: slice.filter,
     },

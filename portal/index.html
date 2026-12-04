@@ -131,21 +131,20 @@
       <label>标签 <input id="feed-label" placeholder="如：识律合同助理、周报摘要" required></label>
       <label>layers
         <select id="feed-layers" multiple>
-          <option value="memory">memory</option>
-          <option value="distill">distill</option>
-          <option value="handoff">handoff</option>
+          <option value="L1">L1（note / handoff）</option>
+          <option value="L2">L2（fact / experience / reference）</option>
         </select>
       </label>
-      <label>types <input id="feed-types" placeholder="如：session,note,fact (逗号分隔，留空不限)"></label>
       <label>projects <input id="feed-projects" placeholder="如：default,shared (逗号分隔，留空不限)"></label>
       <label>min_tier
         <select id="feed-min-tier">
           <option value="stable">stable（默认，不含草稿）</option>
+          <option value="canonical">canonical（仅定稿）</option>
           <option value="draft">draft（含草稿，警示）</option>
         </select>
       </label>
-      <label>k <input id="feed-k" type="number" min="1" max="50" placeholder="召回条数（默认不限）"></label>
-      <label>budget <input id="feed-budget" type="number" min="1" placeholder="渲染预算（默认不限）"></label>
+      <label>k <input id="feed-k" type="number" min="1" max="200" placeholder="召回条数（默认不限）"></label>
+      <label>budget <input id="feed-budget" type="number" min="64" max="2000" placeholder="渲染预算（默认 1200）"></label>
       <label>filter <textarea id="feed-filter" rows="2" placeholder="结构化过滤 JSON，如 {\"tag\":[\"重要\"]}"></textarea></label>
       <button type="submit" class="primary">创建入口</button>
     </form>

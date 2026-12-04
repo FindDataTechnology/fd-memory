@@ -432,8 +432,8 @@ CrewAI 的 MCP 集成随版本演进，挂载形态以所装版本为准（要�
 |------|------|
 | **身份** | feed key 是一种令牌族（`kind: feed`），namespace 复用源 root（`u/<user>` 或 `d/<pack>`），不另造命名空间 |
 | **视野** | 有效视野 = `feed.slice ∩ 该 feed key 本来可及的范围`；**只收窄、不放大** |
-| **切片键集** | `layers` / `types` / `projects` / `min_tier` / `k` / `budget` / `filter` —— 闭合集合，未知键拒收并点名 |
-| **缺省值** | `layers: ["memory","distill"]`、`min_tier: "stable"`、`budget: null(无限)`、其余空 —— 与产品侧知识画像缺省一致 |
+| **切片键集** | `layers` / `projects` / `min_tier` / `k` / `budget` / `filter` —— 闭合集合，未知键拒收并点名 |
+| **缺省值** | `layers: ["L1","L2"]`、`min_tier: "stable"`、`k: null(不限)`、`budget: 1200`、其余空 —— 与产品侧知识画像缺省一致 |
 | **放宽草稿** | `min_tier=draft` 必须显式声明，管理面带警示，缺省 `stable` 排除草稿页 |
 | **求交拒绝放宽** | 请求参数超出切片（如切片 `budget=1200` 请求 `5000`、切片 `min_tier=stable` 请求 `draft`、请求切片外 `projects`）返回 400 并指名字段，**不静默截断** |
 | **只读** | feed key 无 grant 行，`allows()` 恒 false；只放行 `/healthz` `/digest` `/memory` `/pages(GET)` `/mcp` 五个面 |
@@ -473,9 +473,9 @@ CrewAI 的 MCP 集成随版本演进，挂载形态以所装版本为准（要�
 | `feed_not_found` | 403 | feed 记录不存在（理论上不应发生，防御性） |
 | `无权使用该源 root` | 403 | 创建入口时 `source_root` 非调用者 person root 且非其绑定的 d/ root |
 | `未知切片键: <key>` | 400 | slice 包含非闭合集合内的键 |
-| `非法 min_tier: <val>` | 400 | min_tier 非 `stable`/`draft` |
-| `budget 必须为正整数` | 400 | budget 非正整数 |
-| `未知层: <layer>` | 400 | layers 包含非 `memory`/`distill`/`handoff` 值 |
+| `invalid_slice` | 400 | 切片校验失败；响应体含 `field` 与点名文案（未知键、越界值） |
+| `budget 必须是 64..2000 的整数` | 400 | budget 越界或非整数（不静默夹到边界） |
+| `未知层: <layer>` | 400 | layers 包含非 `L1`/`L2` 值 |
 | `request_widens_slice` | 400 | 读取请求参数超出切片（响应体含 `widen: string[]` 指名具体字段） |
 | `feed_not_found_or_disabled` | 403 | 禁用入口的读取请求（不返回空块冒充成功） |
 

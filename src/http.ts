@@ -23,7 +23,15 @@ import { noteDigestRung, noteEmbedSample, noteVectorEvent, notePromotion, noteMe
 import { renderDigest, DigestItem } from "./digest.js";
 import { newPage } from "./okf.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
-import { intersectRequest, sliceHash, sliceToFilter, NormalizedFeedSlice, FeedSlice, normalizeSlice } from "./feed.js";
+import { intersectRequest, sliceHash, sliceToFilter, NormalizedFeedSlice, FeedSlice, FeedSliceError, normalizeSlice } from "./feed.js";
+
+// normalizeSlice 的校验失败是调用方的 400（点名坏键/越界值），不是 500。
+function badSlice(res: ServerResponse, e: unknown): boolean {
+  if (!(e instanceof FeedSliceError)) return false;
+  res.writeHead(400, { "content-type": "application/json" });
+  res.end(JSON.stringify({ error: "invalid_slice", field: e.field, message: e.message }));
+  return true;
+}
 
 // Feed 令牌白名单/黑名单（add-memory-feed）：只放行 /healthz /digest /memory /pages(GET) /mcp
 export const FEED_ALLOWED = new Set(["/healthz", "/digest", "/memory", "/mcp"]);
@@ -338,7 +346,8 @@ export class Service {
         res.writeHead(403, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "forbidden_source_root" }));
       }
-      const slice = normalizeSlice(body.slice);
+      let slice: NormalizedFeedSlice;
+      try { slice = normalizeSlice(body.slice); } catch (e) { if (badSlice(res, e)) return; throw e; }
       const feed = this.tokens.createFeed(scope.namespace, body.source_root, body.label, slice, body.mode ?? "ro", body.expires_at);
       res.writeHead(201, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ feed: { id: feed.id, label: body.label, source_root: body.source_root, slice }, key: feed.token }));
@@ -357,7 +366,9 @@ export class Service {
       }
       const patch: { label?: string; slice?: NormalizedFeedSlice } = {};
       if (body.label) patch.label = body.label;
-      if (body.slice) patch.slice = normalizeSlice(body.slice);
+      if (body.slice) {
+        try { patch.slice = normalizeSlice(body.slice); } catch (e) { if (badSlice(res, e)) return; throw e; }
+      }
       const ok = this.tokens.updateFeed(feedId, scope.namespace, patch);
       if (!ok) {
         res.writeHead(404, { "content-type": "application/json" });
@@ -677,18 +688,6 @@ export class Service {
       // Feed 处理
       let feedSlice: NormalizedFeedSlice | null = null;
       let feedId: string | null = null;
-      if (scope.kind === "feed") {
-        const feed = this.tokens.getFeedByTokenId(scope.tokenId);
-        if (!feed) {
-          res.writeHead(403, { "content-type": "application/json" });
-          return void res.end(JSON.stringify({ error: "feed_not_found_or_disabled" }));
-        }
-        feedSlice = JSON.parse(feed.slice_json) as NormalizedFeedSlice;
-        feedId = feed.id;
-        // feed scope 用其 source_root 作为根
-        const feedRootKey = feed.slice_json.includes("source_root") ? JSON.parse(feed.slice_json).source_root : null;
-        // 这里简化：feed 记录的 source_root 存储在 feeds 表中，需要查询
-      }
 
       const rootKeyParam = url.searchParams.get("rootKey");
       // Multi-partition read (optimize-yongyi-read-surfaces 6.1): `projects`
@@ -723,8 +722,11 @@ export class Service {
         }
         const feedSourceRoot = feedRecord.source_root;
         dRoot = this.rootForKey(feedSourceRoot);
-        // 记录 noteRead
-        this.tokens.noteRead(feed.id);
+        feedSlice = JSON.parse(feed.slice_json) as NormalizedFeedSlice;
+        effectiveSlice = feedSlice;
+        feedId = feed.id;
+        // 使用证据 best-effort：写失败不能阻塞读
+        try { this.tokens.noteRead(feed.id); } catch { /* companion */ }
       } else if (scope.kind === "platform" || scope.kind === "runner") {
         if (!rootKeyParam) {
           res.writeHead(400, { "content-type": "application/json" });
@@ -809,25 +811,31 @@ export class Service {
       const readProjects = multi ? projects : [project];
       const recallProjects = [...new Set([...readProjects, "shared"])];
       const q = String(url.searchParams.get("q") ?? "");
-      const k = Math.min(8, Math.max(1, Number(url.searchParams.get("k") ?? 5) || 5));
-      const budget = Math.min(2000, Math.max(64, Number(url.searchParams.get("budget") ?? 1500) || 1500));
+      const kParam = url.searchParams.get("k");
+      const budgetParam = url.searchParams.get("budget");
+      let k = Math.min(8, Math.max(1, Number(kParam ?? 5) || 5));
+      let budget = Math.min(2000, Math.max(64, Number(budgetParam ?? 1500) || 1500));
       let modelNote: string | undefined;
       const t0 = Date.now();
 
-      // Feed scope: apply intersectRequest to narrow request params against slice
+      // Feed scope: apply intersectRequest to narrow request params against slice.
+      // Only params the caller actually sent take part in the widening check —
+      // server defaults must not read as a caller trying to widen.
       let effectiveSliceHash: string | null = null;
       if (feedScope && effectiveSlice) {
         const requestedProjects = multi ? readProjects : [project];
-        const reqParams = {
+        const intersect = intersectRequest(effectiveSlice, {
           projects: requestedProjects.length > 0 ? requestedProjects : undefined,
-          budget,
-          min_tier: effectiveSlice.min_tier,
-        };
-        const intersect = intersectRequest(effectiveSlice, reqParams);
+          k: kParam ? k : undefined,
+          budget: budgetParam ? budget : undefined,
+        });
         if (!intersect.ok) {
           res.writeHead(400, { "content-type": "application/json" });
           return void res.end(JSON.stringify({ error: "request_widens_slice", widen: intersect.widen }));
         }
+        // 切片是天花板：请求更宽已在上面拒绝，这里注入没被请求声明的切片值。
+        if (!kParam && intersect.effective.k !== null) k = Math.min(k, intersect.effective.k);
+        if (!budgetParam) budget = intersect.effective.budget;
         effectiveSliceHash = sliceHash(intersect.effective);
       }
       // Per-call embed budget (fix-digest-adaptive-embed-deadline): a fixed
@@ -1261,15 +1269,18 @@ export class Service {
         const feedSourceRoot = feedRecord.source_root;
         memRoot = this.rootForKey(feedSourceRoot);
         auditScopeBase = feedSourceRoot;
-        // 记录 noteRead
-        this.tokens.noteRead(feed.id);
-        // Apply intersectRequest for request params
+        // 使用证据 best-effort：写失败不能阻塞读
+        try { this.tokens.noteRead(feed.id); } catch { /* companion */ }
+        // Apply intersectRequest for request params. Only what the caller sent
+        // participates; server defaults are not a widening attempt.
         const projectFilter = url.searchParams.get("scope");
-        const reqParams = {
+        const layerParam = url.searchParams.get("layer");
+        const limitParam = url.searchParams.get("limit");
+        const intersect = intersectRequest(feedSlice, {
           projects: projectFilter ? [projectFilter] : undefined,
-          min_tier: feedSlice.min_tier,
-        };
-        const intersect = intersectRequest(feedSlice, reqParams);
+          layers: layerParam === "L1" || layerParam === "L2" ? [layerParam] : undefined,
+          k: limitParam ? Math.max(1, Number(limitParam) || 1) : undefined,
+        });
         if (!intersect.ok) {
           res.writeHead(400, { "content-type": "application/json" });
           return void res.end(JSON.stringify({ error: "request_widens_slice", widen: intersect.widen }));
@@ -1307,9 +1318,20 @@ export class Service {
       const layer = url.searchParams.get("layer"); // L0 | L1 | L2
       const since = url.searchParams.get("since");
       const until = url.searchParams.get("until");
-      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 50)));
+      const limit = (() => {
+        const base = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") ?? 50)));
+        // 切片 k 是 /memory 列表条数的天花板
+        const sliceK = feedScope && feedSlice ? sliceToFilter(feedSlice).k : undefined;
+        return sliceK ? Math.min(base, sliceK) : base;
+      })();
       const offset = Math.max(0, Number(url.searchParams.get("offset") ?? 0));
-      const projects = projectFilter ? [projectFilter] : null;
+      const projects = projectFilter
+        ? [projectFilter]
+        : (feedScope && feedSlice && feedSlice.projects.length > 0 ? feedSlice.projects : null);
+      // Feed slice filter (layers→types / min_tier / metadata) pushed into SQL,
+      // so a feed never sees pages outside its declared slice.
+      const feedFilter = feedScope && feedSlice ? sliceToFilter(feedSlice) : null;
+      const feedAllowedPaths = feedFilter ? root.db.filteredPagePaths(projects, feedFilter) : null;
       // Unified-memory variant: tier/tag filters (composable with scope/layer/
       // time); a reference page reports L2 like facts/experiences; every item
       // carries tier/tags/source_ref (absent values degrade to empty, never
@@ -1326,13 +1348,14 @@ export class Service {
       };
       const pages = root.db
         .recentPages(500, projects)
-        .filter((p) => (!layer || layerOf(p.type) === layer) && inWindow(p.updated_at) && (!tierFilter || p.tier === tierFilter) && matchTag(p.tags))
+        .filter((p) => (!layer || layerOf(p.type) === layer) && inWindow(p.updated_at) && (!tierFilter || p.tier === tierFilter) && matchTag(p.tags) && (!feedAllowedPaths || feedAllowedPaths.has(p.path)))
         .map((p) => ({
           path: p.path, title: p.title, project: p.project, layer: layerOf(p.type),
           sources: JSON.parse(p.sources || "[]"), tags: JSON.parse(p.tags || "[]"), tier: p.tier || "draft",
           source_ref: p.source_ref ?? null, type: p.type, ts: p.updated_at,
         }));
-      const obs = root.db
+      // 切片的层词表只有 L1/L2，观测是 L0：feed 面永远看不到观测流。
+      const obs = feedScope ? [] : root.db
         .recentObservations(500, projects)
         .filter((o) => (!layer || layer === "L0") && inWindow(o.created_at))
         .map((o) => ({ path: `${o.project}/${o.session_id}/${o.event}`, title: `${o.event}${o.tool ? " " + o.tool : ""}`, project: o.project, layer: "L0", sources: [], ts: o.created_at }));
