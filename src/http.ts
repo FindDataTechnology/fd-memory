@@ -1979,9 +1979,18 @@ export class Service {
     //
     // "Which other roots read my shared pages, and when." Only the owner can ask
     // — the caller's own root is the one being read from, so no `from` param.
+    // Person roots (u-) prove ownership by holding their token; fleet roots (d-)
+    // require a paas-signed fleet-owner assertion (team-to-team-memory-sharing).
     if (path === "/memory/shared/reads" && req.method === "GET") {
       const ownRoot = namespaceParts(scope.namespace).rootKey;
-      if (!ownRoot.startsWith("u-")) {
+      if (ownRoot.startsWith("d-")) {
+        const assertion = String(url.searchParams.get("assertion") ?? "");
+        const check = checkFleetOwnerAssertion(assertion, ownRoot.slice(2), this.opts.env ?? process.env);
+        if (!check.ok) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: check.error, hint: "team reads audit requires a paas-signed fleet-owner assertion (FD_MEMORY_GATEWAY_SECRET)" }));
+        }
+      } else if (!ownRoot.startsWith("u-")) {
         res.writeHead(403, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "owner_root_only" }));
       }

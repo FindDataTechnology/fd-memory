@@ -196,3 +196,56 @@ test("the person-root grant path keeps working without an assertion", async () =
     assert.equal(new StoreRoot(svc.opts.dataDir, "u-alice").db.hasShareGrant("d-fleetB"), true);
   } finally { await close(); }
 });
+
+test("team owner can audit shared reads via /memory/shared/reads with assertion", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    const root = seedFleet(svc, "fleetA");
+    const owner = svc.tokens.mint("deployment", "d/fleetA/agentA").token;
+    const reader = svc.tokens.mint("deployment", "d/fleetB/agentB").token;
+    await grant(base, owner, { reader: "d-fleetB", assertion: assertion("fleetA") });
+    await fetch(`${base}/memory/shared?from=d-fleetA`, { headers: json(reader) });
+
+    const readsRes = await fetch(`${base}/memory/shared/reads?assertion=${assertion("fleetA")}`, { headers: json(owner) });
+    assert.equal(readsRes.status, 200);
+    const readsBody = (await readsRes.json()) as { reads: Array<{ reader_root: string; page_rel: string }> };
+    assert.equal(readsBody.reads.length, 1);
+    assert.equal(readsBody.reads[0].reader_root, "d-fleetB");
+    assert.equal(readsBody.reads[0].page_rel, "shared/notes/pub.md");
+  } finally { await close(); }
+});
+
+test("team owner audit rejected without assertion", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    seedFleet(svc, "fleetA");
+    const owner = svc.tokens.mint("deployment", "d/fleetA/agentA").token;
+    const r = await fetch(`${base}/memory/shared/reads`, { headers: json(owner) });
+    assert.equal(r.status, 403);
+    assert.equal((await r.json() as { error: string }).error, "assertion_required");
+  } finally { await close(); }
+});
+
+test("team owner audit rejected with invalid assertion", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    seedFleet(svc, "fleetA");
+    const owner = svc.tokens.mint("deployment", "d/fleetA/agentA").token;
+    for (const bad of [assertion("fleetA", "wrong-secret"), assertion("fleetA", SECRET, Math.floor(Date.now() / 1000) - 1)]) {
+      const r = await fetch(`${base}/memory/shared/reads?assertion=${bad}`, { headers: json(owner) });
+      assert.equal(r.status, 403);
+      assert.equal((await r.json() as { error: string }).error, "assertion_invalid");
+    }
+  } finally { await close(); }
+});
+
+test("team owner audit rejected with cross-fleet assertion", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    seedFleet(svc, "fleetA");
+    const owner = svc.tokens.mint("deployment", "d/fleetA/agentA").token;
+    const r = await fetch(`${base}/memory/shared/reads?assertion=${assertion("fleetB")}`, { headers: json(owner) });
+    assert.equal(r.status, 403);
+    assert.equal((await r.json() as { error: string }).error, "assertion_root_mismatch");
+  } finally { await close(); }
+});
