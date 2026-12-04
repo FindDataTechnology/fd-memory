@@ -15,7 +15,7 @@
 // 环境参数化：宿主平台侧从 process.env 读的开关与默认（CELL_MEMORY_DIGEST*）在
 // SDK 里参数化为 options（env 字段仍可传环境对象），默认值不变。
 
-import { cellMemoryConfig, personTokenFor } from "./tokens.js";
+import { cellMemoryConfig, personTokenFor, feedKeyFor } from "./tokens.js";
 import { fetchWithTimeout, FetchLike, EnvLike } from "./http.js";
 
 export function clusterProjectId(clusterId: unknown): string {
@@ -43,6 +43,8 @@ export interface MemoryPage {
 /** /digest 响应的服务端形状：渲染文本在 `digest` 字段。 */
 export interface DigestDoc {
   digest?: string;
+  /** 经记忆入口读取时的自证；person 读取时缺省。 */
+  feed?: { id?: string; slice_hash?: string } | null;
 }
 
 export type LadderSource = "digest" | "titles" | "none";
@@ -188,7 +190,8 @@ export async function clusterMemoryFor(
   if (!cfg || !ownerEmail) return null;
   try {
     const token = await personTokenFor(cfg, ownerEmail, fetchImpl);
-    return createClusterMemoryClient({ url: cfg.url, token, feedKey: cfg.feedKey, fetchImpl, env });
+    // feed key 按 owner 解析：只有该 owner 有入口时才替换读路径凭证。
+    return createClusterMemoryClient({ url: cfg.url, token, feedKey: feedKeyFor(cfg, ownerEmail), fetchImpl, env });
   } catch (e: any) {
     console.warn(`[cluster-memory] unavailable (degrade open): ${e?.message || e}`);
     return null;
@@ -207,6 +210,8 @@ export interface DigestLadderOptions {
 export interface LadderResult {
   block: string;
   source: LadderSource;
+  /** 服务端回显的入口自证（id / slice_hash）；person 读取或降级时为 undefined。 */
+  feed?: { id?: string; slice_hash?: string } | null;
 }
 
 // 阶梯本体：digest 面优先，降级标题列表，再降级缺席。每个降级级恰一条 warn。
@@ -220,7 +225,7 @@ export async function digestLadder(
   if (digestOn) {
     try {
       const d = await cm.readDigest(project, prompt, { k, budget });
-      if (d?.digest) return { block: d.digest, source: "digest" };
+      if (d?.digest) return { block: d.digest, source: "digest", feed: d.feed ?? null };
     } catch (e: any) {
       console.warn(`[${warnTag}] digest read failed for ${warnName} (fallback to titles): ${e?.message || e}`);
     }

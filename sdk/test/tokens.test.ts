@@ -10,6 +10,7 @@ import {
   memberTokenFor,
   memberCachePath,
   memoryMcpEntry,
+  feedKeyFor,
   MEMORY_DISCIPLINE,
 } from "../src/tokens.js";
 import { tmpData, baseEnv, mintRoutesMinder } from "./helpers.js";
@@ -200,7 +201,7 @@ test("cellMemoryMount：成功 = mcpEntry + 同一份纪律文本；失败 fail-
   }
 });
 
-test("cellMemoryConfig: reads CELL_MEMORY_FEED into feedKey when set", () => {
+test("cellMemoryConfig: CELL_MEMORY_FEED is an owner→key map, not a global value", () => {
   const data = tmpData();
   try {
     const env = {
@@ -208,17 +209,40 @@ test("cellMemoryConfig: reads CELL_MEMORY_FEED into feedKey when set", () => {
       CELL_MEMORY_URL: "http://memory.test",
       CELL_MEMORY_PLATFORM_TOKEN: "plat",
       CELL_MEMORY_DATA: data,
+      CELL_MEMORY_FEED: JSON.stringify({ "alice@x": "fk-alice", "bob@x": "fk-bob" }),
+    };
+    const cfg = cellMemoryConfig(env)!;
+    assert.deepEqual(cfg.feedKeys, { "alice@x": "fk-alice", "bob@x": "fk-bob" });
+    // 每个 owner 只拿到自己的入口；没有入口的 owner 回落到 person 令牌。
+    assert.equal(feedKeyFor(cfg, "alice@x"), "fk-alice");
+    assert.equal(feedKeyFor(cfg, "bob@x"), "fk-bob");
+    assert.equal(feedKeyFor(cfg, "carol@x"), undefined);
+    assert.equal(feedKeyFor(cfg, null), undefined);
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("cellMemoryConfig: a bare CELL_MEMORY_FEED key is ignored (it has no owner)", () => {
+  const data = tmpData();
+  try {
+    const env = {
+      CELL_MEMORY_ENABLED: "1",
+      CELL_MEMORY_URL: "http://memory.test",
+      CELL_MEMORY_PLATFORM_TOKEN: "plat",
+      CELL_MEMORY_DATA: data,
+      // 旧形态：部署级单值。应用到所有人 = 跨租户读，必须不生效。
       CELL_MEMORY_FEED: "fdm_feed_key_123",
     };
-    const cfg = cellMemoryConfig(env);
-    assert.ok(cfg);
-    assert.equal(cfg!.feedKey, "fdm_feed_key_123");
+    const cfg = cellMemoryConfig(env)!;
+    assert.equal(Object.hasOwn(cfg, "feedKeys"), false);
+    assert.equal(feedKeyFor(cfg, "alice@x"), undefined);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
 });
 
-test("cellMemoryConfig: feedKey is undefined when CELL_MEMORY_FEED not set", () => {
+test("cellMemoryConfig: feedKeys is undefined when CELL_MEMORY_FEED not set", () => {
   const data = tmpData();
   try {
     const env = {
@@ -229,13 +253,13 @@ test("cellMemoryConfig: feedKey is undefined when CELL_MEMORY_FEED not set", () 
     };
     const cfg = cellMemoryConfig(env);
     assert.ok(cfg);
-    assert.equal(cfg!.feedKey, undefined);
+    assert.equal(cfg!.feedKeys, undefined);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
 });
 
-test("cellMemoryConfig: feedKey is undefined when CELL_MEMORY_FEED is empty string", () => {
+test("cellMemoryConfig: feedKeys is undefined when CELL_MEMORY_FEED is empty string", () => {
   const data = tmpData();
   try {
     const env = {
@@ -247,7 +271,7 @@ test("cellMemoryConfig: feedKey is undefined when CELL_MEMORY_FEED is empty stri
     };
     const cfg = cellMemoryConfig(env);
     assert.ok(cfg);
-    assert.equal(cfg!.feedKey, undefined);
+    assert.equal(cfg!.feedKeys, undefined);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

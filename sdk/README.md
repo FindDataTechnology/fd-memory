@@ -77,6 +77,22 @@ const member = await memberTokenFor(cfg, { packId: "fleet-9", memberId: "writer-
 const mcpEntry = memoryMcpEntry(cfg.url, person);                // DeepSeek Harness MCP 客户端加载行（http 分支） // leak-check:allow
 ```
 
+## feed — 按 owner 解析的记忆入口 key
+
+`CELL_MEMORY_FEED` 是 **owner → feed key 的 JSON 对象**（不是部署级单值）：每个 owner 的读路径只拿自己的入口，写/捕获仍用各自的 person 令牌。裸 key 没有 owner，会被忽略——否则一个部署级 key 会把同一入口发给所有 owner，构成跨租户读。
+
+```bash
+CELL_MEMORY_FEED='{"owner@example.com":"fdm_...","other@example.com":"fdm_..."}'
+```
+
+```js
+import { cellMemoryConfig, feedKeyFor } from "@finddatatechnology/yongyi-client";
+const cfg = cellMemoryConfig(env);
+feedKeyFor(cfg, "owner@example.com"); // → 该 owner 的 feed key；没有则 undefined（回落 person 令牌）
+```
+
+`clusterMemoryFor` / `chatMemoryClientFor` 已按传入的 owner 自动解析，调用方无需改签名。
+
 ## observe — /observe 上报
 
 事件投递到内核 `POST /observe`（封闭集 `turn_outcome | tool_call | health_flip`）。幂等键缺省自动 `crypto.randomUUID()`；`observeFireAndForget` 失败即丢、无重试、有界超时（默认 10s），永不阻塞宿主。

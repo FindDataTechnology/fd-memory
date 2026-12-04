@@ -369,18 +369,16 @@ test("createClusterMemoryClient: without feedKey, all paths use token (byte-iden
   assert.equal(calls[3].headers.authorization, "Bearer person");
 });
 
-test("clusterMemoryFor: passes feedKey from config to client", async () => {
+test("clusterMemoryFor: feed key is resolved per owner, never shared across owners", async () => {
   const data = tmpData();
   try {
-    let mintedToken = "";
+    const calls: Array<{ url: string; auth?: string }> = [];
     const impl = async (input: string | URL, init: any = {}): Promise<any> => {
       const u = String(input);
+      calls.push({ url: u, auth: init.headers?.authorization });
       if (u.endsWith("/admin/mint")) {
-        mintedToken = "person_mint";
-        return { ok: true, status: 200, json: async () => ({ token: mintedToken, id: "t1" }) };
-      }
-      if (u.includes("/digest")) {
-        return { ok: true, status: 200, json: async () => ({ digest: "D" }) };
+        const ns = JSON.parse(init.body || "{}").namespace;
+        return { ok: true, status: 200, json: async () => ({ token: `person-${ns}`, id: "t1" }) };
       }
       if (u.includes("/pages")) {
         return { ok: true, status: 200, json: async () => ({ pages: [] }) };
@@ -388,26 +386,20 @@ test("clusterMemoryFor: passes feedKey from config to client", async () => {
       throw new Error(`unexpected fetch ${u}`);
     };
     const env = {
-      CELL_MEMORY_ENABLED: "1",
-      CELL_MEMORY_URL: "http://memory.test",
-      CELL_MEMORY_PLATFORM_TOKEN: "plat",
-      CELL_MEMORY_DATA: data,
-      CELL_MEMORY_FEED: "feed_key_from_env",
+      ...baseEnv(data),
+      CELL_MEMORY_FEED: JSON.stringify({ "alice@x": "fk-alice", "bob@x": "fk-bob" }),
     };
-    const cm = await clusterMemoryFor(env, "owner@test.local", impl);
-    assert.ok(cm);
-    // verify the client uses feedKey for reads by checking the digest call
-    const digestCalls: any[] = [];
-    const readImpl = async (input: string | URL, init: any = {}): Promise<any> => {
-      const u = String(input);
-      if (u.includes("/digest")) {
-        digestCalls.push({ headers: init.headers });
-        return { ok: true, status: 200, json: async () => ({ digest: "D" }) };
-      }
-      throw new Error(`unexpected fetch ${u}`);
-    };
-    // We can't easily test the internal client here, but we can verify clusterMemoryFor returns a client
-    // The actual feedKey propagation is tested in createClusterMemoryClient tests
+    const alice = (await clusterMemoryFor(env, "alice@x", impl))!;
+    const bob = (await clusterMemoryFor(env, "bob@x", impl))!;
+    const carol = (await clusterMemoryFor(env, "carol@x", impl))!;
+    await alice.readShared("c");
+    await bob.readShared("c");
+    await carol.readShared("c");
+    const reads = calls.filter((c) => c.url.includes("/pages"));
+    assert.equal(reads[0].auth, "Bearer fk-alice", "alice reads her own feed");
+    assert.equal(reads[1].auth, "Bearer fk-bob", "bob reads his own feed — no cross-tenant key");
+    // 没有入口的 owner 仍走自己铸造的 person 令牌，而不是别人的 feed。
+    assert.equal(reads[2].auth, "Bearer person-u/carol@x");
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

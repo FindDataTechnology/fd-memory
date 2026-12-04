@@ -20,8 +20,41 @@ export interface CellMemoryConfig {
   url: string;
   platformToken: string;
   dataRoot: string;
-  /** 记忆入口 key（feed key）：存在时仅用于读路径（/digest /pages /mcp），写/捕获仍用 person 令牌。 */
-  feedKey?: string;
+  /**
+   * 记忆入口 key（feed key），**按 owner 解析**：owner email → feed key。
+   * 只用于读路径（/digest /pages /mcp），写/捕获仍用 person 令牌。
+   * 一个部署级单值会把同一入口发给所有 owner——那是跨租户读，故只收 map。
+   */
+  feedKeys?: Record<string, string>;
+}
+
+// CELL_MEMORY_FEED 的形态是 owner→feed key 的 JSON 对象。裸 key（旧形态）
+// 没有 owner，按人展开就是跨租户读，所以忽略并告警，绝不回退成全局值。
+export function feedKeysFromEnv(env: EnvLike = process.env): Record<string, string> {
+  const raw = String(env.CELL_MEMORY_FEED || "").trim();
+  if (!raw) return {};
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    console.warn("[cell-memory] CELL_MEMORY_FEED 不是 owner→key 的 JSON 对象，已忽略");
+    return {};
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    console.warn("[cell-memory] CELL_MEMORY_FEED 不是 owner→key 的 JSON 对象，已忽略");
+    return {};
+  }
+  const out: Record<string, string> = {};
+  for (const [owner, key] of Object.entries(parsed as Record<string, unknown>)) {
+    if (typeof key === "string" && key) out[owner] = key;
+  }
+  return out;
+}
+
+/** 调用 owner 的 feed key；没有就返回 undefined（该 owner 走 person 令牌）。 */
+export function feedKeyFor(cfg: CellMemoryConfig, ownerEmail: string | null | undefined): string | undefined {
+  if (!ownerEmail) return undefined;
+  return cfg.feedKeys?.[String(ownerEmail).trim()];
 }
 
 // 开关四件套：ENABLED=1 + URL + 平台令牌 + 数据根，缺一即整体关闭（返回
@@ -34,9 +67,9 @@ export function cellMemoryConfig(env: EnvLike = process.env): CellMemoryConfig |
   if (!(enabled && url && platformToken && dataRoot)) return null;
   const cfg: CellMemoryConfig = { url, platformToken, dataRoot };
   // Omitted, not set to undefined: callers deep-compare the config against the
-  // pre-feed golden, and an own `feedKey: undefined` key changes that shape.
-  const feedKey = String(env.CELL_MEMORY_FEED || "");
-  if (feedKey) cfg.feedKey = feedKey;
+  // pre-feed golden, and an own `feedKeys: undefined` key changes that shape.
+  const feedKeys = feedKeysFromEnv(env);
+  if (Object.keys(feedKeys).length) cfg.feedKeys = feedKeys;
   return cfg;
 }
 
