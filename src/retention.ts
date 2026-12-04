@@ -64,24 +64,27 @@ export function planProjectRetention(
 ): ProjectPlan {
   const total = root.db.countObservationPages(project);
   const cutoffIso = new Date(now - cfg.windowMs).toISOString();
-  // The distill cursor gate. No cursor at all = distillation has never run =
-  // nothing is consumable yet, so nothing is evictable.
-  const cursor = root.db.distillStateUpdatedAt(project);
-  const consumed = (updatedAt: string): boolean => !!cursor && String(updatedAt) <= cursor;
+  // Fix A: gate on CURSOR positions, never distill_state.updated_at. If the
+  // distiller still has unconsumed material for this project (any cursor behind
+  // its stream tip), nothing is evictable — a failed run does not advance the
+  // cursors, so its undigested data is protected.
+  if (root.db.hasPendingDistill(project)) {
+    return { project, observation_pages: total, cutoff_iso: cutoffIso, candidates: [], blocked_by_cursor: total };
+  }
 
-  const seen = new Set<string>();
   const candidates: RetentionCandidate[] = [];
+  const seen = new Set<string>();
   let blocked = 0;
 
-  // 1. Everything older than the window that the distiller has consumed.
+  // 1. Everything older than the window.
   for (const p of root.db.observationPagesForRetention(project, cutoffIso, Math.max(total, 1))) {
+    if (seen.has(p.path)) continue;
     seen.add(p.path);
-    if (!consumed(p.updated_at)) { blocked++; continue; }
     candidates.push(p);
   }
 
-  // 2. If the page cap is still exceeded, evict oldest consumed pages beyond
-  //    it even if they are inside the window (whichever bound bites first).
+  // 2. If the page cap is still exceeded, evict oldest pages beyond it even if
+  //    they are inside the window (whichever bound bites first).
   const remaining = total - candidates.length;
   if (remaining > cfg.maxPages) {
     let need = remaining - cfg.maxPages;
@@ -89,7 +92,6 @@ export function planProjectRetention(
       if (need <= 0) break;
       if (seen.has(p.path)) continue;
       seen.add(p.path);
-      if (!consumed(p.updated_at)) { blocked++; continue; }
       candidates.push(p);
       need--;
     }
@@ -131,10 +133,13 @@ export function pruneObservations(
   root: StoreRoot,
   rootKey: string,
   cfg: RetentionConfig,
-  opts: { apply?: boolean; now?: number } = {},
+  opts: { apply?: boolean; now?: number; maxPerRun?: number } = {},
 ): PruneReport {
   const apply = opts.apply === true;
   const now = opts.now ?? Date.now();
+  // The in-service loop bounds each run so a large backlog is drained over
+  // several ticks instead of one long synchronous burst on the event loop.
+  const maxPerRun = Number.isFinite(opts.maxPerRun) && (opts.maxPerRun as number) > 0 ? Math.floor(opts.maxPerRun as number) : Infinity;
   const report: PruneReport = {
     dry_run: !apply,
     archive_dir: cfg.archiveDir,
@@ -150,7 +155,7 @@ export function pruneObservations(
     }
     const byDay = new Map<string, RetentionCandidate[]>();
     let evicted = 0;
-    for (const c of plan.candidates) {
+    for (const c of plan.candidates.slice(0, maxPerRun)) {
       const day = String(c.updated_at).slice(0, 10) || "unknown";
       const dest = join(cfg.archiveDir, rootKey, day, c.path);
       if (moveFile(join(root.wikiDir, c.path), dest)) evicted++;

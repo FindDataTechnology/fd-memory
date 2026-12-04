@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StoreRoot } from "../store.js";
-import { landObserveEvent, __resetObserveCoalesce, type NormalizedObserveEvent } from "../observe.js";
+import { landObserveEvent, __resetObserveCoalesce, flushObserve, type NormalizedObserveEvent } from "../observe.js";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -50,6 +50,8 @@ test("coalesced page carries every event as a bullet", () => {
   const r = root();
   landObserveEvent(r, "default", ev("a", "tool_call", "第一次调用"));
   const out = landObserveEvent(r, "default", ev("b", "tool_call", "第二次调用"));
+  // Appends are debounced to cut write count; flush before reading.
+  flushObserve();
   const page = r.readPageByRel(out.page)!;
   assert.match(page.body, /第一次调用/);
   assert.match(page.body, /第二次调用/);
@@ -68,4 +70,19 @@ test("coalescing is off when the window is zero", () => {
     if (prev === undefined) delete process.env.FD_MEMORY_OBSERVE_COALESCE_MS;
     else process.env.FD_MEMORY_OBSERVE_COALESCE_MS = prev;
   }
+});
+
+test("Fix §1(b): coalescing reduces WRITE count, not just page count", () => {
+  __resetObserveCoalesce();
+  const r = root();
+  let writes = 0;
+  const orig = r.writePage.bind(r);
+  (r as unknown as { writePage: typeof r.writePage }).writePage = ((...args: Parameters<typeof r.writePage>) => {
+    writes += 1;
+    return orig(...args);
+  }) as typeof r.writePage;
+  for (let i = 0; i < 100; i++) landObserveEvent(r, "default", ev(`w${i}`));
+  flushObserve();
+  assert.equal(r.db.countObservationPages("default"), 1, "one page");
+  assert.ok(writes <= 3, `100 events cost ${writes} page writes (first delivery + flush)`);
 });

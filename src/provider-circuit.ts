@@ -54,6 +54,13 @@ export class ProviderCircuit {
     return now < this.openUntil;
   }
 
+  // True once the cooldown has elapsed but the breaker has not yet been reset
+  // by a success: the next call is the SINGLE half-open probe. Callers must let
+  // exactly one probe through and skip further work until it resolves.
+  isHalfOpen(now = Date.now()): boolean {
+    return this.consecutive >= this.cfg.threshold && now >= this.openUntil;
+  }
+
   snapshot(now = Date.now()): CircuitSnapshot {
     return {
       consecutive: this.consecutive,

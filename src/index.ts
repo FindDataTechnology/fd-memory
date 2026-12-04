@@ -75,9 +75,27 @@ if (cmd === "serve") {
   const rootKeys = rootArg ? [rootArg] : undefined;
   if (sub === "prune") {
     const apply = process.argv.includes("--apply");
-    const rep = runStoragePrune(dataDir(), { apply, rootKeys });
-    console.log(JSON.stringify(rep, null, 1));
-    if (!apply) console.error("(dry run — pass --apply to archive)");
+    // Fix C: prune is a writer. It MUST hold the same single-writer lock as
+    // `serve` so it can never run concurrently with a live server on the same
+    // data dir. (The server performs retention in-process; this CLI path is for
+    // a stopped service / maintenance window.)
+    let lock: ReturnType<typeof acquireInstanceLock>;
+    try {
+      lock = acquireInstanceLock(dataDir());
+    } catch (e) {
+      console.log(JSON.stringify({
+        skipped: String((e as Error).message),
+        hint: "the running service performs retention in-process; stop it to prune from the CLI",
+      }));
+      process.exit(0);
+    }
+    try {
+      const rep = runStoragePrune(dataDir(), { apply, rootKeys });
+      console.log(JSON.stringify(rep, null, 1));
+      if (!apply) console.error("(dry run — pass --apply to archive)");
+    } finally {
+      lock.release();
+    }
   } else {
     const rep = runStorageDoctor(dataDir(), { rootKeys });
     console.log(JSON.stringify(rep, null, 1));

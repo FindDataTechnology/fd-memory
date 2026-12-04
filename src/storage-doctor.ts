@@ -100,7 +100,9 @@ export function runStorageDoctor(
   for (const rootKey of opts.rootKeys ?? discoverRootKeys(dataDir)) {
     let root: StoreRoot;
     try {
-      root = new StoreRoot(dataDir, rootKey);
+      // Read-only open: a check may run alongside a live writer, so it must not
+      // self-heal (write) the FTS table behind that writer's back.
+      root = new StoreRoot(dataDir, rootKey, { selfHealFts: false });
     } catch (e) {
       violations.push({ check: `root:${rootKey}`, detail: `unreadable: ${String((e as Error)?.message ?? e)}` });
       continue;

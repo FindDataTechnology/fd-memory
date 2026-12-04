@@ -183,6 +183,8 @@ export class DistillScheduler {
   private rootInflight = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
   private lastFallback = 0;
+  // Half-open probe guard: only one run may probe a recovering provider.
+  private probeInFlight = false;
   private readonly log: { warn: (msg: string) => void; log: (msg: string) => void };
   private readonly now: () => number;
   // Provider breaker (bounded-memory-storage-growth): opens after N consecutive
@@ -336,13 +338,25 @@ export class DistillScheduler {
       this.notePhase("distill:circuit-open");
       return;
     }
+    // Half-open: allow exactly ONE probe run. While it is in flight, later
+    // ticks are skipped so a recovering provider sees one call, not a burst.
+    const halfOpen = this.circuit.isHalfOpen(this.now());
+    if (halfOpen && this.probeInFlight) {
+      this.notePhase("distill:circuit-half-open");
+      return;
+    }
+    if (halfOpen) this.probeInFlight = true;
     this.notePhase("distill:drain+fallbackScan");
     this.fallbackScan();
     const due = [...this.pending.values()].filter(
       (p) => !this.inflight.has(DistillScheduler.key(p.rootKey, p.project)) && this.now() - p.since >= debounceFor(p.rootKey),
     );
-    const batch = due.slice(0, 2); // cross-project concurrency ≤2
-    await Promise.allSettled(batch.map((p) => this.distillOne(p.rootKey, p.project)));
+    const batch = halfOpen ? due.slice(0, 1) : due.slice(0, 2); // ≤2 normally, 1 probe
+    try {
+      await Promise.allSettled(batch.map((p) => this.distillOne(p.rootKey, p.project)));
+    } finally {
+      this.probeInFlight = false;
+    }
     this.notePhase("distill:idle");
   }
 
@@ -745,7 +759,6 @@ export class DistillScheduler {
             clearTimeout(timer);
           }
           if (!res.ok) throw new Error(`sidecar HTTP ${res.status}`);
-          this.circuit.recordSuccess();
           const result = (await res.json()) as {
             facts: Array<Record<string, unknown>>;
             experiences: Array<Record<string, unknown>>;
@@ -756,6 +769,10 @@ export class DistillScheduler {
           };
           if (result.errors?.length) throw new Error(`engine errors: ${result.errors.slice(0, 3).join("; ")}`);
           checkContractVersion((result as { contract_version?: unknown }).contract_version, this.log);
+          // Only a fully valid response (2xx AND no engine errors) counts as a
+          // provider success. Recording it before the errors check let a
+          // 200-with-errors response reset the breaker and never accumulate.
+          this.circuit.recordSuccess();
           // The batch's own session ids, in the `session:<sid>` shape the engine
           // emits. Anything else the sidecar returns is not a citation we can
           // resolve, so it is not written (R2).
@@ -946,7 +963,6 @@ export class DistillScheduler {
           clearTimeout(timer);
         }
         if (!res.ok) throw new Error(`sidecar HTTP ${res.status}`);
-        this.circuit.recordSuccess();
         const result = (await res.json()) as {
           facts: Array<Record<string, unknown>>;
           experiences: Array<Record<string, unknown>>;
@@ -958,6 +974,9 @@ export class DistillScheduler {
         };
         if (result.errors?.length) throw new Error(`engine errors: ${result.errors.slice(0, 3).join("; ")}`);
         checkContractVersion((result as { contract_version?: unknown }).contract_version, this.log);
+        // A 2xx with engine errors must count as a failure, so record success
+        // only after the errors check (see the chunked path above).
+        this.circuit.recordSuccess();
         // Absent = older sidecar, no opinion (see the chunked path above).
         const allowedSources = Array.isArray(result.sources) ? new Set(result.sources.map(String)) : undefined;
         const raws = [...(result.facts ?? []).map((e) => ({ e, kind: "fact" as const })), ...(result.experiences ?? []).map((e) => ({ e, kind: "experience" as const }))];

@@ -84,12 +84,12 @@ export class StoreRoot {
   /** Most recent label awaiting a snapshot ("" means "already captured"). */
   private pendingSnapshotLabel: string | null = null;
 
-  constructor(dataDir: string, rootKey: string) {
+  constructor(dataDir: string, rootKey: string, opts: { selfHealFts?: boolean } = {}) {
     this.rootDir = join(dataDir, "owners", rootKey);
     this.wikiDir = join(this.rootDir, "wiki");
     mkdirSync(this.wikiDir, { recursive: true });
     workspaceManifest(this.wikiDir);
-    this.db = new RootDb(join(this.rootDir, "db", "memory.sqlite"));
+    this.db = new RootDb(join(this.rootDir, "db", "memory.sqlite"), opts);
     this.ensureGit();
   }
 

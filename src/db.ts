@@ -386,7 +386,7 @@ export class RootDb {
     return { domain, present, missing };
   }
 
-  constructor(readonly dbPath: string) {
+  constructor(readonly dbPath: string, opts: { selfHealFts?: boolean } = {}) {
     mkdirSync(dirname(dbPath), { recursive: true });
     this.db = new DatabaseSync(dbPath);
     // busy_timeout FIRST, before any statement that could need a write lock.
@@ -425,6 +425,10 @@ export class RootDb {
     // 2961M compressor was active), not SQLite's buffer pool. Left here as a
     // recorded negative result so the next person does not try it again.
     this.migrate();
+    // Repair a half-finished FTS migration or any later drift. Skipped when the
+    // caller asks for a read-only open (storage-doctor check running alongside a
+    // live writer).
+    if (opts.selfHealFts !== false) this.ensureFtsIntegrity();
   }
 
   private columnsOf(table: string): Set<string> {
@@ -775,17 +779,51 @@ export class RootDb {
       .run(String(RootDb.SCHEMA_VERSION));
   }
 
-  // pages_fts external-content migration. Detects the legacy standalone fts5
-  // table (its CREATE sql has no `content=`) and rebuilds it over `pages`.
-  // The rebuild MUST insert the page rowid explicitly, or `p.rowid = f.rowid`
-  // reads return nothing (regression this change exists to prevent: 18,160
-  // hits with rowid vs 870 without).
+  // pages_fts external-content migration. A legacy standalone fts5 table (its
+  // CREATE sql has no `content=`) is rebuilt over `pages`. The rebuild MUST
+  // insert the page rowid explicitly, or `p.rowid = f.rowid` reads return
+  // nothing (regression this change exists to prevent: 18,160 hits with rowid
+  // vs 870 without).
+  //
+  // Fix B (2026-12-04): the DROP/CREATE/INSERT is wrapped in BEGIN IMMEDIATE.
+  // Without it, a crash after CREATE but before INSERT leaves an empty
+  // external-content table; the old early-return-on-`content=` then skipped the
+  // rebuild forever and the FTS index stayed empty. The transaction makes the
+  // migration atomic (a crash rolls the DROP back), and `ensureFtsIntegrity`
+  // additionally self-heals any docsize/pages mismatch on open.
   private migrateFtsExternalContent(): void {
+    if (this.isFtsExternalContent()) return; // already external; integrity checked separately
+    this.rebuildFtsTable();
+  }
+
+  private isFtsExternalContent(): boolean {
     const row = this.db.prepare("SELECT sql FROM sqlite_master WHERE name='pages_fts' AND type='table'").get() as { sql?: string } | undefined;
-    if (!row?.sql || /content\s*=/.test(row.sql)) return; // fresh DB or already external
-    this.db.exec("DROP TABLE pages_fts");
-    this.db.exec("CREATE VIRTUAL TABLE pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid')");
-    this.db.exec("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) SELECT rowid, title, body, path, project, updated_at FROM pages");
+    return !!row?.sql && /content\s*=/.test(row.sql);
+  }
+
+  private rebuildFtsTable(): void {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      this.db.exec("DROP TABLE IF EXISTS pages_fts");
+      this.db.exec("CREATE VIRTUAL TABLE pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid')");
+      this.db.exec("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) SELECT rowid, title, body, path, project, updated_at FROM pages");
+      this.db.exec("COMMIT");
+    } catch (e) {
+      try { this.db.exec("ROLLBACK"); } catch { /* already rolled back */ }
+      throw e;
+    }
+  }
+
+  // Open-time self-heal: if the FTS table is not external-content, or its index
+  // membership (docsize) disagrees with `pages`, rebuild it from the truth
+  // (`pages`). Best-effort: a locked database must not fail construction; the
+  // storage-doctor reports the misalignment instead.
+  private ensureFtsIntegrity(): void {
+    try {
+      if (!this.isFtsExternalContent() || !this.ftsRowidAligned().ok) this.rebuildFtsTable();
+    } catch (e) {
+      console.error(`[fd-memory] FTS integrity check deferred: ${String((e as Error)?.message ?? e)}`);
+    }
   }
 
   // A page id is the file basename without the extension — the vocabulary
@@ -2163,10 +2201,28 @@ export class RootDb {
       .all(project, Math.max(1, limit | 0)) as never;
   }
 
-  /** When distillation last ran for a project; the retention cursor gate. */
-  distillStateUpdatedAt(project: string): string | null {
-    const row = this.db.prepare("SELECT updated_at FROM distill_state WHERE project=?").get(project) as { updated_at?: string | null } | undefined;
-    return row?.updated_at ?? null;
+  /**
+   * Retention gate (fix A): "does the distiller still have unconsumed material
+   * for this project?" expressed purely in CURSOR positions — never
+   * `distill_state.updated_at`, which upsertDistillState refreshes on EVERY run
+   * including failures. Using that timestamp made a failed run look like a
+   * successful one and let prune archive un-distilled data.
+   *
+   * Pending material is any of:
+   *   · observations table rows beyond `obs_cursor` (the rowid watermark),
+   *   · notes whose updated_at is beyond `note_cursor`,
+   *   · handoffs whose created_at is beyond `handoff_cursor`.
+   * A failure keeps every cursor behind its tip, so pending stays true and
+   * eviction is blocked until a successful run advances the cursor.
+   */
+  hasPendingDistill(project: string): boolean {
+    const st = this.getDistillState(project);
+    if (this.maxObservationRowid(project) > (st?.obs_cursor ?? 0)) return true;
+    const noteTip = (this.db.prepare("SELECT MAX(updated_at) AS m FROM pages WHERE project=? AND type='note'").get(project) as { m?: string | null }).m ?? "";
+    if (noteTip && noteTip > (st?.note_cursor ?? "")) return true;
+    const handoffTip = (this.db.prepare("SELECT MAX(created_at) AS m FROM handoffs WHERE project=?").get(project) as { m?: string | null }).m ?? "";
+    if (handoffTip && handoffTip > (st?.handoff_cursor ?? "")) return true;
+    return false;
   }
 
   /** pages vs FTS index membership — the storage-doctor invariant. */

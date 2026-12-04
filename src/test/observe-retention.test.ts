@@ -35,12 +35,29 @@ const cfg = (over: Partial<RetentionConfig> = {}): RetentionConfig => ({
   ...over,
 });
 
-test("cursor gate: with no distill advance, nothing is evictable", () => {
+test("cursor gate: pending distill material blocks eviction; advancing the cursor unblocks", () => {
   const { root } = setup("a");
+  // An un-consumed capture observation (rowid 1) is pending distill material.
+  root.db.addObservation({ session_id: "s1", agent: "a", event: "stop", tool: null, summary: "x", created_at: new Date().toISOString(), project: "default" });
+  const blocked = planProjectRetention(root, "default", cfg());
+  assert.equal(blocked.observation_pages, 5);
+  assert.equal(blocked.candidates.length, 0, "pending distill material => no eviction");
+  assert.equal(blocked.blocked_by_cursor, 5);
+
+  // A successful run advances obs_cursor to the tip; now the old pages are evictable.
+  root.db.upsertDistillState("default", { obs_cursor: root.db.maxObservationRowid("default") });
+  const unblocked = planProjectRetention(root, "default", cfg());
+  assert.equal(unblocked.candidates.length, 5, "cursor at the tip unblocks eviction");
+});
+
+test("Fix A: a FAILED distill run (last_error, updated_at refreshed) must NOT unblock prune", () => {
+  const { root } = setup("af");
+  root.db.addObservation({ session_id: "s1", agent: "a", event: "stop", tool: null, summary: "x", created_at: new Date().toISOString(), project: "default" });
+  // A failed run leaves obs_cursor at 0 (behind the tip) but bumps updated_at.
+  root.db.upsertDistillState("default", { obs_cursor: 0, last_error: "sidecar HTTP 500" });
   const plan = planProjectRetention(root, "default", cfg());
-  assert.equal(plan.observation_pages, 5);
-  assert.equal(plan.candidates.length, 0, "no cursor => no eviction");
-  assert.equal(plan.blocked_by_cursor, 5, "everything is blocked by the cursor gate");
+  assert.equal(plan.candidates.length, 0, "failure must not look like consumption");
+  assert.equal(plan.blocked_by_cursor, 5);
 });
 
 test("over-window consumed pages are archived, recalled by summary, and removed", () => {

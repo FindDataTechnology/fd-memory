@@ -36,3 +36,15 @@ test("a success resets the consecutive count but keeps the lifetime total", () =
   assert.equal(c.snapshot(10).open, false);
   assert.equal(c.snapshot(10).fail_count, 2);
 });
+
+test("Fix D: half-open allows exactly one probe and reports the state", () => {
+  const c = new ProviderCircuit({ threshold: 2, openMs: 1000 });
+  c.recordFailure(0, "x");
+  c.recordFailure(0, "y");
+  assert.equal(c.isOpen(0), true, "open immediately after the threshold");
+  assert.equal(c.isHalfOpen(0), false, "not half-open while open");
+  assert.equal(c.isOpen(500), true);
+  assert.equal(c.isHalfOpen(1500), true, "half-open once the cooldown elapses");
+  c.recordSuccess();
+  assert.equal(c.isHalfOpen(1500), false, "a successful probe closes the breaker");
+});

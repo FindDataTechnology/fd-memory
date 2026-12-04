@@ -1,16 +1,16 @@
 // Single-writer guard (bounded-memory-storage-growth, 2026-12-04).
 //
 // The 2026-12-04 incident caught two processes (launchd 49376 + a manual 49375)
-// writing the same SQLite files. SQLite tolerates it, but the repeated
-// contention and double FTS merges make stalls worse and multiplication of the
-// write volume is exactly what the growth bound exists to prevent. One data
-// directory must have one writer.
+// writing the same SQLite files. One data directory must have one writer.
 //
-// O_EXCL is the primitive: the kernel guarantees only the first creator of
-// `<dataDir>/.lock` wins. A second live instance is refused with the holder's
-// PID/port; a stale lock (holder PID no longer alive) is taken over.
+// Fix C (2026-12-04): the lock is created ATOMICALLY by writing the full payload
+// to a per-process temp file and `link()`-ing it into place. `open(O_EXCL)` +
+// `write` left a window where the lock file existed but was empty; a competing
+// starter then read an unparseable file, called it stale, unlinked it, and both
+// processes proceeded. With link(2) the lock file appears fully formed or not at
+// all. An unreadable `path` is treated as HELD (refuse), never as stale.
 
-import { openSync, writeSync, closeSync, readFileSync, unlinkSync } from "node:fs";
+import { writeFileSync, linkSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 
 export interface LockHolder {
@@ -44,6 +44,22 @@ function processAlive(pid: number): boolean {
   }
 }
 
+// Create `path` atomically from a fully-written temp file. Returns false when
+// the path already exists.
+function linkAtomically(path: string, payload: string): boolean {
+  const tmp = `${path}.tmp.${process.pid}.${Math.random().toString(36).slice(2)}`;
+  writeFileSync(tmp, payload);
+  try {
+    linkSync(tmp, path);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "EEXIST") return false;
+    throw e;
+  } finally {
+    try { unlinkSync(tmp); } catch { /* temp cleanup is best-effort */ }
+  }
+}
+
 /**
  * Acquire the single-writer lock for `dataDir`. Throws when a live instance
  * already holds it; the thrown error carries `.existing = {pid, port}` so the
@@ -52,28 +68,30 @@ function processAlive(pid: number): boolean {
 export function acquireInstanceLock(dataDir: string, port?: number): InstanceLock {
   const path = join(dataDir, ".lock");
   const payload = JSON.stringify({ pid: process.pid, port: port ?? null, at: new Date().toISOString() });
-  // Two attempts: the first may lose to a stale lock, which we clear and retry.
-  for (let attempt = 0; attempt < 2; attempt++) {
-    try {
-      const fd = openSync(path, "wx");
-      writeSync(fd, payload);
-      closeSync(fd);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    if (linkAtomically(path, payload)) {
       return { path, pid: process.pid, release: () => { try { unlinkSync(path); } catch { /* already gone */ } } };
-    } catch (e) {
-      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
-      const held = readHolder(path);
-      if (held && held.pid !== process.pid && processAlive(held.pid)) {
-        const err = new Error(
-          `another yongyi instance is already serving ${dataDir} (pid ${held.pid}${held.port ? `, port ${held.port}` : ""}); ` +
-          `one data dir allows exactly one writer — stop the other instance or use a different FD_MEMORY_DATA`,
-        ) as Error & { existing?: LockHolder };
-        err.existing = held;
-        throw err;
-      }
-      // Stale lock (holder is gone, or it is our own PID from a previous crash
-      // recycled): clear it and retry once.
-      try { unlinkSync(path); } catch { /* raced with another clearer */ }
     }
+    const held = readHolder(path);
+    if (!held) {
+      // Unreadable but present: refuse rather than risk a double writer. A
+      // genuinely corrupt lock is cleared manually, never auto-unlinked while a
+      // race is possible.
+      throw new Error(
+        `lock file ${path} exists but is unreadable; if no instance is running, remove it and retry`,
+      );
+    }
+    if (held.pid !== process.pid && processAlive(held.pid)) {
+      const err = new Error(
+        `another yongyi instance is already serving ${dataDir} (pid ${held.pid}${held.port ? `, port ${held.port}` : ""}); ` +
+        `one data dir allows exactly one writer — stop the other instance or use a different FD_MEMORY_DATA`,
+      ) as Error & { existing?: LockHolder };
+      err.existing = held;
+      throw err;
+    }
+    // Holder is not a live other process (dead pid, or our own recycled PID):
+    // safe to clear and retry. A live other process was refused above.
+    try { unlinkSync(path); } catch { /* raced with another clearer */ }
   }
   throw new Error(`could not acquire instance lock at ${path}`);
 }

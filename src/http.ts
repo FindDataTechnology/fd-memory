@@ -24,6 +24,8 @@ import { renderDigest, DigestItem } from "./digest.js";
 import { newPage } from "./okf.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
 import { intersectRequest, sliceHash, sliceToFilter, NormalizedFeedSlice, FeedSlice, FeedSliceError, normalizeSlice } from "./feed.js";
+import { readStorageScale } from "./storage-scale.js";
+import { pruneObservations, retentionConfig } from "./retention.js";
 
 // normalizeSlice 的校验失败是调用方的 400（点名坏键/越界值），不是 500。
 function badSlice(res: ServerResponse, e: unknown): boolean {
@@ -102,6 +104,10 @@ export class Service {
   // 10s is short enough that an operator watching an incident still sees the
   // curve move.
   private scaleCache: { at: number; value: { db_bytes: number; fts_bytes: number; pages_by_type: Array<{ type: string; count: number }> } } | null = null;
+  private scaleTimer: NodeJS.Timeout | null = null;
+  private scaleRefreshing = false;
+  private retentionTimer: NodeJS.Timeout | null = null;
+  private retentionRunning = false;
 
   constructor(readonly opts: ServiceOptions) {
     this.tokens = new TokenStore(opts.dataDir + "/tokens.db", opts.pepper);
@@ -161,30 +167,66 @@ export class Service {
     return out;
   }
 
-  // Aggregate storage scale across the roots this service can see. An
-  // unreadable root is skipped rather than failing the health probe.
+  // Aggregate storage scale across the roots this service can see. The
+  // expensive `dbstat` SUM / GROUP BY runs in a worker on a timer
+  // (`refreshStorageScale`); this accessor is O(1) so `/healthz` never does
+  // database work on the request path (§1(b), fix for the 478MB dbstat block).
   private storageScale(): { db_bytes: number; fts_bytes: number; pages_by_type: Array<{ type: string; count: number }> } {
-    const now = Date.now();
-    if (this.scaleCache && now - this.scaleCache.at < 10_000) return this.scaleCache.value;
-    let db_bytes = 0;
-    let fts_bytes = 0;
-    const byType = new Map<string, number>();
-    const keys = new Set<string>([...this.roots.keys(), ...this.discoverOwnerRoots()]);
-    for (const key of keys) {
-      try {
-        const root = this.rootForKey(key);
-        db_bytes += root.db.dbFileBytes();
-        fts_bytes += root.db.ftsBytes();
-        for (const r of root.db.pagesByType()) byType.set(r.type, (byType.get(r.type) ?? 0) + r.count);
-      } catch { /* an unreadable root is not a health-probe failure */ }
+    return this.scaleCache?.value ?? { db_bytes: 0, fts_bytes: 0, pages_by_type: [] };
+  }
+
+  private async refreshStorageScale(): Promise<void> {
+    if (this.scaleRefreshing) return;
+    this.scaleRefreshing = true;
+    try {
+      let db_bytes = 0;
+      let fts_bytes = 0;
+      const byType = new Map<string, number>();
+      const keys = new Set<string>([...this.roots.keys(), ...this.discoverOwnerRoots()]);
+      for (const key of keys) {
+        try {
+          const root = this.rootForKey(key);
+          const s = await readStorageScale(root.db.dbPath);
+          db_bytes += s.db_bytes;
+          fts_bytes += s.fts_bytes;
+          for (const r of s.pages_by_type) byType.set(r.type, (byType.get(r.type) ?? 0) + r.count);
+        } catch { /* an unreadable root is not a health-probe failure */ }
+      }
+      this.scaleCache = {
+        at: Date.now(),
+        value: { db_bytes, fts_bytes, pages_by_type: [...byType].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count) },
+      };
+    } finally {
+      this.scaleRefreshing = false;
     }
-    const value = {
-      db_bytes,
-      fts_bytes,
-      pages_by_type: [...byType].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count),
-    };
-    this.scaleCache = { at: now, value };
-    return value;
+  }
+
+  // In-service retention (fix F + closed loop). Runs as the single writer, so it
+  // needs no separate lock, and bounded batches keep each tick short. This is
+  // the recurring actor; `storage-doctor prune` is the stopped-service fallback.
+  private startRetentionLoop(): void {
+    const ms = Number(process.env.FD_MEMORY_RETENTION_INTERVAL_MS ?? 6 * 60 * 60 * 1000);
+    if (!Number.isFinite(ms) || ms <= 0) return;
+    this.retentionTimer = setInterval(() => void this.runRetentionOnce(), ms);
+    this.retentionTimer.unref?.();
+  }
+
+  private async runRetentionOnce(): Promise<void> {
+    if (this.retentionRunning) return;
+    this.retentionRunning = true;
+    try {
+      const cfg = retentionConfig(process.env);
+      const batch = Number(process.env.FD_MEMORY_RETENTION_BATCH ?? 200) || 200;
+      for (const rootKey of this.discoverOwnerRoots()) {
+        try {
+          pruneObservations(this.rootForKey(rootKey), rootKey, cfg, { apply: true, maxPerRun: batch });
+        } catch (e) {
+          console.error(`[retention] ${rootKey}: ${String((e as Error)?.message ?? e)}`);
+        }
+      }
+    } finally {
+      this.retentionRunning = false;
+    }
   }
 
   rootForKey(rootKey: string): StoreRoot {
@@ -227,6 +269,13 @@ export class Service {
     this.distill.setPhaseNamer((p) => this.stallWatchdog?.note(p));
     this.distill.start();
     this.keepwarm = startEmbedKeepwarm({ env: process.env });
+    // Storage-scale snapshot refresh, off the request path (§1(b)). The first
+    // refresh runs immediately; healthz reports zeros until it lands.
+    void this.refreshStorageScale();
+    const scaleMs = Number(process.env.FD_MEMORY_SCALE_REFRESH_MS ?? 15_000) || 15_000;
+    this.scaleTimer = setInterval(() => void this.refreshStorageScale(), scaleMs);
+    this.scaleTimer.unref?.();
+    this.startRetentionLoop();
     console.log(`[fd-memory] listening on ${host}:${this.opts.port} data=${this.opts.dataDir}`);
   }
 

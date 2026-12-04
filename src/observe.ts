@@ -173,12 +173,23 @@ export interface ObserveLanding {
 
 // Coalescing window (bounded-memory-storage-growth, 2026-12-04): one tool call
 // per page was the first-order source of unbounded observation growth (168,790
-// pages on one root). Events of the same (project, event type) that arrive
+// pages on one root). Events of the same (root, project, event type) that arrive
 // inside this window land on ONE page as separate bullets; a new page starts
 // after the window. 0 disables coalescing (one page per event).
+//
+// Fix §1(b): coalescing must reduce WRITE COUNT, not only page COUNT. The first
+// event of a window writes the page immediately (preserving read-after-write and
+// durability for the delivered event); further events within the window are
+// buffered and flushed together on a short debounce (default 250ms) and at
+// window end. A burst of N events therefore costs ~2 writes instead of N.
 function coalesceWindowMs(): number {
   const raw = Number(process.env.FD_MEMORY_OBSERVE_COALESCE_MS ?? 5000);
   return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 5000;
+}
+
+function flushMs(): number {
+  const raw = Number(process.env.FD_MEMORY_OBSERVE_FLUSH_MS ?? 250);
+  return Number.isFinite(raw) && raw >= 0 ? Math.floor(raw) : 250;
 }
 
 interface CoalesceEntry {
@@ -190,27 +201,84 @@ interface CoalesceEntry {
   metadata: Record<string, unknown>;
   observe: Record<string, unknown>;
   truncated: boolean;
+  dirty: boolean;
+  root: StoreRoot;
+  project: string;
+  audit?: AuditIdentity;
+  windowTimer?: NodeJS.Timeout;
 }
 const coalesce = new Map<string, CoalesceEntry>();
+const dirtyEntries = new Set<CoalesceEntry>();
+let flushTimer: NodeJS.Timeout | null = null;
+
+function pageFor(entry: CoalesceEntry): ReturnType<typeof newPage> {
+  // A single-delivery page keeps the pre-coalescing shape (just the body);
+  // a coalesced page lists each event as its own bullet.
+  const bodyText = entry.items.length === 1
+    ? entry.items[0].body
+    : entry.items.map((it) => `- ${it.title}\n\n${it.body.replace(/\n/g, "\n  ")}`).join("\n\n");
+  return newPage("observation", entry.title, bodyText, {
+    ...(Object.keys(entry.metadata).length ? { metadata: entry.metadata } : {}),
+    // `count` only appears once a page actually holds several events, so a
+    // single-delivery page keeps the pre-coalescing shape byte-for-byte.
+    observe: { ...entry.observe, ...(entry.items.length > 1 ? { count: entry.items.length } : {}) },
+    ...(entry.truncated ? { truncated: true } : {}),
+  });
+}
+
+function writeEntry(entry: CoalesceEntry): void {
+  entry.root.writePage(entry.project, "observations", entry.slug, pageFor(entry), entry.audit);
+  entry.dirty = false;
+  dirtyEntries.delete(entry);
+}
+
+function flushAll(): void {
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  for (const entry of [...dirtyEntries]) if (entry.dirty) writeEntry(entry);
+}
+
+function scheduleFlush(): void {
+  if (flushTimer) return;
+  if (flushMs() === 0) { flushAll(); return; }
+  flushTimer = setTimeout(() => { flushTimer = null; flushAll(); }, flushMs());
+  flushTimer.unref?.();
+}
+
+function endWindow(key: string, entry: CoalesceEntry): void {
+  if (coalesce.get(key) !== entry) return;
+  if (entry.windowTimer) { clearTimeout(entry.windowTimer); entry.windowTimer = undefined; }
+  if (entry.dirty) writeEntry(entry);
+  coalesce.delete(key);
+}
+
+// Flush pending coalesced writes now. Exposed for tests and graceful shutdown.
+export function flushObserve(): void {
+  flushAll();
+}
 
 // Test seam: windows are process state and must not leak across tests.
 export function __resetObserveCoalesce(): void {
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null; }
+  for (const e of coalesce.values()) if (e.windowTimer) clearTimeout(e.windowTimer);
+  dirtyEntries.clear();
   coalesce.clear();
 }
+
+// Best-effort final flush on exit: writePage is synchronous, so the debounced
+// bullets survive a clean process exit.
+process.once("exit", () => { try { flushAll(); } catch { /* last breath */ } });
 
 // Land one validated event as an L0 observation page (page type "observation" —
 // L0 derives from the page type, no new storage concept). Idempotency is
 // PERSISTENT: a per-root (project, idempotency_key) claim table returns the
 // first delivery's page on any replay — restart-safe, no in-memory set.
-// Coalescing (bounded-memory-storage-growth) keeps events of the same
-// (project, type) in a short window on one page; the idempotency claim still
-// points every key at the single page it was delivered to.
 // `dedupeProject` (add-observe-project-field, purely additive) lets the caller
 // pin the claim lane INDEPENDENT of the landing project: the person lane claims
 // under its token's canonical partition, so an idempotency key stays
 // root-global even when deliveries steer different projects — the replay
 // returns the FIRST delivery's page, never a second copy under a new name.
-// Landing is fully synchronous: no queue between validate and answer.
+// Landing is synchronous for the first event of a window; coalesced appends are
+// debounced (see the header).
 export function landObserveEvent(root: StoreRoot, project: string, ev: NormalizedObserveEvent, audit?: AuditIdentity, dedupeProject?: string): ObserveLanding {
   const now = Date.now();
   const windowMs = coalesceWindowMs();
@@ -220,7 +288,7 @@ export function landObserveEvent(root: StoreRoot, project: string, ev: Normalize
   const key = `${root.rootDir}\u0000${project}\u0000${ev.type}`;
   let entry = windowMs > 0 ? coalesce.get(key) : undefined;
   if (entry && entry.expiresAt <= now) {
-    coalesce.delete(key);
+    endWindow(key, entry);
     entry = undefined;
   }
   const slug = entry ? entry.slug : randomUUID().slice(0, 8);
@@ -240,26 +308,22 @@ export function landObserveEvent(root: StoreRoot, project: string, ev: Normalize
   if (entry) {
     entry.items.push(item);
     entry.truncated = entry.truncated || truncated;
+    entry.dirty = true;
+    dirtyEntries.add(entry);
+    scheduleFlush();
   } else {
     entry = {
       slug, rel, expiresAt: now + windowMs, title: ev.title,
-      items: [item], metadata, observe, truncated,
+      items: [item], metadata, observe, truncated, dirty: false, root, project, audit,
     };
-    if (windowMs > 0) coalesce.set(key, entry);
+    // First delivery writes synchronously (read-after-write + durability).
+    writeEntry(entry);
+    if (windowMs > 0) {
+      coalesce.set(key, entry);
+      entry.windowTimer = setTimeout(() => endWindow(key, entry!), windowMs);
+      entry.windowTimer.unref?.();
+    }
   }
-  // A single-delivery page keeps the pre-coalescing shape (just the body);
-  // a coalesced page lists each event as its own bullet.
-  const bodyText = entry.items.length === 1
-    ? entry.items[0].body
-    : entry.items.map((it) => `- ${it.title}\n\n${it.body.replace(/\n/g, "\n  ")}`).join("\n\n");
-  const page = newPage("observation", entry.title, bodyText, {
-    ...(Object.keys(entry.metadata).length ? { metadata: entry.metadata } : {}),
-    // `count` only appears once a page actually holds several events, so a
-    // single-delivery page keeps the pre-coalescing shape byte-for-byte.
-    observe: { ...entry.observe, ...(entry.items.length > 1 ? { count: entry.items.length } : {}) },
-    ...(entry.truncated ? { truncated: true } : {}),
-  });
-  root.writePage(project, "observations", slug, page, audit);
   return { page: rel, duplicate: false, truncated };
 }
 

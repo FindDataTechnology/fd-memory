@@ -819,3 +819,45 @@ test("d-root: a held batch is attempted again within 30 minutes (hold must not s
     rmSync(data, { recursive: true, force: true });
   }
 });
+
+test("Fix D: a 200-with-engine-errors run accumulates breaker failures (never reset by a false success)", async () => {
+  const data = tmpData();
+  try {
+    const tokens = new TokenStore(join(data, "tokens.db"), "p");
+    const roots = new Map<string, StoreRoot>();
+    const openRoot = (key: string) => {
+      let r = roots.get(key);
+      if (!r) { r = new StoreRoot(data, key); roots.set(key, r); }
+      return r;
+    };
+    let nowMs = 1_000_000;
+    const sched = new DistillScheduler({
+      roots, openRoot, tokens,
+      env: { ...GATES, FD_MEMORY_PROVIDER_FAIL_THRESHOLD: "3", FD_MEMORY_PROVIDER_FAIL_COOLDOWN_MS: "1000000" },
+      fetchImpl: (async (url: RequestInfo | URL) => {
+        if (String(url).endsWith("/embed")) {
+          return { ok: true, status: 200, json: async () => ({ vectors: [[0.1, 0.2]], model: "m-test", tokens: 3, errors: [] }) };
+        }
+        if (String(url).endsWith("/promote") || String(url).endsWith("/tag")) {
+          return { ok: true, status: 200, json: async () => ({ results: [], tokens: 0, llm_calls: [], errors: [] }) };
+        }
+        // HTTP 200 but engine-level errors — the exact shape that used to reset
+        // the breaker before the errors check.
+        return { ok: true, status: 200, json: async () => ({ facts: [], experiences: [], cursor_next: {}, llm_calls: [], tokens: 0, errors: ["boom"] }) };
+      }) as unknown as typeof fetch,
+      now: () => nowMs,
+    });
+    const root = openRoot("d-err");
+    root.db.addObservation({ session_id: "s1", agent: "a", event: "stop", summary: "x", tool: null, created_at: new Date(nowMs).toISOString(), project: "agentA" });
+    for (let i = 0; i < 3; i++) {
+      await sched.distillNow("d-err", "agentA");
+      nowMs += 120_000; // step past the per-project backoff so the next run hits the sidecar
+    }
+    const snap = sched.circuit.snapshot(nowMs);
+    assert.equal(snap.consecutive, 3, "each 200-with-errors run counts as a provider failure");
+    assert.equal(snap.fail_count, 3);
+    assert.equal(snap.open, true, "the breaker opened after the threshold");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});

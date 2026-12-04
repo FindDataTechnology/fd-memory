@@ -15,6 +15,11 @@ import { Service } from "../http.js";
 import { __resetEmbedGate } from "../embed-gate.js";
 import { __resetObserveRateLimiter, __resetObserveCoalesce, OBSERVE_EVENT_TYPES } from "../observe.js";
 
+// This file pins the /observe WIRE contract (per-event page identity, body
+// budgets, replay semantics). Coalescing is a separate lane tested in
+// observe-coalesce.test.ts; disable it here so each event is its own page.
+process.env.FD_MEMORY_OBSERVE_COALESCE_MS = "0";
+
 const dirs: string[] = [];
 afterEach(() => {
   __resetObserveRateLimiter();
@@ -112,10 +117,6 @@ test("/observe: person turn_outcome lands an L0 observation page, /memory lists 
 });
 
 test("/observe: idempotent replay — same {type, idempotency_key} twice → one page, both 2xx, first page id returned", async () => {
-  // Coalescing is a separate lane (observe-coalesce.test.ts); this test pins
-  // per-key page identity, so it runs with the window off.
-  const prev = process.env.FD_MEMORY_OBSERVE_COALESCE_MS;
-  process.env.FD_MEMORY_OBSERVE_COALESCE_MS = "0";
   const { svc, base, close } = await boot();
   try {
     const person = svc.tokens.mint("person", "u/alice").token;
@@ -138,11 +139,7 @@ test("/observe: idempotent replay — same {type, idempotency_key} twice → one
     assert.equal(other.status, 202);
     assert.notEqual(((await other.json()) as { page: string }).page, p1, "a different key is a different page");
     assert.equal(root.db.recentObservationPages("default", 50).length, 2);
-  } finally {
-    await close();
-    if (prev === undefined) delete process.env.FD_MEMORY_OBSERVE_COALESCE_MS;
-    else process.env.FD_MEMORY_OBSERVE_COALESCE_MS = prev;
-  }
+  } finally { await close(); }
 });
 
 test("/observe: namespace authority — deployment lands own partition, pod lands shared, grant-less is a 403 that lands nothing", async () => {
