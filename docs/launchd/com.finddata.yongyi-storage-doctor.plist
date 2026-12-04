@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Storage-health reader (bounded-memory-storage-growth, 2026-12-04).
+  Runs `yongyi storage-doctor` every 6 hours. A non-zero exit is recorded in
+  StandardErrorPath, which an external alerter can watch.
+
+  Install:
+    cp com.finddata.yongyi-storage-doctor.plist ~/Library/LaunchAgents/
+    # edit the two absolute paths below to your checkout, then:
+    launchctl load ~/Library/LaunchAgents/com.finddata.yongyi-storage-doctor.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.finddata.yongyi-storage-doctor</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/node</string>
+    <string>/ABSOLUTE/PATH/TO/fd-memory/dist/index.js</string>
+    <string>storage-doctor</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>FD_MEMORY_DATA</key>
+    <string>/Users/REPLACE/Library/Application Support/fd-memory</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <false/>
+  <key>StartInterval</key>
+  <integer>21600</integer>
+  <key>StandardOutPath</key>
+  <string>/tmp/yongyi-storage-doctor.out.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/yongyi-storage-doctor.err.log</string>
+</dict>
+</plist>

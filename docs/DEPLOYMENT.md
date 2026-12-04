@@ -44,6 +44,19 @@ node dist/index.js serve --port 49375
 数据目录里两样东西就是全部真源：`owners/`（markdown wiki，真源）与 `db/`（派生
 SQLite，可随时重建）。备份只备 wiki，SQLite 丢了跑一次 reembed 即可恢复。
 
+### 单实例与存储健康（2026-12-04）
+
+- **一个 data dir 只允许一个写实例**。`serve` 启动时对 `<FD_MEMORY_DATA>/.lock` 取
+  O_EXCL 锁，第二个实例非零退出并打印持有者的 PID/端口；持有者 PID 已死的陈旧锁会被
+  自动接管。默认端口 `49375`。launchd / systemd 都要保证同一 `FD_MEMORY_DATA` 只起一个
+  进程（不要同时挂 launchd 和一个手工进程）。
+- `GET /healthz` 暴露规模与写健康字段：`db_bytes` / `fts_bytes` / `pages_by_type` /
+  `stalls` / `write_p99_ms` / `writer_mode` / `provider_fail_count` /
+  `event_loop_max_ms`。
+- `yongyi storage-doctor` 检查不变量（单实例、FTS 与 pages 行对齐、保留策略生效、体积
+  阈值），违例非零退出；`yongyi storage-doctor prune --apply` 执行保留淘汰（默认
+  dry-run）。容量与保留语义见 [`docs/CAPACITY.md`](CAPACITY.md)。
+
 ## 3. Docker 单容器
 
 仓库自带 `Dockerfile`（node:22-slim，非 root，`EXPOSE 49375`）：

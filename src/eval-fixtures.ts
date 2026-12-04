@@ -75,12 +75,10 @@ export function seedSceneHistory(
   for (const n of scene.history.notes ?? []) {
     const rel = root.writePage(project, "notes", n.id, newPage("note", n.title, n.body), audit(project));
     root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(n.updated_at, rel);
-    root.db.db.prepare("UPDATE pages_fts SET updated_at=? WHERE path=?").run(n.updated_at, rel);
   }
   for (const n of scene.history.sharedNotes ?? []) {
     const rel = root.writePage(SHARED_PROJECT, "notes", n.id, newPage("note", n.title, n.body), audit(SHARED_PROJECT));
     root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(n.updated_at, rel);
-    root.db.db.prepare("UPDATE pages_fts SET updated_at=? WHERE path=?").run(n.updated_at, rel);
   }
 
   // Reference 页（add-unified-memory-and-outputs eval 场景）: seed 薄索引页，
@@ -99,7 +97,6 @@ export function seedSceneHistory(
     );
     if (r.updated_at) {
       root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(r.updated_at, rel);
-      root.db.db.prepare("UPDATE pages_fts SET updated_at=? WHERE path=?").run(r.updated_at, rel);
     }
   }
 

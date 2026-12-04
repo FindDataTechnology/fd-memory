@@ -15,6 +15,7 @@ import { distillCandidates, DistillCandidate } from "./distill.js";
 import { HandoffRow, ObservationRow } from "./db.js";
 import { deploymentDefaults, distillEnabled } from "./policy.js";
 import { noteDistillStages, noteDistillTruncation, extractHitCeiling, noteDistill, notePromotion, notePolicyReadFailure, noteVectorEvent } from "./metrics.js";
+import { ProviderCircuit, circuitConfig, type CircuitSnapshot } from "./provider-circuit.js";
 
 export interface DistillItem {
   kind: "observation" | "handoff";
@@ -184,10 +185,19 @@ export class DistillScheduler {
   private lastFallback = 0;
   private readonly log: { warn: (msg: string) => void; log: (msg: string) => void };
   private readonly now: () => number;
+  // Provider breaker (bounded-memory-storage-growth): opens after N consecutive
+  // provider failures so a persistently failing upstream stops churning runs.
+  readonly circuit: ProviderCircuit;
 
   constructor(private opts: DistillSchedulerOptions) {
     this.log = opts.log ?? console;
     this.now = opts.now ?? (() => Date.now());
+    this.circuit = new ProviderCircuit(circuitConfig(opts.env ?? process.env));
+  }
+
+  /** Breaker state for `/healthz` (provider_fail_count etc.). */
+  circuitState(): CircuitSnapshot {
+    return this.circuit.snapshot(this.now());
   }
 
   private url(): string {
@@ -319,6 +329,13 @@ export class DistillScheduler {
 
   async drain(): Promise<void> {
     if (!this.enabled()) return;
+    // Breaker open: the provider has failed N times in a row. Stop starting
+    // runs this tick; cursors are kept by the failure path, and the breaker
+    // half-opens after its capped cooldown.
+    if (this.circuit.isOpen(this.now())) {
+      this.notePhase("distill:circuit-open");
+      return;
+    }
     this.notePhase("distill:drain+fallbackScan");
     this.fallbackScan();
     const due = [...this.pending.values()].filter(
@@ -728,6 +745,7 @@ export class DistillScheduler {
             clearTimeout(timer);
           }
           if (!res.ok) throw new Error(`sidecar HTTP ${res.status}`);
+          this.circuit.recordSuccess();
           const result = (await res.json()) as {
             facts: Array<Record<string, unknown>>;
             experiences: Array<Record<string, unknown>>;
@@ -928,6 +946,7 @@ export class DistillScheduler {
           clearTimeout(timer);
         }
         if (!res.ok) throw new Error(`sidecar HTTP ${res.status}`);
+        this.circuit.recordSuccess();
         const result = (await res.json()) as {
           facts: Array<Record<string, unknown>>;
           experiences: Array<Record<string, unknown>>;
@@ -1014,6 +1033,9 @@ export class DistillScheduler {
       const backoff = Math.min(MAX_BACKOFF_MS, Math.max(30_000, prev * 2));
       root.db.upsertDistillState(project, { last_error: String((e as Error)?.message ?? e).slice(0, 300), next_attempt_at: this.now() + backoff });
       noteDistill(false, 0, 0, String((e as Error)?.message ?? e));
+      // Breaker: a thrown provider failure counts toward the open threshold; the
+      // cursor stays put (upsert above never advances it), so nothing is lost.
+      this.circuit.recordFailure(this.now(), String((e as Error)?.message ?? e));
       this.log.warn(`[distill] ${key} failed (cursor kept, backoff ${Math.round(backoff / 1000)}s): ${(e as Error)?.message ?? e}`);
     } finally {
       // Tagging lane (reference pages) rides distillOne, NOT distillNow: the

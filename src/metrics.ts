@@ -37,6 +37,21 @@ const vectors = {
 };
 const startedAt = new Date().toISOString();
 
+// Storage write latency (bounded-memory-storage-growth). `/healthz` reports
+// write_p99_ms so "writes are slow" is a number, not an inference from stalls.
+const writeSamples: number[] = [];
+const WRITE_SAMPLE_MAX = 200;
+export function noteWriteLatency(ms: number): void {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  writeSamples.push(Math.round(ms));
+  if (writeSamples.length > WRITE_SAMPLE_MAX) writeSamples.shift();
+}
+export function writeP99(): number | null {
+  if (writeSamples.length === 0) return null;
+  const s = [...writeSamples].sort((a, b) => a - b);
+  return s[Math.min(s.length - 1, Math.floor(s.length * 0.99))];
+}
+
 // Declared process policy (add-agent-memory-declaration): the distill scheduler
 // degrades to the deployment default when the policy read fails, because "a
 // policy read must never stop distillation". That degradation is correct — but
@@ -382,4 +397,5 @@ export function __resetMetrics(): void {
   vectors.skipped_no_model = 0;
   vectors.reembed_runs = 0;
   vectors.reembedded_pages = 0;
+  writeSamples.length = 0;
 }

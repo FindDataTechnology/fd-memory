@@ -208,7 +208,6 @@ for (const s of staleRows) {
       });
     const at = s.keepUpdatedAt;
     db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(at, s.rel);
-    db.db.prepare("UPDATE pages_fts SET updated_at=? WHERE path=?").run(at, s.rel);
     written++;
   } catch (err) {
     failed++;
@@ -223,10 +222,10 @@ for (const m of missing) {
         ...metaOf(m.page.frontmatter),
       });
     // indexPage stamps updated_at at call time; overwrite with the frontmatter
-    // time on BOTH tables so the repair does not reorder history.
+    // time so the repair does not reorder history. pages_fts is an external-
+    // content table over pages, so it reads updated_at from there.
     const at = isoFromFrontmatter(m.page.frontmatter, m.full);
     db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(at, m.rel);
-    db.db.prepare("UPDATE pages_fts SET updated_at=? WHERE path=?").run(at, m.rel);
     written++;
   } catch (err) {
     failed++;

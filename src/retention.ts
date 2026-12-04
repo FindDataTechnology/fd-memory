@@ -1,0 +1,192 @@
+// Observation retention (bounded-memory-storage-growth, 2026-12-04).
+//
+// The 2026-12-04 incident: `/observe` landed one page per hook event and
+// nothing ever removed one, so a single owner root reached 168,790 observation
+// pages and its trigram FTS index grew to 478MB. This module is the bound:
+//
+//  · a per-project age window (default 30 days) and a per-project page cap
+//    (default 20,000) — whichever is exceeded triggers eviction;
+//  · evicted pages are MOVED to a cold archive directory (recoverable truth),
+//    not deleted into the void;
+//  · a compressed per-day summary page stays in the project so recall still
+//    finds the period;
+//  · eviction respects the distill cursor: a page is only evicted AFTER the
+//    distiller has run past it (distill_state.updated_at >= page.updated_at).
+//    An unmoved cursor means zero evictions — knowledge is never dropped
+//    before it has been distilled.
+
+import { mkdirSync, renameSync, copyFileSync, unlinkSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { homedir } from "node:os";
+import { StoreRoot } from "./store.js";
+import { newPage } from "./okf.js";
+
+export interface RetentionConfig {
+  windowMs: number;
+  maxPages: number;
+  archiveDir: string;
+}
+
+export function retentionConfig(env: NodeJS.ProcessEnv = process.env): RetentionConfig {
+  const days = Number(env.FD_MEMORY_OBSERVE_RETENTION_DAYS ?? 30);
+  const max = Number(env.FD_MEMORY_OBSERVE_MAX_PAGES ?? 20000);
+  return {
+    windowMs: (Number.isFinite(days) && days >= 0 ? days : 30) * 86_400_000,
+    maxPages: Number.isFinite(max) && max > 0 ? Math.floor(max) : 20_000,
+    archiveDir: env.FD_MEMORY_ARCHIVE_DIR || join(homedir(), ".fd-memory-archive"),
+  };
+}
+
+export interface RetentionCandidate {
+  path: string;
+  title: string;
+  updated_at: string;
+}
+
+export interface ProjectPlan {
+  project: string;
+  observation_pages: number;
+  cutoff_iso: string;
+  candidates: RetentionCandidate[];
+  blocked_by_cursor: number;
+}
+
+/**
+ * Pick the pages a prune would move. Pure read — the same function backs both
+ * the dry run and the apply, so "what the dry run printed" is exactly what the
+ * apply acts on (modulo pages written in between).
+ */
+export function planProjectRetention(
+  root: StoreRoot,
+  project: string,
+  cfg: RetentionConfig,
+  now = Date.now(),
+): ProjectPlan {
+  const total = root.db.countObservationPages(project);
+  const cutoffIso = new Date(now - cfg.windowMs).toISOString();
+  // The distill cursor gate. No cursor at all = distillation has never run =
+  // nothing is consumable yet, so nothing is evictable.
+  const cursor = root.db.distillStateUpdatedAt(project);
+  const consumed = (updatedAt: string): boolean => !!cursor && String(updatedAt) <= cursor;
+
+  const seen = new Set<string>();
+  const candidates: RetentionCandidate[] = [];
+  let blocked = 0;
+
+  // 1. Everything older than the window that the distiller has consumed.
+  for (const p of root.db.observationPagesForRetention(project, cutoffIso, Math.max(total, 1))) {
+    seen.add(p.path);
+    if (!consumed(p.updated_at)) { blocked++; continue; }
+    candidates.push(p);
+  }
+
+  // 2. If the page cap is still exceeded, evict oldest consumed pages beyond
+  //    it even if they are inside the window (whichever bound bites first).
+  const remaining = total - candidates.length;
+  if (remaining > cfg.maxPages) {
+    let need = remaining - cfg.maxPages;
+    for (const p of root.db.oldestObservationPages(project, total)) {
+      if (need <= 0) break;
+      if (seen.has(p.path)) continue;
+      seen.add(p.path);
+      if (!consumed(p.updated_at)) { blocked++; continue; }
+      candidates.push(p);
+      need--;
+    }
+  }
+  return { project, observation_pages: total, cutoff_iso: cutoffIso, candidates, blocked_by_cursor: blocked };
+}
+
+export interface PruneReport {
+  dry_run: boolean;
+  archive_dir: string;
+  now: string;
+  evicted_total: number;
+  projects: Array<ProjectPlan & { evicted: number; archived_to: string | null; summary_pages: string[] }>;
+}
+
+// rename() across filesystems fails with EXDEV; fall back to copy+unlink. The
+// archive is a different volume often enough that guessing rename-only would
+// turn a prune into a partial move.
+function moveFile(src: string, dest: string): boolean {
+  if (!existsSync(src)) return false;
+  mkdirSync(dirname(dest), { recursive: true });
+  try {
+    renameSync(src, dest);
+  } catch {
+    copyFileSync(src, dest);
+    unlinkSync(src);
+  }
+  return true;
+}
+
+/**
+ * Execute (or dry-run) retention for every project on a root.
+ *
+ * `apply=false` changes nothing and is the default at every call site: a prune
+ * is destructive to the wiki tree (the archive is the recovery path), so it
+ * must be asked for explicitly.
+ */
+export function pruneObservations(
+  root: StoreRoot,
+  rootKey: string,
+  cfg: RetentionConfig,
+  opts: { apply?: boolean; now?: number } = {},
+): PruneReport {
+  const apply = opts.apply === true;
+  const now = opts.now ?? Date.now();
+  const report: PruneReport = {
+    dry_run: !apply,
+    archive_dir: cfg.archiveDir,
+    now: new Date(now).toISOString(),
+    evicted_total: 0,
+    projects: [],
+  };
+  for (const project of root.db.projectsWithObservationPages()) {
+    const plan = planProjectRetention(root, project, cfg, now);
+    if (!apply || plan.candidates.length === 0) {
+      report.projects.push({ ...plan, evicted: 0, archived_to: null, summary_pages: [] });
+      continue;
+    }
+    const byDay = new Map<string, RetentionCandidate[]>();
+    let evicted = 0;
+    for (const c of plan.candidates) {
+      const day = String(c.updated_at).slice(0, 10) || "unknown";
+      const dest = join(cfg.archiveDir, rootKey, day, c.path);
+      if (moveFile(join(root.wikiDir, c.path), dest)) evicted++;
+      root.db.deletePageIndex(c.path);
+      const list = byDay.get(day) ?? [];
+      list.push(c);
+      byDay.set(day, list);
+    }
+    const summaryPages: string[] = [];
+    for (const [day, list] of byDay) {
+      summaryPages.push(writeDailySummary(root, project, day, list));
+    }
+    report.evicted_total += evicted;
+    report.projects.push({
+      ...plan,
+      evicted,
+      archived_to: cfg.archiveDir,
+      summary_pages: summaryPages,
+    });
+  }
+  return report;
+}
+
+// One compressed page per (project, day): the recall handle for what moved to
+// cold storage. Body is a title list plus the archive path; the page type is
+// "observation_summary" so it is not itself a retention candidate.
+function writeDailySummary(root: StoreRoot, project: string, day: string, evicted: RetentionCandidate[]): string {
+  const slug = `_summary-${day}`;
+  const prev = root.readPageByRel(`${project}/observations/_summary/${slug}.md`);
+  const existing = prev ? prev.body : "";
+  const bullets = evicted.map((p) => `- ${p.title} — archived ${p.path}`).join("\n");
+  const body =
+    `## ${day}\n\n` +
+    `${evicted.length} observation page(s) moved to cold archive ` +
+    `(FD_MEMORY_ARCHIVE_DIR). Restore from the archive to read originals.\n\n` +
+    bullets +
+    (existing ? `\n\n${existing}` : "");
+  return root.writePage(project, "observations/_summary", slug, newPage("observation_summary", `Observation summary ${day}`, body));
+}

@@ -11,6 +11,7 @@ import { join, dirname, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { readPageFile } from "./okf.js";
 import { DOMAIN_KEY_VOCABULARY } from "./policy.js";
+import { noteWriteLatency } from "./metrics.js";
 
 /**
  * Identity of one observation as it appears in the append-only log.
@@ -161,7 +162,11 @@ export class RootDb {
   // 8 — the pages_touched partial index (usage-signal counts). Same trap a third
   // time: CREATE INDEX IF NOT EXISTS is not a trigger either, so without the
   // bump every already-migrated database keeps the 38s `/admin/metrics` scan.
-  static readonly SCHEMA_VERSION = 8;
+  // 9 — pages_fts becomes an external-content table over `pages` (bounded-memory-
+  // storage-growth). Existing databases must be rebuilt once so the FTS index
+  // and `pages.rowid` line up and page rewrites can use FTS5's O(log n) 'delete'
+  // command instead of a full-scan `DELETE ... WHERE path=?`.
+  static readonly SCHEMA_VERSION = 9;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -449,7 +454,7 @@ export class RootDb {
         path TEXT PRIMARY KEY, project TEXT, type TEXT, title TEXT, body TEXT, updated_at TEXT,
         sources TEXT NOT NULL DEFAULT '[]', supersedes TEXT NOT NULL DEFAULT '[]'
       );
-      CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram');
+      CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid');
       CREATE TABLE IF NOT EXISTS observations (
         id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, agent TEXT, event TEXT,
         tool TEXT, summary TEXT, created_at TEXT, project TEXT NOT NULL DEFAULT 'default'
@@ -552,6 +557,14 @@ export class RootDb {
         updated_at TEXT
       );
     `);
+    // pages_fts external-content migration (2026-12-04, bounded-memory-storage-
+    // growth). An older database still carries the standalone fts5 table whose
+    // rowids are independent of `pages`. Rebuild it once as an external-content
+    // table so page rewrites point-delete via FTS5's 'delete' command and the
+    // read path's `p.rowid = f.rowid` join is structurally sound. The `CREATE
+    // VIRTUAL TABLE IF NOT EXISTS` above is a no-op on an existing DB, so this
+    // detection is what actually migrates it.
+    this.migrateFtsExternalContent();
     // Pre-v2 databases: observations had no project column (the root was one
     // agent's), handoffs had no to_agent. Those rows belong to the agent's own
     // project as resolved at migration time; 'default' matches the v1 wiki
@@ -762,6 +775,19 @@ export class RootDb {
       .run(String(RootDb.SCHEMA_VERSION));
   }
 
+  // pages_fts external-content migration. Detects the legacy standalone fts5
+  // table (its CREATE sql has no `content=`) and rebuilds it over `pages`.
+  // The rebuild MUST insert the page rowid explicitly, or `p.rowid = f.rowid`
+  // reads return nothing (regression this change exists to prevent: 18,160
+  // hits with rowid vs 870 without).
+  private migrateFtsExternalContent(): void {
+    const row = this.db.prepare("SELECT sql FROM sqlite_master WHERE name='pages_fts' AND type='table'").get() as { sql?: string } | undefined;
+    if (!row?.sql || /content\s*=/.test(row.sql)) return; // fresh DB or already external
+    this.db.exec("DROP TABLE pages_fts");
+    this.db.exec("CREATE VIRTUAL TABLE pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid')");
+    this.db.exec("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) SELECT rowid, title, body, path, project, updated_at FROM pages");
+  }
+
   // A page id is the file basename without the extension — the vocabulary
   // `supersedes` lists already speak.
   private idOfPath(relPath: string): string {
@@ -831,6 +857,7 @@ export class RootDb {
   // -- pages / FTS -----------------------------------------------------------
 
   indexPage(project: string, relPath: string, type: string, title: string, body: string, meta?: { sources?: string[]; supersedes?: string[]; tags?: string[]; tier?: string; source_ref?: string | null; metadata?: Record<string, unknown> | null }): void {
+    const t0 = Date.now();
     const sources = JSON.stringify(meta?.sources ?? []);
     const supersedes = JSON.stringify(meta?.supersedes ?? []);
     const tags = JSON.stringify(meta?.tags ?? []);
@@ -842,6 +869,17 @@ export class RootDb {
     // whether the FTS row has to be retired first (see the FTS block at the
     // end of this method).
     const existedBefore = this.db.prepare("SELECT 1 FROM pages WHERE path=?").get(relPath) !== undefined;
+    // Capture the pre-upsert row for the FTS 'delete' command (bounded-memory-
+    // storage-growth, 2026-12-04). pages_fts is now an external-content table
+    // over `pages`, so a rewrite point-deletes the OLD indexed row via FTS5's
+    // 'delete' command (which needs the old values) instead of a full-scan
+    // `DELETE ... WHERE path=?`. The probe must happen BEFORE the upsert: after
+    // it the row holds the new values and the old tokens can no longer be
+    // removed correctly.
+    const before = existedBefore
+      ? (this.db.prepare("SELECT rowid AS rid, title, body, path, project, updated_at FROM pages WHERE path=?").get(relPath) as { rid: number; title: string; body: string; path: string; project: string; updated_at: string } | undefined)
+      : undefined;
+    const now = new Date().toISOString();
     this.db.prepare(
       `INSERT INTO pages (path, project, type, title, body, updated_at, sources, supersedes, tags, tier, source_ref, metadata, page_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(path) DO UPDATE SET project=excluded.project, type=excluded.type,
@@ -849,51 +887,31 @@ export class RootDb {
          sources=excluded.sources, supersedes=excluded.supersedes,
          tags=excluded.tags, tier=excluded.tier, source_ref=excluded.source_ref, metadata=excluded.metadata,
          page_id=excluded.page_id`,
-    ).run(relPath, project, type, title ?? "", body ?? "", new Date().toISOString(), sources, supersedes, tags, tier, sourceRef, metadata, this.idOfPath(relPath));
+    ).run(relPath, project, type, title ?? "", body ?? "", now, sources, supersedes, tags, tier, sourceRef, metadata, this.idOfPath(relPath));
     // Supersede edges follow the write (3.1): the row is retired the moment a
     // page names it, in the same transaction-free step the index takes.
     this.db.prepare("DELETE FROM superseded_edges WHERE by_path=?").run(relPath);
     const insEdge = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project) VALUES (?,?,?)");
     for (const id of (meta?.supersedes ?? [])) if (id) insEdge.run(String(id), relPath, project);
-    // FTS row replacement (2026-11-19). This used to be an unconditional
-    // `DELETE FROM pages_fts WHERE path=?`. `path` is an fts5 UNINDEXED column,
-    // so that DELETE compiles to `SCAN pages_fts VIRTUAL TABLE INDEX 0:` — a
-    // full scan of every indexed row, on EVERY page write, whether or not the
-    // path was ever there. Measured on the live 48k-row index: 18–22ms median,
-    // p95 over 100ms, versus 0.2ms for the INSERT it guards. Since 88% of write
-    // volume is observations whose slug is `randomUUID().slice(0,8)` (physically
-    // unrepeatable), the scan almost never found anything to delete.
-    //
-    // Fix: read the pre-upsert existence from `pages` (a real PRIMARY KEY
-    // lookup, 0.002ms) and only pay for the DELETE when this path was already
-    // indexed. The probe must happen BEFORE the pages upsert above, because
-    // after it the row always exists.
-    //
-    // Measured on a copy of the live DB: 22.36ms -> 0.06ms median, p95
-    // 108.5ms -> 0.45ms. Deliberately NOT the rowid trick: `pages` and
-    // `pages_fts` are independent rowid sequences — only 2,906 of 48k rows
-    // share both rowid AND path, so deleting by rowid would target the wrong
-    // document.
-    //
-    // Known ceiling: this trades a full scan for a PK lookup, which is only
-    // sound while `pages` is the authority for "is this path indexed?" — an
-    // FTS row with no matching `pages` row would now survive and gain a
-    // sibling instead of being replaced. That state is unreachable by
-    // construction (every writer touches `pages` first, and both
-    // deletePageIndex and reindexFromWiki drop FTS alongside pages) and
-    // measured 0 rows on the live index. If it ever appears, the fix is to
-    // convert pages_fts to an external-content table over `pages` and use
-    // FTS5's 'delete' command with the OLD row values — that is O(log n) and
-    // authoritative. Upgrading to that here would mean a schema migration for
-    // a case that cannot currently occur.
-    if (existedBefore) this.db.prepare("DELETE FROM pages_fts WHERE path=?").run(relPath);
-    this.db.prepare("INSERT INTO pages_fts (title, body, path, project, updated_at) VALUES (?,?,?,?,?)")
-      .run(title ?? "", body ?? "", relPath, project, new Date().toISOString());
+    // FTS maintenance: point-delete the old index row (O(log n)), then insert
+    // the new one by rowid. On a fresh path only the insert runs.
+    if (before) {
+      this.db.prepare("INSERT INTO pages_fts(pages_fts, rowid, title, body, path, project, updated_at) VALUES('delete', ?, ?, ?, ?, ?, ?)")
+        .run(before.rid, before.title, before.body, before.path, before.project, before.updated_at);
+    }
+    const rid = before?.rid ?? (this.db.prepare("SELECT rowid AS rid FROM pages WHERE path=?").get(relPath) as { rid: number }).rid;
+    this.db.prepare("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) VALUES (?,?,?,?,?,?)")
+      .run(rid, title ?? "", body ?? "", relPath, project, now);
+    noteWriteLatency(Date.now() - t0);
   }
 
   deletePageIndex(relPath: string): void {
     const id = this.idOfPath(relPath);
-    this.db.prepare("DELETE FROM pages_fts WHERE path=?").run(relPath);
+    const before = this.db.prepare("SELECT rowid AS rid, title, body, path, project, updated_at FROM pages WHERE path=?").get(relPath) as { rid: number; title: string; body: string; path: string; project: string; updated_at: string } | undefined;
+    if (before) {
+      this.db.prepare("INSERT INTO pages_fts(pages_fts, rowid, title, body, path, project, updated_at) VALUES('delete', ?, ?, ?, ?, ?, ?)")
+        .run(before.rid, before.title, before.body, before.path, before.project, before.updated_at);
+    }
     this.db.prepare("DELETE FROM pages WHERE path=?").run(relPath);
     // Both directions: this page no longer retires anything, and nothing it
     // used to retire stays hidden (3.1).
@@ -1973,7 +1991,9 @@ export class RootDb {
 
   reindexFromWiki(wikiDir: string): number {
     this.db.exec("DELETE FROM pages");
-    this.db.exec("DELETE FROM pages_fts");
+    // External-content FTS: rows cannot be DELETEd directly. 'delete-all' clears
+    // the index; indexPage repopulates it with explicit rowids during the walk.
+    this.db.exec("INSERT INTO pages_fts(pages_fts) VALUES('delete-all')");
     // Edges are derived from the pages index; a rebuild repopulates them
     // through indexPage (3.2).
     this.db.exec("DELETE FROM superseded_edges");
@@ -2102,4 +2122,88 @@ export class RootDb {
     }
     return { projects, rows, retracted };
   }
+
+  // -- storage scale & invariants (bounded-memory-storage-growth) -------------
+
+  pagesByType(): Array<{ type: string; count: number }> {
+    return this.db
+      .prepare("SELECT COALESCE(type, 'note') AS type, COUNT(*) AS count FROM pages GROUP BY COALESCE(type, 'note') ORDER BY count DESC")
+      .all() as unknown as Array<{ type: string; count: number }>;
+  }
+
+  countPages(): number {
+    return Number((this.db.prepare("SELECT COUNT(*) AS n FROM pages").get() as { n: number }).n) || 0;
+  }
+
+  countObservationPages(project: string): number {
+    return Number(
+      (this.db.prepare("SELECT COUNT(*) AS n FROM pages WHERE project=? AND type='observation'").get(project) as { n: number }).n,
+    ) || 0;
+  }
+
+  // Observation pages older than `cutoffIso`, oldest first — the retention
+  // scan. `updated_at` is stamped by indexPage, so a clock-skewed or ancient
+  // frontmatter timestamp is normalised to write time, not file mtime.
+  observationPagesForRetention(project: string, cutoffIso: string, limit: number): Array<{ path: string; title: string; updated_at: string }> {
+    return this.db
+      .prepare("SELECT path, title, updated_at FROM pages WHERE project=? AND type='observation' AND updated_at < ? ORDER BY updated_at ASC LIMIT ?")
+      .all(project, cutoffIso, Math.max(1, limit | 0)) as never;
+  }
+
+  projectsWithObservationPages(): string[] {
+    return (this.db.prepare("SELECT DISTINCT project FROM pages WHERE type='observation' AND project IS NOT NULL").all() as Array<{ project: string }>)
+      .map((r) => r.project);
+  }
+
+  // Oldest observation pages regardless of age — used only when the page cap
+  // (not the age window) is what forces eviction.
+  oldestObservationPages(project: string, limit: number): Array<{ path: string; title: string; updated_at: string }> {
+    return this.db
+      .prepare("SELECT path, title, updated_at FROM pages WHERE project=? AND type='observation' ORDER BY updated_at ASC LIMIT ?")
+      .all(project, Math.max(1, limit | 0)) as never;
+  }
+
+  /** When distillation last ran for a project; the retention cursor gate. */
+  distillStateUpdatedAt(project: string): string | null {
+    const row = this.db.prepare("SELECT updated_at FROM distill_state WHERE project=?").get(project) as { updated_at?: string | null } | undefined;
+    return row?.updated_at ?? null;
+  }
+
+  /** pages vs FTS index membership — the storage-doctor invariant. */
+  ftsRowidAligned(): { pages: number; aligned: number; ok: boolean } {
+    const pages = this.countPages();
+    // pages_fts is external-content: a full scan of it reads the content table,
+    // so it cannot detect a content row with NO index entry. The shadow
+    // docsize table has exactly one row per INDEXED document — that is the real
+    // membership set. `aligned` counts indexed rows that still exist in pages;
+    // `ok` also requires no orphan index row and no missing index row.
+    const indexed = Number((this.db.prepare("SELECT COUNT(*) AS n FROM pages_fts_docsize").get() as { n: number }).n) || 0;
+    const aligned = Number(
+      (this.db.prepare("SELECT COUNT(*) AS n FROM pages_fts_docsize d JOIN pages p ON p.rowid=d.rowid").get() as { n: number }).n,
+    ) || 0;
+    return { pages, aligned, ok: indexed === pages && aligned === indexed };
+  }
+
+  dbFileBytes(): number {
+    let total = 0;
+    for (const p of [this.dbPath, `${this.dbPath}-wal`]) {
+      try { total += statSync(p).size; } catch { /* absent WAL is normal */ }
+    }
+    return total;
+  }
+
+  /** Bytes held by the FTS shadow tables (dbstat); 0 when unavailable. */
+  ftsBytes(): number {
+    try {
+      return Number((this.db.prepare("SELECT COALESCE(SUM(pgsize),0) AS b FROM dbstat WHERE name LIKE 'pages_fts%'").get() as { b: number }).b) || 0;
+    } catch {
+      return 0;
+    }
+  }
+
+  // Maintenance entry points — callers MUST run these off the request path
+  // (storage-doctor / the maintenance worker), never inside a write request.
+  optimizeFts(): void { this.db.exec("INSERT INTO pages_fts(pages_fts) VALUES('optimize')"); }
+  checkpoint(): void { try { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* best-effort */ } }
+  vacuum(): void { this.db.exec("VACUUM"); }
 }

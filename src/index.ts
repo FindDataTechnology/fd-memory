@@ -5,6 +5,8 @@
 import { Service } from "./http.js";
 import { TokenStore } from "./auth.js";
 import { StoreRoot } from "./store.js";
+import { acquireInstanceLock } from "./instance-lock.js";
+import { runStorageDoctor, runStoragePrune } from "./storage-doctor.js";
 import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/cli.js";
 import { mkdirSync } from "node:fs";
 
@@ -35,6 +37,8 @@ usage:
   yongyi hook <harness> <event>      stdin: hook event JSON (capture; spools locally when the service is down)
 yongyi observe-replay              deliver the local observe spool after an outage
   yongyi replay --root <rootKey>     rebuild observations index from the append-only log
+  yongyi storage-doctor [--root <rootKey>]              check storage invariants (non-zero exit on violation)
+  yongyi storage-doctor prune [--apply] [--root <rootKey>]  evict over-bound observations (dry-run unless --apply)
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -51,7 +55,34 @@ mkdirSync(dataDir(), { recursive: true });
 
 if (cmd === "serve") {
   const port = Number(process.env.FD_MEMORY_PORT ?? argValue("--port") ?? 49375);
+  // One data dir = one writer (bounded-memory-storage-growth). A second live
+  // instance on the same data dir is refused with the holder's PID/port.
+  let lock: ReturnType<typeof acquireInstanceLock>;
+  try {
+    lock = acquireInstanceLock(dataDir(), port);
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(1);
+  }
+  const release = () => lock.release();
+  process.on("exit", release);
+  process.on("SIGINT", () => { release(); process.exit(0); });
+  process.on("SIGTERM", () => { release(); process.exit(0); });
   new Service({ dataDir: dataDir(), port, host: process.env.FD_MEMORY_HOST ?? "127.0.0.1", pepper: pepper() }).listen();
+} else if (cmd === "storage-doctor") {
+  const sub = process.argv[3];
+  const rootArg = argValue("--root");
+  const rootKeys = rootArg ? [rootArg] : undefined;
+  if (sub === "prune") {
+    const apply = process.argv.includes("--apply");
+    const rep = runStoragePrune(dataDir(), { apply, rootKeys });
+    console.log(JSON.stringify(rep, null, 1));
+    if (!apply) console.error("(dry run — pass --apply to archive)");
+  } else {
+    const rep = runStorageDoctor(dataDir(), { rootKeys });
+    console.log(JSON.stringify(rep, null, 1));
+    if (!rep.ok) process.exit(1);
+  }
 } else if (cmd === "token") {
   const store = new TokenStore(dataDir() + "/tokens.db", pepper());
   const sub = process.argv[3];

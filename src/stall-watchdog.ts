@@ -20,13 +20,25 @@
 // It must never be the reason the process stays alive, and it must never be the
 // reason a turn is slow.
 
+import { monitorEventLoopDelay } from "node:perf_hooks";
+
 const DEFAULT_TICK_MS = 500;
 const DEFAULT_THRESHOLD_MS = 2000;
+// Event-loop delay budget (bounded-memory-storage-growth 1.3): any synchronous
+// callback holding the loop longer than this is counted as an over-budget
+// stall. Distinct from DEFAULT_THRESHOLD_MS (the "log a big stall" line) — this
+// is the machine-checkable 50ms budget from the storage-plane spec.
+const DEFAULT_BUDGET_MS = 50;
 
 export interface StallWatchdog {
   stop: () => void;
   /** Stalls observed so far — exposed so a health probe can report a count. */
   stalls: () => number;
+  /** Largest event-loop delay seen in the last tick window (ms). */
+  maxStallMs: () => number;
+  /** Ticks in which the delay exceeded the budget (default 50ms). */
+  overBudget: () => number;
+  budgetMs: number;
   /**
    * Let the caller name what it was doing, so a stall report says WHERE.
    * Measured 2026-11-18: three stalls (6.7s / 9.0s / 2.4s) all landed while 20
@@ -42,17 +54,25 @@ export interface StallWatchdog {
 export function startStallWatchdog(opts: {
   tickMs?: number;
   thresholdMs?: number;
+  budgetMs?: number;
   log?: { warn: (msg: string) => void };
   now?: () => number;
 } = {}): StallWatchdog {
   const tickMs = opts.tickMs ?? DEFAULT_TICK_MS;
   const thresholdMs = opts.thresholdMs ?? DEFAULT_THRESHOLD_MS;
+  const budgetMs = opts.budgetMs ?? DEFAULT_BUDGET_MS;
   const log = opts.log ?? console;
   const now = opts.now ?? Date.now;
 
   let last = now();
   let stalls = 0;
+  let overBudgetCount = 0;
+  let maxStallMs = 0;
   let stopped = false;
+  // High-resolution loop-delay histogram: unlike the wall-clock drift above it
+  // measures how long timers were DELAYED, i.e. the actual synchronous work.
+  const histogram = monitorEventLoopDelay({ resolution: 10 });
+  histogram.enable();
   // Last thing the service said it was doing. Cheap to update, and it is the
   // whole difference between "the loop stalled" and "the loop stalled while
   // handling POST /pages/mutate".
@@ -60,6 +80,11 @@ export function startStallWatchdog(opts: {
 
   const timer = setInterval(() => {
     if (stopped) return;
+    // Per-window event-loop delay: read then reset so each tick reports its
+    // own maximum instead of a monotonic lifetime max.
+    maxStallMs = Math.round(histogram.max / 1_000_000);
+    if (maxStallMs > budgetMs) overBudgetCount += 1;
+    histogram.reset();
     const t = now();
     const drift = t - last - tickMs;
     last = t;
@@ -82,8 +107,12 @@ export function startStallWatchdog(opts: {
     stop: () => {
       stopped = true;
       clearInterval(timer);
+      histogram.disable();
     },
     stalls: () => stalls,
+    maxStallMs: () => maxStallMs,
+    overBudget: () => overBudgetCount,
+    budgetMs,
     note: (p: string) => {
       phase = p;
     },

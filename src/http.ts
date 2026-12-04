@@ -19,7 +19,7 @@ import { DistillScheduler, hybridCandidatesDetailed, sidecarEmbed } from "./dist
 import { startEmbedKeepwarm } from "./keepwarm.js";
 import { startStallWatchdog, type StallWatchdog } from "./stall-watchdog.js";
 import { serializeEmbed, embedLaneCoolingDown, noteEmbedOutcome } from "./embed-gate.js";
-import { noteDigestRung, noteEmbedSample, noteVectorEvent, notePromotion, noteMetaFilter, noteInjectionLatency, metricsSnapshot, recentEmbedP90, recentEmbedTimeoutFloor, sampleVectorsScale } from "./metrics.js";
+import { noteDigestRung, noteEmbedSample, noteVectorEvent, notePromotion, noteMetaFilter, noteInjectionLatency, metricsSnapshot, recentEmbedP90, recentEmbedTimeoutFloor, sampleVectorsScale, writeP99 } from "./metrics.js";
 import { renderDigest, DigestItem } from "./digest.js";
 import { newPage } from "./okf.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
@@ -97,6 +97,11 @@ export class Service {
   // version, so a write invalidates it precisely — a TTL would let a fresh
   // memory stay invisible for up to one interval, which the spec forbids.
   private indexCache = new Map<string, { version: number; body: string }>();
+  // Healthz scale sample cache (bounded-memory-storage-growth): a probe polls
+  // this, and a GROUP BY over every root's pages on every probe is wasteful.
+  // 10s is short enough that an operator watching an incident still sees the
+  // curve move.
+  private scaleCache: { at: number; value: { db_bytes: number; fts_bytes: number; pages_by_type: Array<{ type: string; count: number }> } } | null = null;
 
   constructor(readonly opts: ServiceOptions) {
     this.tokens = new TokenStore(opts.dataDir + "/tokens.db", opts.pepper);
@@ -154,6 +159,32 @@ export class Service {
       try { out.push(this.rootForKey(key).db.vectorCount()); } catch { /* unreadable root — not a metric failure */ }
     }
     return out;
+  }
+
+  // Aggregate storage scale across the roots this service can see. An
+  // unreadable root is skipped rather than failing the health probe.
+  private storageScale(): { db_bytes: number; fts_bytes: number; pages_by_type: Array<{ type: string; count: number }> } {
+    const now = Date.now();
+    if (this.scaleCache && now - this.scaleCache.at < 10_000) return this.scaleCache.value;
+    let db_bytes = 0;
+    let fts_bytes = 0;
+    const byType = new Map<string, number>();
+    const keys = new Set<string>([...this.roots.keys(), ...this.discoverOwnerRoots()]);
+    for (const key of keys) {
+      try {
+        const root = this.rootForKey(key);
+        db_bytes += root.db.dbFileBytes();
+        fts_bytes += root.db.ftsBytes();
+        for (const r of root.db.pagesByType()) byType.set(r.type, (byType.get(r.type) ?? 0) + r.count);
+      } catch { /* an unreadable root is not a health-probe failure */ }
+    }
+    const value = {
+      db_bytes,
+      fts_bytes,
+      pages_by_type: [...byType].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count),
+    };
+    this.scaleCache = { at: now, value };
+    return value;
   }
 
   rootForKey(rootKey: string): StoreRoot {
@@ -280,12 +311,25 @@ export class Service {
       // that times out learns nothing on its own — this tells it whether the
       // process has been blocking its loop, so "my request took 15s" can be
       // distinguished from "the process stalled 15s" without reading logs.
-      // Omitted entirely when the watchdog is absent, so the response body is
-      // byte-identical to before for any caller that does not expect it.
-      const stalls = this.stallWatchdog?.stalls();
-      return void res.end(JSON.stringify(
-        stalls === undefined ? { status: "ok", service: "fd-memory" } : { status: "ok", service: "fd-memory", stalls },
-      ));
+      // The scale fields (bounded-memory-storage-growth) make the outage's
+      // numbers visible: db/fts bytes, pages by type, write p99, writer mode,
+      // and provider failures. Additive — old consumers ignore them.
+      const stalls = this.stallWatchdog?.stalls() ?? 0;
+      const scale = this.storageScale();
+      const circuit = this.distill?.circuitState?.();
+      return void res.end(JSON.stringify({
+        status: "ok",
+        service: "fd-memory",
+        stalls,
+        db_bytes: scale.db_bytes,
+        fts_bytes: scale.fts_bytes,
+        pages_by_type: scale.pages_by_type,
+        write_p99_ms: writeP99() ?? 0,
+        writer_mode: String(process.env.FD_MEMORY_WRITER_MODE ?? "sync"),
+        provider_fail_count: circuit?.fail_count ?? 0,
+        event_loop_max_ms: this.stallWatchdog?.maxStallMs?.() ?? 0,
+        event_loop_over_budget: this.stallWatchdog?.overBudget?.() ?? 0,
+      }));
     }
 
     // Portal (add-yongyi-complete-solution): static assets carry zero data, and

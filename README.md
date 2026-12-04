@@ -62,9 +62,14 @@ npm ci && npm run build
 # 2. Start locally (built-in SQLite+FTS, no external dependencies)
 ./dist/index.js serve --port 4000 &
 
-# 3. Health check
+# 3. Health check (also reports db_bytes / fts_bytes / pages_by_type / write_p99_ms)
 curl http://127.0.0.1:4000/healthz
-# → {"status":"ok","service":"fd-memory"}
+# → {"status":"ok","service":"fd-memory",...}
+
+# One data dir = one writer. Check storage invariants, and prune over-bound
+# observations (dry-run unless --apply). See docs/CAPACITY.md.
+./dist/index.js storage-doctor
+./dist/index.js storage-doctor prune --apply
 
 # 4. Mint the first bootstrap token via CLI
 BOOT=$(./dist/index.js token mint --kind platform --namespace '*' --label bootstrap \
