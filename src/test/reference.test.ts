@@ -290,3 +290,29 @@ test("correction notes never become distillation material", async () => {
   // …but the tagging lane still reads it as vocabulary.
   assert.equal(root.db.correctionsAfter("default", "", 10).length, 1, "corrections stay queryable for the tag lane");
 });
+
+// Supersede filter on the reference read face (fix-memory-references-supersede-filter).
+// queryReferences scanned every reference without the alive predicate, so a
+// retired reference kept entering the digest beside (or instead of) its
+// replacement — the exact contradiction searchPages/queryNotes already avoid.
+test("queryReferences hides superseded references unless explicitly requested", () => {
+  const root = makeRoot();
+  root.writePage("default", "references", "r1", newPage("reference", "旧引用", "退役引用正文", { source_ref: "resource:old", tier: "canonical" }));
+  root.writePage("default", "references", "r2", newPage("reference", "新引用", "接替引用正文", { source_ref: "resource:new", tier: "canonical", supersedes: ["r1"] }));
+
+  const alive = root.db.queryReferences("default", "", 5);
+  assert.equal(alive.some((r) => r.path.endsWith("references/r1.md")), false, "superseded reference must not enter the digest");
+  assert.equal(alive.some((r) => r.path.endsWith("references/r2.md")), true, "replacement stays visible");
+
+  const all = root.db.queryReferences("default", "", 5, { includeSuperseded: true });
+  assert.equal(all.some((r) => r.path.endsWith("references/r1.md")), true, "explicit history opt-in still sees the old reference");
+  assert.equal(all.some((r) => r.path.endsWith("references/r2.md")), true);
+
+  // No window drop: >200 live references are all reachable (the old LIMIT 200
+  // silently truncated the tail even when the requested limit was larger).
+  for (let i = 0; i < 201; i++) {
+    root.writePage("default", "references", `bulk${i}`, newPage("reference", `批量引用 ${i}`, `正文 ${i}`, { tier: "canonical" }));
+  }
+  const wide = root.db.queryReferences("default", "", 500);
+  assert.equal(wide.length, 202, "every live reference is reachable, not silently capped at 200");
+});

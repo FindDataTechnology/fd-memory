@@ -95,9 +95,10 @@ export class Service {
   // sorts them on EVERY session start; measured 148–757ms end to end, all of
   // it synchronous on the event loop. Several sessions starting together
   // serialise those scans, which is part of what makes the face feel slow on
-  // a busy box. Keyed by (rootKey, project, limit) with `MAX(rowid)` as the
-  // version, so a write invalidates it precisely — a TTL would let a fresh
-  // memory stay invisible for up to one interval, which the spec forbids.
+  // a busy box. Keyed by (rootKey, project, limit) with the pages write
+  // version assigned by RootDb as the version, so any insert/overwrite/forget
+  // invalidates it precisely — a TTL would let a fresh memory stay invisible
+  // for up to one interval, which the spec forbids.
   private indexCache = new Map<string, { version: number; body: string }>();
   // Healthz scale sample cache (bounded-memory-storage-growth): a probe polls
   // this, and a GROUP BY over every root's pages on every probe is wasteful.
@@ -1521,7 +1522,7 @@ export class Service {
       const cacheKey = `${iRoot.rootDir}\u0000${iProject}\u0000${want}\u0000${declaredKeyNow ?? ""}`;
       const cached = this.indexCache.get(cacheKey);
       if (cached) {
-        const ver = Number((iRoot.db.db.prepare("SELECT COALESCE(MAX(rowid),0) AS v FROM pages").get() as { v: number }).v);
+        const ver = iRoot.db.writeVersion();
         if (ver === cached.version) {
           res.writeHead(200, { "content-type": "application/json" });
           injDone();
@@ -1841,12 +1842,13 @@ export class Service {
         });
       }
       res.writeHead(200, { "content-type": "application/json" });
-      // Cache the SERIALISED body, keyed on the write version (2026-11-20).
-      // `MAX(rowid)` is O(1) and moves on every insert, which is exactly the
-      // set of events that can change this answer (a new page, a distillation,
-      // a supersede edge all write through `pages`). Using the rowid rather
-      // than a TTL is deliberate: the spec requires a freshly written memory to
-      // be visible to the very next session, and a TTL cannot promise that.
+      // Cache the SERIALISED body, keyed on the write version (2026-11-20;
+      // counter since 2026-12-04). The version moves on every index mutation —
+      // insert, overwrite, forget — not just inserts, so a forgotten or
+      // rewritten page cannot keep being injected from cache. Using a version
+      // rather than a TTL is deliberate: the spec requires a freshly written
+      // memory to be visible to the very next session, and a TTL cannot promise
+      // that.
       //
       // The declared domain key is part of the response, not of the entry list
       // (2026-11-22). Without it the write-side hint is the ONLY channel: an
@@ -1894,7 +1896,7 @@ export class Service {
         ...(schemaBlock ? { schema: schemaBlock } : {}),
         ...(more ? { more } : {}),
       });
-      const ver = Number((iRoot.db.db.prepare("SELECT COALESCE(MAX(rowid),0) AS v FROM pages").get() as { v: number }).v);
+      const ver = iRoot.db.writeVersion();
       this.indexCache.set(cacheKey, { version: ver, body: bodyOut });
       // Bounded eviction (2026-11-21). The comment above the probe has claimed
       // "bounded to 200 entries" since the cache was added, but there was no

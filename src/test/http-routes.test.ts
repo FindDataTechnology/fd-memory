@@ -834,3 +834,54 @@ test("/memory/index: when everything fits, no `more` block appears", async () =>
     assert.equal("more" in body, false, "全部装得下时不得出现 more —— 小库的响应保持原样");
   } finally { await close(); }
 });
+
+// Injection cache invalidation (fix-memory-index-cache-invalidation). The cache
+// keyed on MAX(rowid), which forget/overwrite do not move — a forgotten page
+// kept being injected until some unrelated insert happened.
+test("/memory/index: forget/overwrite/supersede invalidate the cache immediately", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    const root = svc.rootForKey("u-hank");
+    const mk = (slug: string, title: string, body: string, extra?: Record<string, unknown>) =>
+      root.writePage("default", "index", slug,
+        newPage("memory-index", title, body, {
+          metadata: { harness: "zcode", memory_type: "feedback", source_path: `/m/${slug}.md`, source_mtime: 100 },
+          ...(extra ?? {}),
+        } as never));
+    mk("keep", "保留页", "KEEP-BODY-V1");
+    mk("drop", "待遗忘页", "DROP-BODY");
+    mk("edit", "待覆写页", "EDIT-BODY-V1");
+
+    const person = svc.tokens.mint("person", "u/hank").token;
+    const get = async () => {
+      const r = await fetch(`${base}/memory/index?project=default&limit=20`, { headers: json(person) });
+      return ((await r.json()) as { entries: Array<{ description: string }> }).entries.map((e) => e.description.trim());
+    };
+
+    const first = await get();
+    assert.ok(first.includes("DROP-BODY"), "pre-warmed cache shows the page before forget");
+
+    // Forget -> the very next read must not serve the cached body.
+    const f = await fetch(`${base}/forget`, {
+      method: "POST",
+      headers: json(person),
+      body: JSON.stringify({ path: "default/index/drop.md", confirm: true }),
+    });
+    assert.equal(f.status, 200);
+    const afterForget = await get();
+    assert.equal(afterForget.includes("DROP-BODY"), false, "forgotten page must leave injection immediately");
+    assert.ok(afterForget.includes("KEEP-BODY-V1"), "unrelated page stays");
+
+    // Overwrite -> new body, not the cached one.
+    mk("edit", "待覆写页", "EDIT-BODY-V2");
+    const afterEdit = await get();
+    assert.equal(afterEdit.includes("EDIT-BODY-V1"), false, "stale cached body must not be served after overwrite");
+    assert.ok(afterEdit.includes("EDIT-BODY-V2"), "overwritten body is injected immediately");
+
+    // Supersede -> retired page leaves injection immediately.
+    mk("edit-suitor", "接替者", "SUITOR-BODY", { supersedes: ["edit"] });
+    const afterSupersede = await get();
+    assert.equal(afterSupersede.includes("EDIT-BODY-V2"), false, "superseded page leaves injection immediately");
+    assert.ok(afterSupersede.includes("SUITOR-BODY"), "replacement is injected");
+  } finally { await close(); }
+});

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parsePage, dumpPage, newPage } from "../okf.js";
@@ -1631,6 +1631,67 @@ test("excludeProcessNotes is opt-in and filters only bracketed titles", () => {
     const filtered = root.db.classifyPendingProposals("default", { minCited: 3, excludeProcessNotes: true });
     assert.deepEqual(filtered.auto.map((x) => x.page_rel), ["default/notes/real.md"], "开启后只留真结论");
     assert.ok(filtered.no_signal.some((x) => x.page_rel === "default/notes/proc.md"), "被过滤的进 no_signal，不是消失");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+// Cross-root containment (fix-memory-page-path-containment). `readPageByRel`
+// used to `join(wikiDir, rel)` alone: `..` and absolute paths escaped the
+// caller's root, so one owner could read — and /forget could delete — another
+// owner's page. The escape must be refused at the single read gate.
+test("readPageByRel refuses paths that escape the root (.., absolute, symlink)", () => {
+  const data = tmpData();
+  try {
+    const alice = new StoreRoot(data, "u-alice");
+    const bob = new StoreRoot(data, "u-bob");
+    bob.writePage("default", "notes", "secret", newPage("note", "Bob secret", "BOB-SECRET-BODY"));
+    alice.writePage("default", "notes", "own", newPage("note", "Alice own", "ALICE-OWN-BODY"));
+
+    // Normal relative path still works (positive control).
+    assert.equal(alice.readPageByRel("default/notes/own.md")?.body.trim(), "ALICE-OWN-BODY");
+
+    // `..` traversal reaches bob's tree: first segment is a real project.
+    assert.equal(
+      alice.readPageByRel("default/../../../u-bob/wiki/default/notes/secret.md"),
+      undefined,
+      ".. traversal must not read another owner's page",
+    );
+    // Absolute path escapes outright.
+    assert.equal(alice.readPageByRel(join(bob.wikiDir, "default/notes/secret.md")), undefined);
+    // Symlink inside alice's own tree pointing at bob's file.
+    mkdirSync(join(alice.wikiDir, "default", "links"), { recursive: true });
+    symlinkSync(join(bob.wikiDir, "default", "notes", "secret.md"), join(alice.wikiDir, "default", "links", "escape.md"));
+    assert.equal(alice.readPageByRel("default/links/escape.md"), undefined, "symlink escape must be refused");
+    // The traversal path must also not forget bob's page.
+    assert.equal(alice.forgetPage("default/../../../u-bob/wiki/default/notes/secret.md"), false);
+    assert.ok(bob.readPageByRel("default/notes/secret.md"), "bob's page survives alice's forget attempt");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+// FTS/pages correlation (fix-memory-fts-join-by-path). The join used to be on
+// rowid; an overwrite retires and re-inserts the FTS row, so the two rowid
+// sequences could disagree and a hit returned A's snippet with B's path.
+test("searchPages keeps path and snippet from the same page after overwrite", () => {
+  const data = tmpData();
+  try {
+    const root = new StoreRoot(data, "u-cara");
+    root.writePage("default", "notes", "a", newPage("note", "Page A", "alphaone original"));
+    root.writePage("default", "notes", "b", newPage("note", "Page B", "bravotwo other"));
+    root.writePage("default", "notes", "a", newPage("note", "Page A v2", "alphatwo rewritten"));
+
+    const hits = root.db.searchPages("alphatwo");
+    assert.equal(hits.length, 1, "overwritten page is still findable");
+    assert.equal(hits[0].path, "default/notes/a.md", "path comes from the matched page");
+    assert.match(hits[0].snippet, /alphatwo/, "snippet comes from the matched page");
+
+    // A later write must not hand back another page's path for A's snippet.
+    root.writePage("default", "notes", "c", newPage("note", "Page C", "charlie three"));
+    const again = root.db.searchPages("alphatwo");
+    assert.equal(again[0].path, "default/notes/a.md");
+    assert.ok(!again[0].snippet.includes("charlie"), "snippet never borrows another page's text");
   } finally {
     rmSync(data, { recursive: true, force: true });
   }

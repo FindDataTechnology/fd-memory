@@ -8,9 +8,9 @@
 // d-<packId>. Writes carry an optional audit identity (principal + scope)
 // recorded as companion rows.
 
-import { mkdirSync, existsSync, appendFileSync, rmSync } from "node:fs";
+import { mkdirSync, appendFileSync, rmSync, realpathSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { join, dirname } from "node:path";
+import { join, dirname, resolve, sep } from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { RootDb, HandoffRow, ObservationRow, observationDigest } from "./db.js";
 import { namespaceParts } from "./auth.js";
@@ -323,9 +323,19 @@ export class StoreRoot {
   }
 
   readPageByRel(rel: string) {
-    const full = join(this.wikiDir, rel);
-    if (!existsSync(full)) return undefined;
-    return readPageFile(full);
+    // Containment, not just `join`: `join` normalises `..`/absolute paths but
+    // does not confine them, so `default/../../../<other>/x.md` reached another
+    // owner's wiki (and /forget would delete from it). Resolve, then require the
+    // real path to stay under this root; realpath also catches symlink escapes.
+    const root = realpathSync(this.wikiDir);
+    let real: string;
+    try {
+      real = realpathSync(resolve(this.wikiDir, rel));
+    } catch {
+      return undefined;
+    }
+    if (!real.startsWith(root + sep)) return undefined;
+    return readPageFile(real);
   }
 
   private audit(a: AuditIdentity, pageRel: string, op: string): void {

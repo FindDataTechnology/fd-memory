@@ -892,6 +892,25 @@ export class RootDb {
     this.db.close();
   }
 
+  /**
+   * Monotonic version of the pages index, bumped by EVERY mutation.
+   *
+   * The injection cache used to key on MAX(rowid). Overwrites and forgets are
+   * UPDATE/DELETE and leave the max rowid untouched, so a forgotten or stale
+   * page kept being injected until someone happened to insert a new page. A
+   * counter moves on exactly the events that can change a read answer.
+   */
+  private bumpWriteVersion(): void {
+    this.db.prepare(
+      "INSERT INTO schema_meta (key, value) VALUES ('pages_write_version','1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+    ).run();
+  }
+
+  writeVersion(): number {
+    const row = this.db.prepare("SELECT value FROM schema_meta WHERE key='pages_write_version'").get() as { value?: string } | undefined;
+    return Number(row?.value ?? 0);
+  }
+
   // -- pages / FTS -----------------------------------------------------------
 
   indexPage(project: string, relPath: string, type: string, title: string, body: string, meta?: { sources?: string[]; supersedes?: string[]; tags?: string[]; tier?: string; source_ref?: string | null; metadata?: Record<string, unknown> | null }): void {
@@ -940,6 +959,7 @@ export class RootDb {
     const rid = before?.rid ?? (this.db.prepare("SELECT rowid AS rid FROM pages WHERE path=?").get(relPath) as { rid: number }).rid;
     this.db.prepare("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) VALUES (?,?,?,?,?,?)")
       .run(rid, title ?? "", body ?? "", relPath, project, now);
+    this.bumpWriteVersion();
     noteWriteLatency(Date.now() - t0);
   }
 
@@ -955,6 +975,7 @@ export class RootDb {
     // used to retire stays hidden (3.1).
     this.db.prepare("DELETE FROM superseded_edges WHERE by_path=?").run(relPath);
     this.db.prepare("DELETE FROM superseded_edges WHERE superseded_id=?").run(id);
+    this.bumpWriteVersion();
   }
 
   /**
@@ -1040,7 +1061,7 @@ export class RootDb {
         return this.db
           .prepare(
             `SELECT p.path AS path, p.title AS title, p.project AS project, p.type AS type, p.sources AS sources, p.metadata AS metadata, snippet(pages_fts, 1, '[', ']', '…', 12) AS snippet
-             FROM pages_fts f JOIN pages p ON p.rowid = f.rowid
+             FROM pages_fts f JOIN pages p ON p.path = f.path
              WHERE pages_fts MATCH ?${mf.clause}${RootDb.aliveSql("p.", opts?.includeSuperseded)} ORDER BY rank LIMIT ?`,
           )
           .all(this.ftsQuery(query), ...mf.args, limit) as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string }>;
@@ -1056,7 +1077,7 @@ export class RootDb {
       try {
         ftsTotal = Number((this.db
           .prepare(
-            `SELECT COUNT(*) AS c FROM pages_fts f JOIN pages p ON p.rowid = f.rowid
+            `SELECT COUNT(*) AS c FROM pages_fts f JOIN pages p ON p.path = f.path
              WHERE pages_fts MATCH ?${mf.clause}${RootDb.aliveSql("p.", opts?.includeSuperseded)}`,
           )
           .get(this.ftsQuery(query), ...mf.args) as { c: number }).c);
@@ -1488,9 +1509,14 @@ export class RootDb {
   // library/output artifacts. Recall = keyword+tags scoring with a tier boost,
   // drafts admitted only when they explicitly match the query (spec: budget
   // limited → canonical > stable > draft).
-  queryReferences(project: string, queryFor: string, limit = 3): Array<{ path: string; title: string; body: string; updated_at: string; tags: string; tier: string; source_ref: string | null; score: number }> {
+  queryReferences(project: string, queryFor: string, limit = 3, opts?: { includeSuperseded?: boolean }): Array<{ path: string; title: string; body: string; updated_at: string; tags: string; tier: string; source_ref: string | null; score: number }> {
+    // Same alive predicate as queryNotes/searchPages: a superseded reference is
+    // history and must not sit in the digest beside its replacement. No LIMIT
+    // window: filtering retired rows inside a `LIMIT 200` silently dropped
+    // older-but-alive references; reference pages are thin index entries, so
+    // score the full alive set and take the top `limit`.
     const rows = this.db
-      .prepare("SELECT path, title, body, updated_at, tags, tier, source_ref FROM pages WHERE project=? AND type='reference' ORDER BY updated_at DESC LIMIT 200")
+      .prepare(`SELECT path, title, body, updated_at, tags, tier, source_ref FROM pages WHERE project=? AND type='reference'${RootDb.aliveSql("", opts?.includeSuperseded)} ORDER BY updated_at DESC`)
       .all(project) as Array<{ path: string; title: string; body: string | null; updated_at: string; tags: string; tier: string; source_ref: string | null }>;
     const terms = String(queryFor ?? "").toLowerCase().split(/[^\p{L}\p{N}_-]+/u).filter((t) => t.length >= 2);
     const boost = (tier: string) => (tier === "canonical" ? 2 : tier === "stable" ? 1 : 0);
