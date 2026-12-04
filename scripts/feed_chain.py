@@ -65,9 +65,9 @@ def _req(url: str, method: str = "GET", token: str | None = None, body: dict | N
 
 
 class Probe:
-    def __init__(self, base: str, platform_token: str):
+    def __init__(self, base: str, platform_credential: str):
         self.base = base.rstrip("/")
-        self.platform_token = platform_token
+        self.platform_credential = platform_credential
         self.results: list[tuple[str, bool, str]] = []
 
     def check(self, name: str, ok: bool, evidence: str) -> bool:
@@ -81,7 +81,7 @@ class Probe:
 
         # A person token is what creates and manages a feed.
         status, minted = _req(
-            f"{self.base}/admin/mint", "POST", self.platform_token,
+            f"{self.base}/admin/mint", "POST", self.platform_credential,
             {"namespace": ns, "label": f"feed-chain-probe-{tag}"},
         )
         if not self.check("mint a person token", status == 200 and isinstance(minted, dict) and minted.get("token"),

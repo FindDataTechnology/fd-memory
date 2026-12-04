@@ -1,6 +1,6 @@
 # YongYi (永忆)
 
-> **Part of the [Base line (寻数·壹座)](https://www.finddatatech.cloud/products/base)** — The full-featured agent workbench — compose, manage, iterate, and share your AI work on web, desktop, and private deployment.
+> **Part of the [FindData Base line](https://www.finddatatech.cloud/products/base)** — The full-featured agent workbench — compose, manage, iterate, and share your AI work on web, desktop, and private deployment.
 
 > [English](README.md) · [简体中文](README.zh-CN.md)
 

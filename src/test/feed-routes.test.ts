@@ -156,14 +156,14 @@ test("feed scope: 轮换后旧钥 401 新钥可用", async () => {
 
     // 轮换
     const rotated = service.tokens.rotateFeed(feed.id, "u/testuser")!;
-    const newToken = rotated.token;
+    const freshKey = rotated.token;
 
     // 旧钥 401
     const resOld = await request(service, "GET", "/digest?project=default", oldToken);
     assert.equal(resOld.status, 401);
 
     // 新钥可用
-    const resNew = await request(service, "GET", "/digest?project=default", newToken);
+    const resNew = await request(service, "GET", "/digest?project=default", freshKey);
     assert.equal(resNew.status, 200);
     const body = resNew.body as any;
     assert.ok(body.feed);

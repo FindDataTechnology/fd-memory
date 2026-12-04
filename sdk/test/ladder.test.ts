@@ -321,7 +321,7 @@ test("createClusterMemoryClient: read paths use feedKey when provided, write use
   };
   const client = createClusterMemoryClient({
     url: "http://memory.test",
-    token: "person_token",
+    token: "person",
     feedKey: "feed_key",
     fetchImpl: impl,
   });
@@ -334,7 +334,7 @@ test("createClusterMemoryClient: read paths use feedKey when provided, write use
   assert.equal(calls[1].headers.authorization, "Bearer feed_key", "readShared uses feedKey");
   assert.equal(calls[2].headers.authorization, "Bearer feed_key", "readPages uses feedKey");
   // write path should use person token
-  assert.equal(calls[3].headers.authorization, "Bearer person_token", "writeDigest uses person token");
+  assert.equal(calls[3].headers.authorization, "Bearer person", "writeDigest uses person token");
 });
 
 test("createClusterMemoryClient: without feedKey, all paths use token (byte-identical behavior)", async () => {
@@ -355,7 +355,7 @@ test("createClusterMemoryClient: without feedKey, all paths use token (byte-iden
   };
   const client = createClusterMemoryClient({
     url: "http://memory.test",
-    token: "person_token",
+    token: "person",
     fetchImpl: impl,
   });
   await client.readDigest("c1", "q");
@@ -363,10 +363,10 @@ test("createClusterMemoryClient: without feedKey, all paths use token (byte-iden
   await client.readPages({ project: "c1" });
   await client.writeDigest("c1", "t", "b");
   // all paths should use the same token
-  assert.equal(calls[0].headers.authorization, "Bearer person_token");
-  assert.equal(calls[1].headers.authorization, "Bearer person_token");
-  assert.equal(calls[2].headers.authorization, "Bearer person_token");
-  assert.equal(calls[3].headers.authorization, "Bearer person_token");
+  assert.equal(calls[0].headers.authorization, "Bearer person");
+  assert.equal(calls[1].headers.authorization, "Bearer person");
+  assert.equal(calls[2].headers.authorization, "Bearer person");
+  assert.equal(calls[3].headers.authorization, "Bearer person");
 });
 
 test("clusterMemoryFor: passes feedKey from config to client", async () => {
@@ -376,7 +376,7 @@ test("clusterMemoryFor: passes feedKey from config to client", async () => {
     const impl = async (input: string | URL, init: any = {}): Promise<any> => {
       const u = String(input);
       if (u.endsWith("/admin/mint")) {
-        mintedToken = "person_token_from_mint";
+        mintedToken = "person_mint";
         return { ok: true, status: 200, json: async () => ({ token: mintedToken, id: "t1" }) };
       }
       if (u.includes("/digest")) {

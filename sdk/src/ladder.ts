@@ -12,7 +12,7 @@
 // 字节同源纪律：标题标签与行组装字符串与旗舰现行注入逐字节一致，金样固化在
 // test/goldens/（由 paas 现役实现实跑产出）。
 //
-// 环境参数化：壹座侧从 process.env 读的开关与默认（CELL_MEMORY_DIGEST*）在
+// 环境参数化：宿主平台侧从 process.env 读的开关与默认（CELL_MEMORY_DIGEST*）在
 // SDK 里参数化为 options（env 字段仍可传环境对象），默认值不变。
 
 import { cellMemoryConfig, personTokenFor } from "./tokens.js";
