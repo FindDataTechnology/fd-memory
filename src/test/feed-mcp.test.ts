@@ -69,6 +69,7 @@ test("MCP feed face: read tools only, and the visible set is the slice", async (
     const titles = (recentBody.pages ?? []).map((p: any) => p.title);
     assert.ok(titles.includes("inside-slice"), "slice project page must be visible");
     assert.ok(!titles.includes("outside-slice"), "project outside the slice must be invisible");
+    assert.ok(service.tokens.getFeed(feed.id, "u/testuser")!.read_count >= 1, "an MCP read tool call must be counted");
 
     // HTTP /memory shows the same visible set as MCP
     const http = await request(service, "GET", "/memory?scope=default&limit=50", feed.token);

@@ -2463,6 +2463,11 @@ export class Service {
       }
       try {
         const result = tool.handler(args);
+        // 使用证据：feed 面的读工具调用成功后 best-effort 计数。
+        if (feedSlice) {
+          const feed = this.tokens.getFeedByTokenId(session.scope.tokenId);
+          if (feed) { try { this.tokens.noteRead(feed.id); } catch { /* companion */ } }
+        }
         res.writeHead(200, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, result }));
       } catch (err) {
