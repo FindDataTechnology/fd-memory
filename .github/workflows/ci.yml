@@ -45,3 +45,8 @@ jobs:
 
       - name: leak-check
         run: node scripts/leak-check.mjs
+
+      # Two static HTML files, no build step: silent divergence is the failure
+      # mode (one language gains a section/anchor and the other rots).
+      - name: site locale parity
+        run: node scripts/check-site-locales.mjs
