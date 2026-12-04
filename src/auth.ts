@@ -254,7 +254,9 @@ export class TokenStore {
     if (ownerNs.startsWith("u/")) {
       const user = ownerNs.slice(2).split("/")[0];
       if (!user) return false;
-      if (sourceRoot === `u/${user}`) return true;
+      // 比较归一化后的 root key：feed 记录里存的就是 safeSegment 形态，
+      // 直接拿回它重建/校验时必须仍然判为同一个根。
+      if (safeSegment(sourceRoot) === safeSegment(`u/${user}`)) return true;
       // 检查 root_owner 绑定（root_key 经过 safeSegment 规范化）
       const cleanRoot = safeSegment(sourceRoot);
       const bound = this.db.prepare("SELECT 1 FROM root_owner WHERE root_key=? AND owner_user=?").get(cleanRoot, user);

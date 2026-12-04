@@ -127,6 +127,20 @@ test("createFeed: 绑定的 d/ root 可建", () => {
   }
 });
 
+test("createFeed: 记录里归一化的 source_root 可直接复用", () => {
+  const data = tmpData();
+  try {
+    const store = new TokenStore(join(data, "test.db"), "pepper");
+    const slice = normalizeSlice({});
+    const feed = store.createFeed("u/testuser", "u/testuser", "feed1", slice);
+    const stored = store.getFeed(feed.id, "u/testuser")!.source_root;
+    assert.equal(stored, "u-testuser", "stored root key is the safeSegment form");
+    assert.equal(store.canUseRoot("u/testuser", stored), true, "the stored form must still validate");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
 test("listFeeds: 仅列本人根族的所有入口，不含 key", () => {
   const data = tmpData();
   try {
