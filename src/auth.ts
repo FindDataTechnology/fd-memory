@@ -254,7 +254,9 @@ export class TokenStore {
     if (ownerNs.startsWith("u/")) {
       const user = ownerNs.slice(2).split("/")[0];
       if (!user) return false;
-      if (sourceRoot === `u/${user}`) return true;
+      // 比较归一化后的 root key：feed 记录里存的就是 safeSegment 形态，
+      // 直接拿回它重建/校验时必须仍然判为同一个根。
+      if (safeSegment(sourceRoot) === safeSegment(`u/${user}`)) return true;
       // 检查 root_owner 绑定（root_key 经过 safeSegment 规范化）
       const cleanRoot = safeSegment(sourceRoot);
       const bound = this.db.prepare("SELECT 1 FROM root_owner WHERE root_key=? AND owner_user=?").get(cleanRoot, user);
@@ -278,15 +280,18 @@ export class TokenStore {
     const token = "fdm_" + randomBytes(24).toString("hex");
     const tokenId = randomBytes(8).toString("hex");
     const now = new Date().toISOString();
+    // 读面用 rootForKey(source_root) 解析根，root 名是 safeSegment 后的形态；
+    // 存归一化名，feed 读路径才与 person 令牌落到同一棵树。
+    const rootKey = safeSegment(sourceRoot);
     const sliceJson = JSON.stringify(slice);
     this.db.prepare(
       `INSERT INTO feeds (id, owner_ns, source_root, label, slice_json, mode, token_id, created_at, expires_at)
        VALUES (?,?,?,?,?,?,?,?,?)`
-    ).run(id, ownerNs, sourceRoot, label, sliceJson, mode, tokenId, now, expiresAt ?? null);
+    ).run(id, ownerNs, rootKey, label, sliceJson, mode, tokenId, now, expiresAt ?? null);
     // feed token 存入 tokens 表，kind=feed
     this.db.prepare(
       `INSERT INTO tokens (id, kind, namespace, token_hash, created_at, label) VALUES (?,?,?,?,?,?)`
-    ).run(tokenId, "feed", sourceRoot, hash(token, this.pepper), now, `feed:${label}`);
+    ).run(tokenId, "feed", rootKey, hash(token, this.pepper), now, `feed:${label}`);
     return { id, token, tokenId };
   }
 
@@ -320,7 +325,7 @@ export class TokenStore {
   }
 
   rotateFeed(id: string, ownerNs: string): { token: string; tokenId: string } | null {
-    const row = this.db.prepare("SELECT token_id FROM feeds WHERE id=? AND owner_ns=?").get(id, ownerNs) as { token_id: string } | undefined;
+    const row = this.db.prepare("SELECT token_id, source_root FROM feeds WHERE id=? AND owner_ns=?").get(id, ownerNs) as { token_id: string; source_root: string } | undefined;
     if (!row) return null;
     const newToken = "fdm_" + randomBytes(24).toString("hex");
     const newTokenId = randomBytes(8).toString("hex");
@@ -328,7 +333,7 @@ export class TokenStore {
     this.db.prepare("DELETE FROM tokens WHERE id=?").run(row.token_id);
     this.db.prepare(
       `INSERT INTO tokens (id, kind, namespace, token_hash, created_at, label) VALUES (?,?,?,?,?,?)`
-    ).run(newTokenId, "feed", "feed", hash(newToken, this.pepper), now, `feed:rotated`);
+    ).run(newTokenId, "feed", row.source_root, hash(newToken, this.pepper), now, `feed:rotated`);
     this.db.prepare("UPDATE feeds SET token_id=? WHERE id=? AND owner_ns=?").run(newTokenId, id, ownerNs);
     return { token: newToken, tokenId: newTokenId };
   }
@@ -419,8 +424,10 @@ export class TokenStore {
 
   // Feed 关联：通过 tokenId 找到 feed 记录（用于读面接线）
   getFeedByTokenId(tokenId: string): { id: string; slice_json: string } | null {
-    const row = this.db.prepare("SELECT f.id, f.slice_json FROM feeds f WHERE f.token_id=? AND f.disabled_at IS NULL").get(tokenId) as { id: string; slice_json: string } | undefined;
-    return row ?? null;
+    const row = this.db.prepare("SELECT f.id, f.slice_json, f.expires_at FROM feeds f WHERE f.token_id=? AND f.disabled_at IS NULL").get(tokenId) as { id: string; slice_json: string; expires_at: string | null } | undefined;
+    // 过期入口与禁用同形：明确拒绝，绝不返回空块冒充成功。
+    if (!row || (row.expires_at && row.expires_at <= new Date().toISOString())) return null;
+    return { id: row.id, slice_json: row.slice_json };
   }
 
   // 通过 id 获取完整 feed 记录（含 source_root），不校验 owner_ns（用于读面接线）

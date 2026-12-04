@@ -58,7 +58,7 @@ test("rotate 换 token_id 但 id/slice 不变", () => {
   const data = tmpData();
   try {
     const store = new TokenStore(join(data, "test.db"), "pepper");
-    const slice = normalizeSlice({ types: ["session"], budget: 100 });
+    const slice = normalizeSlice({ layers: ["L1"], budget: 100 });
     const feed = store.createFeed("u/testuser", "u/testuser", "feed1", slice);
     const before = store.getFeed(feed.id, "u/testuser")!;
     const rotated = store.rotateFeed(feed.id, "u/testuser")!;
@@ -127,6 +127,20 @@ test("createFeed: 绑定的 d/ root 可建", () => {
   }
 });
 
+test("createFeed: 记录里归一化的 source_root 可直接复用", () => {
+  const data = tmpData();
+  try {
+    const store = new TokenStore(join(data, "test.db"), "pepper");
+    const slice = normalizeSlice({});
+    const feed = store.createFeed("u/testuser", "u/testuser", "feed1", slice);
+    const stored = store.getFeed(feed.id, "u/testuser")!.source_root;
+    assert.equal(stored, "u-testuser", "stored root key is the safeSegment form");
+    assert.equal(store.canUseRoot("u/testuser", stored), true, "the stored form must still validate");
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
 test("listFeeds: 仅列本人根族的所有入口，不含 key", () => {
   const data = tmpData();
   try {
@@ -150,14 +164,14 @@ test("updateFeed: 改 label 和 slice", () => {
   const data = tmpData();
   try {
     const store = new TokenStore(join(data, "test.db"), "pepper");
-    const slice1 = normalizeSlice({ types: ["session"] });
+    const slice1 = normalizeSlice({ layers: ["L1"] });
     const feed = store.createFeed("u/testuser", "u/testuser", "feed1", slice1);
-    const slice2 = normalizeSlice({ types: ["note"], budget: 200 });
+    const slice2 = normalizeSlice({ layers: ["L1"], budget: 200 });
     const ok = store.updateFeed(feed.id, "u/testuser", { label: "new-label", slice: slice2 });
     assert.equal(ok, true);
     const updated = store.getFeed(feed.id, "u/testuser")!;
     assert.equal(updated.label, "new-label");
-    assert.ok(updated.slice_json.includes("note"));
+    assert.ok(updated.slice_json.includes("L1"));
     assert.ok(updated.slice_json.includes("200"));
   } finally {
     rmSync(data, { recursive: true, force: true });

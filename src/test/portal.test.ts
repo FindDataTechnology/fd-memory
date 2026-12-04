@@ -295,11 +295,8 @@ test("view-feeds section contains create form with all slice fields", () => {
   assert.match(html, /<input[^>]*id="feed-label"/, "must have feed-label input");
   // layers 多选
   assert.match(html, /<select[^>]*id="feed-layers"[^>]*multiple/, "must have feed-layers multi-select");
-  assert.ok(html.includes('value="memory"'), "layers must include memory");
-  assert.ok(html.includes('value="distill"'), "layers must include distill");
-  assert.ok(html.includes('value="handoff"'), "layers must include handoff");
-  // types 输入
-  assert.match(html, /<input[^>]*id="feed-types"/, "must have feed-types input");
+  assert.ok(html.includes('value="L1"'), "layers must include L1");
+  assert.ok(html.includes('value="L2"'), "layers must include L2");
   // projects 输入
   assert.match(html, /<input[^>]*id="feed-projects"/, "must have feed-projects input");
   // min_tier 下拉（缺省 stable）

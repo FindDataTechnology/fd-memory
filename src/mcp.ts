@@ -103,11 +103,16 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
   // root (null = no project filter), preserving the v1 face.
   // Feed scope: if slice has projects, use those instead of grants-based union
   function readProjects(target: unknown): { projects: string[] | null; error?: ToolResult } {
-    if (sliceProjects && sliceProjects.length > 0) {
-      // Feed scope: return slice projects (filtered by grants)
-      const allowed = sliceProjects.filter(p => may(p, "r"));
-      if (allowed.length === 0) return { projects: [], error: err("no_accessible_partition") };
-      return { projects: allowed };
+    // Feed scope: the slice IS the effective view. grants.allows is false for
+    // feed keys by construction, so filtering the slice through it would empty
+    // every read; the slice was already narrowed at creation by the root owner.
+    if (feedSlice) {
+      const t = target === undefined || target === null || target === "" ? null : String(target);
+      if (sliceProjects && sliceProjects.length > 0) {
+        if (t !== null && !sliceProjects.includes(t)) return { projects: [], error: err("forbidden_partition", { partition: t }) };
+        return { projects: t !== null ? [t] : sliceProjects };
+      }
+      return { projects: t !== null ? [t] : null };
     }
     if (target === undefined || target === null || target === "") {
       if (scope.kind === "person") return { projects: null };
