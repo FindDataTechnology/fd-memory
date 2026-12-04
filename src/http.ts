@@ -2000,6 +2000,29 @@ export class Service {
       return void res.end(JSON.stringify({ root: ownRoot, reads, total: reads.length }));
     }
 
+    // ── /memory/shared/grants (team-to-team-memory-sharing task 3.1, owner side).
+    //
+    // "Which roots currently hold a grant on mine." Same ownership proof as the
+    // reads audit: the caller's own root is the one being asked about, so there
+    // is no `from` param. Fleet roots (d-) require the paas-signed assertion.
+    if (path === "/memory/shared/grants" && req.method === "GET") {
+      const ownRoot = namespaceParts(scope.namespace).rootKey;
+      if (ownRoot.startsWith("d-")) {
+        const assertion = String(url.searchParams.get("assertion") ?? "");
+        const check = checkFleetOwnerAssertion(assertion, ownRoot.slice(2), this.opts.env ?? process.env);
+        if (!check.ok) {
+          res.writeHead(403, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: check.error, hint: "team grants require a paas-signed fleet-owner assertion (FD_MEMORY_GATEWAY_SECRET)" }));
+        }
+      } else if (!ownRoot.startsWith("u-")) {
+        res.writeHead(403, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "owner_root_only" }));
+      }
+      const grants = this.rootForKey(ownRoot).db.shareGrants();
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ root: ownRoot, grants, total: grants.length }));
+    }
+
     if (path === "/memory/promotions/classify" && req.method === "GET") {
       const rr = promoRoot();
       const root = rr.root;

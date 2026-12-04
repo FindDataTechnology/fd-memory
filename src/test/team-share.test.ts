@@ -249,3 +249,34 @@ test("team owner audit rejected with cross-fleet assertion", async () => {
     assert.equal((await r.json() as { error: string }).error, "assertion_root_mismatch");
   } finally { await close(); }
 });
+
+test("team owner can list current grants via /memory/shared/grants with assertion", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    seedFleet(svc, "fleetA");
+    const owner = svc.tokens.mint("deployment", "d/fleetA/agentA").token;
+    await grant(base, owner, { reader: "d-fleetB", assertion: assertion("fleetA") });
+
+    const res = await fetch(`${base}/memory/shared/grants?assertion=${assertion("fleetA")}`, { headers: json(owner) });
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { grants: Array<{ reader_root: string }> };
+    assert.deepEqual(body.grants.map((g) => g.reader_root), ["d-fleetB"]);
+
+    // A reader lists nothing: its own root holds no grants outbound.
+    const reader = svc.tokens.mint("deployment", "d/fleetB/agentB").token;
+    const own = await fetch(`${base}/memory/shared/grants`, { headers: json(reader) });
+    assert.equal(own.status, 403);
+    assert.equal((await own.json() as { error: string }).error, "assertion_required");
+  } finally { await close(); }
+});
+
+test("team owner grant list rejected without a valid assertion", async () => {
+  const { svc, base, close } = await boot();
+  try {
+    seedFleet(svc, "fleetA");
+    const owner = svc.tokens.mint("deployment", "d/fleetA/agentA").token;
+    const r = await fetch(`${base}/memory/shared/grants`, { headers: json(owner) });
+    assert.equal(r.status, 403);
+    assert.equal((await r.json() as { error: string }).error, "assertion_required");
+  } finally { await close(); }
+});
