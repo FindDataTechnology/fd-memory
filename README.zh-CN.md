@@ -1,6 +1,6 @@
 # 永忆（YongYi）
 
-> **属于 [寻数 Base 线](https://www.finddatatech.cloud/products/base)** — 功能完备的智能体工作台——在网页、桌面与私有部署中组合、管理、迭代并分享你的 AI 工作。
+> **属于 [寻数·壹座 Base 线](https://www.finddatatech.cloud/products/base)** — 功能完备的智能体工作台——在网页、桌面与私有部署中组合、管理、迭代并分享你的 AI 工作。<!-- leak-check:allow 壹座 是公开姊妹站品牌（maintainer 96c71e9） -->
 >
 > [English](README.md) · [简体中文](README.zh-CN.md)
 
