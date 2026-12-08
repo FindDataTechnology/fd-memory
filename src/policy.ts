@@ -56,7 +56,7 @@ export type SchemaKey = (typeof SCHEMA_KEYS)[number];
  * validate a declaration without importing SQLite; db.ts asserts the two agree
  * at load.
  */
-export const DOMAIN_KEY_VOCABULARY = ["instrument", "party", "case_no", "supplier", "sku"] as const;
+export const DOMAIN_KEY_VOCABULARY = ["instrument", "party", "case_no", "supplier", "sku", "wave", "change"] as const;
 export type DomainKey = (typeof DOMAIN_KEY_VOCABULARY)[number];
 
 /**

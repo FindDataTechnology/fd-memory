@@ -196,6 +196,8 @@ export class RootDb {
     { key: "case_no", domain: "lex" },
     { key: "supplier", domain: "erp" },
     { key: "sku", domain: "erp" },
+    { key: "wave", domain: "dev" },
+    { key: "change", domain: "dev" },
   ];
 
   /**
