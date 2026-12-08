@@ -25,6 +25,14 @@ export interface GrantCheck {
   allows(ns: string, mode: "r" | "rw"): boolean;
 }
 
+// The pack declaration's access axes, resolved for this session (pack-memory-
+// scope-runtime). Both are optional: undeclared = legacy behaviour. Supplied by
+// the HTTP layer from the same `memory_policy` row the process/schema axes use.
+export interface WritePolicy {
+  home?: "fleet" | "member" | "person";
+  authority?: "private" | "shared";
+}
+
 // Layer is derived, never stored: observation→L0, fact/experience→L2, the
 // rest (handoff/note/session) →L1. sources ride L2 rows only.
 function layerOf(type: string): "L0" | "L1" | "L2" {
@@ -69,7 +77,7 @@ function err(code: string, extra: Record<string, unknown> = {}): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify({ error: code, ...extra }) }], isError: true };
 }
 
-export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice): McpTool[] {
+export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice, policy?: WritePolicy): McpTool[] {
   const { project: baseProject } = namespaceParts(scope.namespace);
   const isDeploy = scope.kind === "deployment" || scope.kind === "pod";
   const packNs = isDeploy ? "d/" + namespaceParts(scope.namespace).rootKey.slice(2) : null;
@@ -138,8 +146,43 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
 
   // The single partition a write lands in. Default = own; a pod's default is
   // shared (it has no own).
+  //
+  // Two declaration-driven branches (pack-memory-scope-runtime):
+  //  · `store.home` picks the default partition when the caller omitted target.
+  //    It only names a store; the root is still the token's own, so `person` is
+  //    reachable only from a person token and `fleet`/`member` only from a
+  //    deployment token — a mismatch is refused, never silently rewritten.
+  //  · `write.authority: private` refuses target=shared (403). Undeclared keeps
+  //    the legacy grant-based rule exactly.
+  function authorityDenied(): ToolResult {
+    return err("memory_write_authority_denied", {
+      authority: policy!.authority,
+      hint: "this pack declares write.authority=private: conclusions land in your own area. Write without target (or target='own'); target='shared' is for roles that declare authority=shared.",
+    });
+  }
   function writeProject(target: unknown): { project?: string; error?: ToolResult } {
     const t = target === undefined || target === null || target === "" ? null : String(target);
+    // A declared home only closes the DEFAULT (omitted target). An explicit
+    // target is the caller's decision and wins; home never widens what grants
+    // allow (may() still checks), and a family mismatch is refused, not degraded.
+    if (t === null && policy?.home) {
+      const home = policy.home;
+      if (home === "fleet") {
+        if (!isDeploy) return { error: err("memory_home_token_mismatch", { home, token: scope.kind, hint: "store.home=fleet resolves to the pack's shared area; only a deployment/pod token has one" }) };
+        if (policy.authority === "private") return { error: authorityDenied() };
+        if (!may("shared", "rw")) return { error: err("forbidden_partition", { partition: "shared" }) };
+        return { project: "shared" };
+      }
+      if (home === "member") {
+        if (ownProject == null) return { error: err("memory_home_token_mismatch", { home, token: scope.kind, hint: "store.home=member resolves to this member's own area; a pod/person token has no member project" }) };
+        if (!may(ownProject, "rw")) return { error: err("forbidden_partition", { partition: "own" }) };
+        return { project: ownProject };
+      }
+      // person
+      if (scope.kind !== "person") return { error: err("memory_home_token_mismatch", { home, token: scope.kind, hint: "store.home=person resolves to the owner's person root; only a person token can reach it" }) };
+      if (!may(ownProject!, "rw")) return { error: err("forbidden_partition", { partition: "own" }) };
+      return { project: ownProject! };
+    }
     if (t === null || t === "own") {
       if (t === "own" && ownProject == null) return { error: err("pod_token_has_no_own_partition") };
       if (ownProject != null && may(ownProject, "rw")) return { project: ownProject };
@@ -148,6 +191,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
     }
     if (t === "shared") {
       if (!isDeploy) return { error: err("shared_is_deployment_pack_only", SHARED_HINT) };
+      if (policy?.authority === "private") return { error: authorityDenied() };
       if (!may("shared", "rw")) return { error: err("forbidden_partition", { partition: "shared" }) };
       return { project: "shared" };
     }

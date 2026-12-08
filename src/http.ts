@@ -2560,7 +2560,23 @@ export class Service {
       // successful note/handoff write marks the project pending — the
       // isDistillableRoot gate and FD_MEMORY_DISTILL_U switch apply inside.
       this.distill.notifyCapture(rootKey, project, [{ event: "session-end" }]);
-    }, feedSlice);
+    }, feedSlice, {
+      // pack-memory-scope-runtime: `store.home` / `write.authority` ride the
+      // same memory_policy row the process/schema axes use. Project scope
+      // (agent) overrides root scope (pack); undeclared stays undefined=legacy.
+      ...(() => {
+        const proj = namespaceParts(session.scope.namespace).project;
+        const rootDoc = session.root.db.getMemoryPolicy("root");
+        const projDoc = proj && proj !== "root" ? session.root.db.getMemoryPolicy(proj) : {};
+        const pick = (k: "home" | "authority") => projDoc[k] ?? rootDoc[k];
+        const home = pick("home");
+        const authority = pick("authority");
+        return {
+          ...(home === "fleet" || home === "member" || home === "person" ? { home } : {}),
+          ...(authority === "private" || authority === "shared" ? { authority } : {}),
+        };
+      })(),
+    });
 
     if (msg.method === "tools/list") {
       res.writeHead(200, { "content-type": "application/json" });

@@ -44,6 +44,29 @@ export type ProcessKey = (typeof PROCESS_KEYS)[number];
 export const SCHEMA_KEYS = ["key_by", "domain"] as const;
 export type SchemaKey = (typeof SCHEMA_KEYS)[number];
 
+// ── access axes (pack-memory-scope-runtime) ─────────────────────────────────
+//
+// `store.home` and `write.authority` were "author-side" axes with no runtime
+// consumer: a pack could declare them and fd-memory would neither land pages in
+// the declared partition nor refuse a shared write. These two sub-keys give the
+// declaration a channel through the SAME policy row the process/schema axes use
+// (the pack compiler writes it at root scope; project scope overrides), and the
+// MCP write path reads them.
+//
+// Still strictly an enum: `home` names WHICH store, never an address. The root
+// is resolved from the token's identity, so a distributable pack that could name
+// a path could write into someone else's store — the boundary is enforced at
+// validation, not at use.
+export const STORE_HOMES = ["fleet", "member", "person"] as const;
+export type StoreHome = (typeof STORE_HOMES)[number];
+export const WRITE_AUTHORITIES = ["private", "shared"] as const;
+export type WriteAuthority = (typeof WRITE_AUTHORITIES)[number];
+export const ACCESS_KEYS = ["home", "authority"] as const;
+export type AccessKey = (typeof ACCESS_KEYS)[number];
+
+/** Shapes that mean "an address" (same hint as fd-agent-graph's memory_decl). */
+const ADDRESS_HINT = /(\/|\\|:\/\/|^[du]-|\.sqlite\b|\.db\b)/;
+
 /**
  * The closed domain-key vocabulary (add-memory-schema-axis).
  *
@@ -74,7 +97,7 @@ export type DomainKey = (typeof DOMAIN_KEY_VOCABULARY)[number];
  * said the opposite — declaring a sub-key executed because another repo's
  * vocabulary said so is precisely the drift this file is written against.
  */
-export const EXECUTED_SUBKEYS: ReadonlySet<string> = new Set(["distill", "key_by"]);
+export const EXECUTED_SUBKEYS: ReadonlySet<string> = new Set(["distill", "key_by", "home", "authority"]);
 
 /** Platform defaults. Authority has none; process defaults live here. */
 export const PLATFORM_DEFAULTS: Partial<Record<PolicySubkey, string | number>> = {
@@ -89,7 +112,9 @@ export interface PolicyError {
   message: string;
 }
 
-export type PolicyDoc = Partial<Record<ProcessKey, string | number>> & Partial<Record<SchemaKey, string>>;
+export type PolicyDoc = Partial<Record<ProcessKey, string | number>> &
+  Partial<Record<SchemaKey, string>> &
+  Partial<Record<AccessKey, string>>;
 
 export type NormalizeResult =
   | { ok: true; doc: PolicyDoc }
@@ -186,6 +211,39 @@ export function normalizePolicyPartial(raw: unknown, where = "process"): Partial
       doc.promote_after = value;
       continue;
     }
+    if (key === "home") {
+      if (typeof value !== "string") {
+        errors.push({ key: path, code: "policy_home_invalid", message: `${path} must be one of ${JSON.stringify([...STORE_HOMES])}` });
+        continue;
+      }
+      if (!(STORE_HOMES as readonly string[]).includes(value) && ADDRESS_HINT.test(value)) {
+        // An address is not a typo — say so, so the refusal reads as a boundary.
+        errors.push({
+          key: path,
+          code: "policy_home_addressed",
+          message: `${path} = ${JSON.stringify(value)} looks like an address; a declaration may only name which store (${JSON.stringify([...STORE_HOMES])}). The root is resolved from identity, because a distributable pack that can name an address can write into someone else's store`,
+        });
+        continue;
+      }
+      if (!(STORE_HOMES as readonly string[]).includes(value)) {
+        errors.push({ key: path, code: "policy_home_invalid", message: `${path} must be one of ${JSON.stringify([...STORE_HOMES])} (got ${JSON.stringify(value)})` });
+        continue;
+      }
+      doc.home = value;
+      continue;
+    }
+    if (key === "authority") {
+      if (typeof value !== "string" || !(WRITE_AUTHORITIES as readonly string[]).includes(value)) {
+        errors.push({
+          key: path,
+          code: "policy_authority_invalid",
+          message: `${path} must be one of ${JSON.stringify([...WRITE_AUTHORITIES])} — this is write authority, not a storage location (locations live on home)`,
+        });
+        continue;
+      }
+      doc.authority = value;
+      continue;
+    }
     // cold_after_days
     if (!isInt(value) || value < 0) {
       errors.push({
@@ -222,10 +280,10 @@ export interface PolicyRow {
   executed: boolean;
 }
 
-export type PolicyRowMap = Record<ProcessKey | SchemaKey, PolicyRow>;
+export type PolicyRowMap = Record<ProcessKey | SchemaKey | AccessKey, PolicyRow>;
 
 /** Every sub-key this face reports, in the canonical order the row table renders. */
-export const POLICY_SUBKEYS = [...PROCESS_KEYS, ...SCHEMA_KEYS] as const;
+export const POLICY_SUBKEYS = [...PROCESS_KEYS, ...SCHEMA_KEYS, ...ACCESS_KEYS] as const;
 export type PolicySubkey = (typeof POLICY_SUBKEYS)[number];
 
 /**
@@ -234,8 +292,10 @@ export type PolicySubkey = (typeof POLICY_SUBKEYS)[number];
  * pack compiler already send — splitting it into per-axis objects here would
  * change the wire format for a cosmetic reason.
  */
-export function axisOfSubkey(sub: PolicySubkey): "process" | "schema" {
-  return (PROCESS_KEYS as readonly string[]).includes(sub) ? "process" : "schema";
+export function axisOfSubkey(sub: PolicySubkey): "process" | "schema" | "access" {
+  if ((PROCESS_KEYS as readonly string[]).includes(sub)) return "process";
+  if ((SCHEMA_KEYS as readonly string[]).includes(sub)) return "schema";
+  return "access";
 }
 
 /**
