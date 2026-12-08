@@ -163,6 +163,10 @@ test("the domain vocabulary is closed and answers membership correctly", () => {
   }
   assert.equal(RootDb.isDomainKey("portfolio_id"), false, "an invented key must not be a domain key");
   assert.equal(RootDb.domainOfKey("portfolio_id"), null);
+  assert.deepEqual(
+    RootDb.DOMAIN_KEYS.filter((d) => d.domain === "dev"),
+    [{ key: "wave", domain: "dev" }, { key: "change", domain: "dev" }],
+  );
 });
 
 // An already-migrated database must still get the indexes. The two older
