@@ -2,6 +2,7 @@ tasks:
   - id: "1.1"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: memory-recall-bench
     files:
       - src/bench/memory-bench.ts
@@ -16,6 +17,7 @@ tasks:
   - id: "1.2"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: memory-recall-bench
     needs: ["1.1"]
     files:

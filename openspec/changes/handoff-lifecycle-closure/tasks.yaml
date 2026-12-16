@@ -2,6 +2,7 @@ tasks:
   - id: "1.1"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: handoff-lifecycle-closure
     files:
       - src/mcp.ts
