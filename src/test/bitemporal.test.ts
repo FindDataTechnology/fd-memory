@@ -270,3 +270,73 @@ test("readPageNeighbors: one hop via shared entity; superseded neighbour resolve
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test("readPageNeighbors: a longer supersede chain resolves to the newest live page and via lists every hop", () => {
+  const { dir, path } = tmpDb();
+  try {
+    const db = new RootDb(path);
+    // c -> (shared entity) b1 -> b2 -> b3 (live). Only b1 carries the shared
+    // key; b2/b3 rewrite the body with other text, so the reader MUST follow
+    // supersede edges to reach the live page rather than giving up at b1.
+    db.indexPage("default", "default/notes/c.md", "note", "笔记 C", "见 memory-bitemporal-links 的链接面");
+    db.indexPage("default", "default/notes/b1.md", "note", "笔记 B1", "实现 memory-bitemporal-links 写路径");
+    db.indexPage("default", "default/notes/b2.md", "note", "笔记 B2", "第二版正文，已换主题", { supersedes: ["b1"] });
+    db.indexPage("default", "default/notes/b3.md", "note", "笔记 B3", "第三版正文", { supersedes: ["b2"] });
+
+    const fromC = db.readPageNeighbors("default/notes/c.md");
+    assert.deepEqual(fromC.map((n) => n.path), ["default/notes/b3.md"], `resolves to the newest live page B3, got ${fromC.map((n) => n.path).join(",")}`);
+    assert.deepEqual(fromC[0].via, ["default/notes/b1.md", "default/notes/b2.md"], "via lists each hop in order");
+    db.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("readPageNeighbors: a cyclic supersede chain terminates (visited guard) instead of hanging", () => {
+  const { dir, path } = tmpDb();
+  try {
+    const db = new RootDb(path);
+    // The write path cannot author a cycle (a rewrite drops the edge), so
+    // inject one directly: x is retired by y and y by x. The walk must stop
+    // at the first repeat, not loop to its hop bound or spin forever.
+    db.indexPage("default", "default/notes/c.md", "note", "笔记 C", "见 memory-bitemporal-links 的链接面");
+    db.indexPage("default", "default/notes/x.md", "note", "笔记 X", "实现 memory-bitemporal-links 写路径");
+    db.indexPage("default", "default/notes/y.md", "note", "笔记 Y", "无关正文");
+    const t = new Date().toISOString();
+    const ins = db.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,0)");
+    ins.run("x", "default/notes/y.md", "default", t);
+    ins.run("y", "default/notes/x.md", "default", t);
+
+    const fromC = db.readPageNeighbors("default/notes/c.md");
+    assert.equal(fromC.length, 1, "one resolved neighbour, not a flood of cycle hops");
+    assert.ok(["default/notes/x.md", "default/notes/y.md"].includes(fromC[0].path), `resolved target is inside the cycle, got ${fromC[0].path}`);
+    assert.ok(fromC[0].via.length <= 1, `the visited guard stops after the first repeat, got via=${JSON.stringify(fromC[0].via)}`);
+    db.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("as_of cuts the observation leg of search too: an observation recorded after the instant is invisible", () => {
+  const { dir, path } = tmpDb();
+  try {
+    const db = new RootDb(path);
+    // Observations are the synthesized `project/session/event` rows the query
+    // face merges in. A page-free probe keeps the assertion on the obs leg:
+    // the query matches only observation summaries.
+    db.addObservation({ session_id: "s1", agent: "a", event: "probe", tool: null, summary: "zebronics early note", created_at: "2026-01-01T00:00:00.000Z", project: "default" });
+    db.addObservation({ session_id: "s1", agent: "a", event: "probe", tool: null, summary: "zebronics late note", created_at: "2026-03-01T00:00:00.000Z", project: "default" });
+
+    const atFeb = db.searchPages("zebronics", 20, null, undefined, undefined, { asOf: "2026-02-01T00:00:00.000Z" });
+    const earlyOnly = atFeb.filter((r) => r.type === "observation").map((r) => String(r.path));
+    assert.equal(earlyOnly.length, 1, `only the early observation is visible at Feb, got ${JSON.stringify(earlyOnly)}`);
+    assert.ok(earlyOnly[0].includes("s1/probe"), `the surviving row is the early one, got ${earlyOnly[0]}`);
+
+    // Negative: no as_of keeps both observations (pre-bitemporal behaviour).
+    const plain = db.searchPages("zebronics", 20).filter((r) => r.type === "observation");
+    assert.equal(plain.length, 2, "no as_of → both observations visible");
+    db.db.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -1340,14 +1340,17 @@ export class RootDb {
     // synthetic path carries the project prefix so a multi-project root (v2)
     // cannot conflate one member's observations with another's.
     const pfo = projectFilterSql(projects, "project");
+    // An as-of view must not surface observations recorded after the instant.
+    const obsClause = pfo.clause + (opts?.asOf ? " AND created_at <= ?" : "");
+    const obsArgs = opts?.asOf ? [...pfo.args, opts.asOf] : pfo.args;
     const obs = (
       this.db
         .prepare(
           `SELECT project || '/' || session_id || '/' || event AS path, coalesce(tool, event) AS title, project, 'observation' AS type, '[]' AS sources, NULL AS metadata,
              substr(summary, max(1, instr(lower(summary), lower(?)) - 40), 120) AS snippet, COUNT(*) OVER () AS _total
-           FROM observations WHERE (summary LIKE ? OR tool LIKE ?)${pfo.clause} LIMIT ${Math.max(1, limit | 0)}`,
+           FROM observations WHERE (summary LIKE ? OR tool LIKE ?)${obsClause} LIMIT ${Math.max(1, limit | 0)}`,
         )
-        .all(query, `%${query}%`, `%${query}%`, ...pfo.args) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
+        .all(query, `%${query}%`, `%${query}%`, ...obsArgs) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
     );
     if (meta) meta.total = pagesTotal + (obs.length ? Number(obs[0]._total ?? obs.length) : 0);
 
