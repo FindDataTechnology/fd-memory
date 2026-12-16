@@ -81,6 +81,20 @@ export function handoffAge(createdAt: string, nowMs: number, ttlHours: number): 
   return { age_hours: ageHours, stale: ageHours > ttlHours };
 }
 
+// Bitemporal read selector (memory-bitemporal-links 1.2): `as_of` names an ISO
+// instant; normalizing through Date lets a caller's offset-suffixed string
+// compare chronologically against the stored ISO columns. An unparseable value
+// is a named error — silently reading "today" would answer a different
+// question than the one asked.
+function asOfOf(raw: unknown): { asOf?: string; error?: ToolResult } {
+  if (raw === undefined || raw === null || raw === "") return {};
+  const d = new Date(String(raw));
+  if (Number.isNaN(d.getTime())) {
+    return { error: err("invalid_as_of", { value: String(raw), hint: "pass an ISO-8601 instant, e.g. 2026-12-01T00:00:00Z" }) };
+  }
+  return { asOf: d.toISOString() };
+}
+
 export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice): McpTool[] {
   const { project: baseProject } = namespaceParts(scope.namespace);
   const isDeploy = scope.kind === "deployment" || scope.kind === "pod";
@@ -445,6 +459,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           limit: { type: "number" },
           filter: FILTER_SCHEMA,
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
+          as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge. Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
           ...targetProps,
         },
         required: ["q"],
@@ -454,11 +469,13 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         if (r.error) return r.error;
         const f = readFilter(args);
         if (f.error) return f.error;
+        const a = asOfOf(args.as_of);
+        if (a.error) return a.error;
         const cap = clampListLimit(args.limit);
         const meta: { total?: number } = {};
         // `_total` is the window-function count from the same statement (see
         // StoreDb.searchPages): the true match count, not the page size.
-        const results = root.db.searchPages(String(args.q), cap, r.projects, f.filter, meta, { includeSuperseded: args.include_superseded === true }).map((row) => {
+        const results = root.db.searchPages(String(args.q), cap, r.projects, f.filter, meta, { includeSuperseded: args.include_superseded === true, ...(a.asOf ? { asOf: a.asOf } : {}) }).map((row) => {
           const { _total, ...rest } = row as typeof row & { _total?: number };
           void _total;
           return {
@@ -482,6 +499,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           limit: { type: "number" },
           filter: FILTER_SCHEMA,
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
+          as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge (observations likewise cut at that time). Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
           ...targetProps,
         },
       },
@@ -490,6 +508,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         if (r.error) return r.error;
         const f = readFilter(args);
         if (f.error) return f.error;
+        const a = asOfOf(args.as_of);
+        if (a.error) return a.error;
         const limit = clampListLimit(args.limit);
         const filter = f.filter ?? {};
         // L0 rows are observations, not pages: the pages leg drops for an
@@ -497,7 +517,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         const layer = (args.filter as { layer?: string } | undefined)?.layer;
         const pagesMeta: { total?: number } = {};
         const obsMeta: { total?: number } = {};
-        const pages = layer === "L0" ? [] : root.db.recentPages(limit, r.projects, filter, pagesMeta, { includeSuperseded: args.include_superseded === true }).map((p) => {
+        const pages = layer === "L0" ? [] : root.db.recentPages(limit, r.projects, filter, pagesMeta, { includeSuperseded: args.include_superseded === true, ...(a.asOf ? { asOf: a.asOf } : {}) }).map((p) => {
           const { _total, ...rest } = p as typeof p & { _total?: number };
           void _total;
           return {
@@ -508,9 +528,12 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             ...(p.metadata ? { metadata: parseMetadata(p.metadata) } : {}),
           };
         });
+        // An as-of view must not surface observations recorded after the
+        // instant; when the caller also passed an `until`, the earlier one wins.
+        const obsUntil = a.asOf && (filter.until == null || a.asOf < filter.until) ? a.asOf : filter.until;
         const observations = layer === "L2" || layer === "L1"
           ? []
-          : root.db.recentObservations(limit, r.projects, filter.since, filter.until, obsMeta).map((o) => {
+          : root.db.recentObservations(limit, r.projects, filter.since, obsUntil, obsMeta).map((o) => {
             const { _total, ...rest } = o as typeof o & { _total?: number };
             void _total;
             return { ...rest, source: sourceOf(o.project), layer: "L0" as const };
@@ -530,6 +553,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           path: { type: "string" },
           offset: { type: "number", description: "Byte offset to continue from (the previous response's next_offset)." },
           limit_bytes: { type: "number", description: `Max body bytes for this read (default and max ${READ_BODY_MAX_BYTES}).` },
+          with_links: { type: "boolean", description: "Also return this page's one-hop neighbours via shared entities (change names, PR numbers, paths, handoff ids). A neighbour that was itself superseded resolves forward to the live page and names the hop in `via`." },
+          as_of: { type: "string", description: "ISO instant to resolve the link walk at (only meaningful with with_links)." },
         },
         required: ["path"],
       },
@@ -537,6 +562,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         const rel = String(args.path);
         const seg = rel.split(/[\\/]/)[0];
         if (!seg || !may(seg, "r")) return err("forbidden_project");
+        const a = asOfOf(args.as_of);
+        if (a.error) return a.error;
         const page = root.readPageByRel(rel);
         if (!page) return err("not_found");
         // forgotten_at is the store's one definition of "withdrawn" (forgetPage /
@@ -566,6 +593,9 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           body,
           source: sourceOf(seg),
           ...(partial ? { truncated: true, total_bytes: total, offset: start, next_offset: end < total ? end : null } : {}),
+          // One-hop link walk (memory-bitemporal-links 2.2). Opt-in, so the
+          // pre-existing read stays byte-identical.
+          ...(args.with_links === true ? { links: root.db.readPageNeighbors(rel, a.asOf ? { asOf: a.asOf } : undefined) } : {}),
         });
       },
     },

@@ -79,6 +79,18 @@ export interface PageFilter {
   min_tier?: "stable" | "draft" | "canonical";
 }
 
+// Bitemporal read options (memory-bitemporal-links 1.2). `asOf` is a
+// normalized ISO-8601 instant (`Date#toISOString` upstream in mcp.ts) so the
+// text comparison against the stored ISO columns is chronological: the reader
+// sees the store as it stood at that moment — pages written by then
+// (`updated_at <= as_of`) and not yet retired by a supersede edge
+// (`superseded_at <= as_of`). Absent = today's view, byte-identical to the
+// pre-bitemporal behaviour.
+export interface TemporalReadOpts {
+  includeSuperseded?: boolean;
+  asOf?: string;
+}
+
 function projectFilterSql(projects: string[] | null, column: string): { clause: string; args: string[] } {
   if (!projects || projects.length === 0) return { clause: "", args: [] };
   return { clause: ` AND ${column} IN (SELECT value FROM json_each(?))`, args: [JSON.stringify(projects)] };
@@ -136,8 +148,74 @@ export function pageFilterSql(filter: PageFilter | undefined, projects: string[]
   return { clause: clause + mf.clause, args: [...args, ...mf.args] };
 }
 
+export interface LinkEntity {
+  kind: "change" | "pr" | "path" | "handoff";
+  key: string;
+}
+
+const UUID_TEST_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const CHANGE_KEY_RE = /(?<![A-Za-z0-9_./-])[a-z][a-z0-9]*(?:-[a-z0-9]+){2,}(?![A-Za-z0-9_./-])/g;
+const PR_KEY_RE = /\bPR\s*#?\s*(\d+)\b/gi;
+const BACKTICK_RE = /`([^`\n]+)`/g;
+const HANDOFF_UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
+const HANDOFF_SHORT_RE = /\bhandoff[\s:_-]+([0-9a-f]{8})(?![0-9a-f-])/gi;
+
+function looksLikeBacktickPath(raw: string): boolean {
+  if (!raw || raw.length > 300 || /\s/.test(raw)) return false;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(raw)) return false;
+  if (raw.startsWith("#") || raw.startsWith("-")) return false;
+  if (!/[A-Za-z0-9]/.test(raw)) return false;
+  return raw.includes("/") || /\.[A-Za-z0-9]{1,8}$/.test(raw);
+}
+
+/**
+ * Extract the durable entity keys a page can be linked by
+ * (memory-bitemporal-links 2.1): change names, PR numbers, backtick paths and
+ * handoff ids. Pure and deterministic so the write path and tests share one
+ * definition; the same key in two pages is what creates a page_link.
+ */
+export function extractLinkEntities(title: string, body: string): LinkEntity[] {
+  const text = `${title ?? ""}\n${body ?? ""}`;
+  const seen = new Set<string>();
+  const out: LinkEntity[] = [];
+  const add = (kind: LinkEntity["kind"], key: string) => {
+    const id = `${kind}\u0000${key}`;
+    if (!key || seen.has(id)) return;
+    seen.add(id);
+    out.push({ kind, key });
+  };
+
+  // Backtick paths first (their internal hyphens/slashes must not leak into
+  // change-name matches, and the boundary class below already excludes / . -).
+  for (const m of text.matchAll(BACKTICK_RE)) {
+    let candidate = m[1].trim();
+    while (candidate.startsWith("./")) candidate = candidate.slice(2);
+    if (looksLikeBacktickPath(candidate)) add("path", candidate);
+  }
+  // Change names: kebab-case with >=3 segments (openspec change names), not a
+  // UUID and not inside a path.
+  for (const m of text.matchAll(CHANGE_KEY_RE)) {
+    const token = m[0];
+    if (UUID_TEST_RE.test(token)) continue;
+    const segs = token.split("-");
+    if (segs.length < 3 || segs.length > 5 || token.length > 64) continue;
+    add("change", token);
+  }
+  for (const m of text.matchAll(PR_KEY_RE)) {
+    add("pr", `PR #${Number(m[1])}`);
+  }
+  for (const m of text.matchAll(HANDOFF_UUID_RE)) {
+    add("handoff", m[0].toLowerCase());
+  }
+  for (const m of text.matchAll(HANDOFF_SHORT_RE)) {
+    add("handoff", m[1].toLowerCase());
+  }
+  return out;
+}
+
 export class RootDb {
   readonly db: DatabaseSync;
+  private bulkReindexing = false;
 
   /**
    * Schema version this build expects. Bump it whenever migrate() adds a step
@@ -166,7 +244,15 @@ export class RootDb {
   // storage-growth). Existing databases must be rebuilt once so the FTS index
   // and `pages.rowid` line up and page rewrites can use FTS5's O(log n) 'delete'
   // command instead of a full-scan `DELETE ... WHERE path=?`.
-  static readonly SCHEMA_VERSION = 9;
+  // 10 — superseded_edges becomes bitemporal: superseded_at + backfilled
+  // (memory-bitemporal-links 1.1). Fourth time the same trap applies: the
+  // ALTER TABLE guards below are idempotent, but only the version bump makes
+  // them run on a database that already carries the stored version 9.
+  // 11 — page_links table for shared-entity page links (memory-bitemporal-links
+  // 2.1). Fifth time the same trap applies: CREATE TABLE IF NOT EXISTS is not a
+  // trigger, so only the version bump makes migrate() run on a database that
+  // already carries the stored version 10.
+  static readonly SCHEMA_VERSION = 11;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -502,9 +588,22 @@ export class RootDb {
       -- project never matched an edge and kept injecting the retired page.
       CREATE TABLE IF NOT EXISTS superseded_edges (
         superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
+        superseded_at TEXT, backfilled INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (superseded_id, project)
       );
       CREATE INDEX IF NOT EXISTS superseded_edges_by ON superseded_edges(by_path);
+      -- Page-to-page links (memory-bitemporal-links 2.1). One row per directed
+      -- (from, to, relation, evidence): evidence is the shared entity key
+      -- (change name / PR number / backtick path / handoff id), relation its
+      -- kind. Bidirectional pairs are stored as two directed rows so a reader
+      -- can probe from_path alone. Derived data: rebuilt by reindex.
+      CREATE TABLE IF NOT EXISTS page_links (
+        from_path TEXT NOT NULL, to_path TEXT NOT NULL, relation TEXT NOT NULL,
+        evidence TEXT NOT NULL, created_at TEXT NOT NULL,
+        UNIQUE(from_path, to_path, relation, evidence)
+      );
+      CREATE INDEX IF NOT EXISTS page_links_from ON page_links(from_path);
+      CREATE INDEX IF NOT EXISTS page_links_to ON page_links(to_path);
       CREATE TABLE IF NOT EXISTS tier_proposals (
         project TEXT NOT NULL, page_rel TEXT NOT NULL,
         proposed_tier TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
@@ -700,6 +799,7 @@ export class RootDb {
       this.db.exec("ALTER TABLE superseded_edges RENAME TO superseded_edges_old");
       this.db.exec(`CREATE TABLE superseded_edges (
         superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
+        superseded_at TEXT, backfilled INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (superseded_id, project)
       )`);
       this.db.exec(`INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project)
@@ -708,6 +808,22 @@ export class RootDb {
       this.db.exec("CREATE INDEX IF NOT EXISTS superseded_edges_by ON superseded_edges(by_path)");
       this.rebuildSupersedeEdges();
     }
+    // Bitemporal supersede edges (memory-bitemporal-links 1.1). When the edge
+    // was recorded is not derivable from the old row: existing databases get
+    // the columns here, then every pre-existing edge is backfilled from the
+    // superseding page's updated_at — the best explainable time — and marked
+    // backfilled=1 so a reader can tell a reconstruction from a write-path
+    // stamp. Guarded by columnsOf (not only the version bump) so a
+    // half-finished migration — column added, version not yet recorded — is
+    // repaired on the next open.
+    const edgeCols = this.columnsOf("superseded_edges");
+    if (!edgeCols.has("superseded_at")) {
+      this.db.exec("ALTER TABLE superseded_edges ADD COLUMN superseded_at TEXT");
+    }
+    if (!edgeCols.has("backfilled")) {
+      this.db.exec("ALTER TABLE superseded_edges ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0");
+    }
+    this.backfillSupersedeEdgeTimes();
     // Edge backfill runs only when the table is empty but pages already carry
     // supersede lists — a one-time catch-up for roots that predate the table.
     const edgeCount = this.db.prepare("SELECT COUNT(*) AS n FROM superseded_edges").get() as { n: number };
@@ -835,19 +951,35 @@ export class RootDb {
     return base.replace(/\.md$/, "");
   }
 
+  // Backfill the bitemporal columns on pre-existing edges (memory-bitemporal-
+  // links 1.1): a legacy row has no recorded time, so the superseding page's
+  // updated_at is the best explainable one. `backfilled=1` marks that the time
+  // is reconstructed, not a live write-path stamp and not `now()`.
+  private backfillSupersedeEdgeTimes(): number {
+    const r = this.db.prepare(
+      `UPDATE superseded_edges
+          SET superseded_at = (SELECT p.updated_at FROM pages p WHERE p.path = superseded_edges.by_path),
+              backfilled = 1
+        WHERE superseded_at IS NULL`,
+    ).run();
+    return Number(r.changes ?? 0);
+  }
+
   // Rebuild the whole edge table from the pages index (which mirrors
   // frontmatter). Used by reindex, the first-open backfill, and the self-check.
+  // Rebuilt edges carry the superseding page's updated_at and backfilled=1:
+  // the time is reconstructed from the page row, not observed on a write.
   rebuildSupersedeEdges(): number {
     this.db.exec("DELETE FROM superseded_edges");
-    const rows = this.db.prepare("SELECT path, project, supersedes FROM pages WHERE supersedes IS NOT NULL AND supersedes != '[]'").all() as Array<{ path: string; project: string; supersedes: string }>;
-    const ins = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project) VALUES (?,?,?)");
+    const rows = this.db.prepare("SELECT path, project, supersedes, updated_at FROM pages WHERE supersedes IS NOT NULL AND supersedes != '[]'").all() as Array<{ path: string; project: string; supersedes: string; updated_at: string | null }>;
+    const ins = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,1)");
     let edges = 0;
     for (const r of rows) {
       let ids: string[] = [];
       try { ids = JSON.parse(r.supersedes) as string[]; } catch { continue; }
       for (const id of ids) {
         if (!id) continue;
-        ins.run(id, r.path, r.project);
+        ins.run(id, r.path, r.project, r.updated_at ?? null);
         edges++;
       }
     }
@@ -949,9 +1081,23 @@ export class RootDb {
     ).run(relPath, project, type, title ?? "", body ?? "", now, sources, supersedes, tags, tier, sourceRef, metadata, this.idOfPath(relPath));
     // Supersede edges follow the write (3.1): the row is retired the moment a
     // page names it, in the same transaction-free step the index takes.
+    //
+    // Bitemporal (memory-bitemporal-links 1.1): superseded_at records WHEN the
+    // edge first existed. A rewrite of the same superseding page keeps the
+    // original time for edges it already carried (an unrelated body edit must
+    // not move the supersede moment), and stamps now() for new ones.
+    // backfilled=0 marks a live write-path stamp.
+    const priorEdges = new Map<string, { superseded_at: string | null; backfilled: number }>();
+    for (const r of this.db.prepare("SELECT superseded_id, superseded_at, backfilled FROM superseded_edges WHERE by_path=?").all(relPath) as Array<{ superseded_id: string; superseded_at: string | null; backfilled: number }>) {
+      priorEdges.set(r.superseded_id, { superseded_at: r.superseded_at, backfilled: r.backfilled });
+    }
     this.db.prepare("DELETE FROM superseded_edges WHERE by_path=?").run(relPath);
-    const insEdge = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project) VALUES (?,?,?)");
-    for (const id of (meta?.supersedes ?? [])) if (id) insEdge.run(String(id), relPath, project);
+    const insEdge = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,?)");
+    for (const id of (meta?.supersedes ?? [])) {
+      if (!id) continue;
+      const prev = priorEdges.get(String(id));
+      insEdge.run(String(id), relPath, project, prev?.superseded_at ?? now, prev ? prev.backfilled : 0);
+    }
     // FTS maintenance: point-delete the old index row (O(log n)), then insert
     // the new one by rowid. On a fresh path only the insert runs.
     if (before) {
@@ -961,6 +1107,10 @@ export class RootDb {
     const rid = before?.rid ?? (this.db.prepare("SELECT rowid AS rid FROM pages WHERE path=?").get(relPath) as { rid: number }).rid;
     this.db.prepare("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) VALUES (?,?,?,?,?,?)")
       .run(rid, title ?? "", body ?? "", relPath, project, now);
+    // Shared-entity auto-links follow the write (memory-bitemporal-links 2.1).
+    // Skipped during a full reindex (O(n^2) if done per page); reindexFromWiki
+    // rebuilds the whole table once after the walk instead.
+    if (!this.bulkReindexing) this.refreshPageLinks(relPath, project, title ?? "", body ?? "");
     this.bumpWriteVersion();
     noteWriteLatency(Date.now() - t0);
   }
@@ -977,7 +1127,76 @@ export class RootDb {
     // used to retire stays hidden (3.1).
     this.db.prepare("DELETE FROM superseded_edges WHERE by_path=?").run(relPath);
     this.db.prepare("DELETE FROM superseded_edges WHERE superseded_id=?").run(id);
+    this.db.prepare("DELETE FROM page_links WHERE from_path=? OR to_path=?").run(relPath, relPath);
     this.bumpWriteVersion();
+  }
+
+  // Shared-entity link maintenance (memory-bitemporal-links 2.1). On a page
+  // write, drop every edge touching this path (both directions) and recreate
+  // the pairs implied by the page's current entities; created_at is preserved
+  // for pairs that survive a rewrite. INSERT OR IGNORE + the UNIQUE key make
+  // repeated writes idempotent. Peers are same-project only: a root hosts many
+  // partitions and links must not cross a partition boundary.
+  private refreshPageLinks(relPath: string, project: string, title: string, body: string): void {
+    const prior = new Map<string, string>();
+    for (const r of this.db
+      .prepare("SELECT from_path, to_path, relation, evidence, created_at FROM page_links WHERE from_path=? OR to_path=?")
+      .all(relPath, relPath) as Array<{ from_path: string; to_path: string; relation: string; evidence: string; created_at: string }>) {
+      prior.set(`${r.from_path}\u0000${r.to_path}\u0000${r.relation}\u0000${r.evidence}`, r.created_at);
+    }
+    this.db.prepare("DELETE FROM page_links WHERE from_path=? OR to_path=?").run(relPath, relPath);
+    const entities = extractLinkEntities(title, body);
+    if (entities.length === 0) return;
+    const now = new Date().toISOString();
+    const ins = this.db.prepare("INSERT OR IGNORE INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?)");
+    const candStmt = this.db.prepare(
+      "SELECT path, title, body FROM pages WHERE project=? AND path<>? AND (instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)",
+    );
+    for (const ent of entities) {
+      const probe = (ent.kind === "pr" ? ent.key.replace(/^PR #/, "") : ent.key).toLowerCase();
+      if (!probe) continue;
+      const candidates = candStmt.all(project, relPath, probe, probe) as Array<{ path: string; title: string | null; body: string | null }>;
+      for (const c of candidates) {
+        const peerKeys = new Set(
+          extractLinkEntities(String(c.title ?? ""), String(c.body ?? "")).map((e) => `${e.kind}\u0000${e.key}`),
+        );
+        if (!peerKeys.has(`${ent.kind}\u0000${ent.key}`)) continue;
+        for (const [from, to] of [[relPath, c.path], [c.path, relPath]] as const) {
+          const k = `${from}\u0000${to}\u0000${ent.kind}\u0000${ent.key}`;
+          ins.run(from, to, ent.kind, ent.key, prior.get(k) ?? now);
+        }
+      }
+    }
+  }
+
+  // Full rebuild of page_links from the pages index (reindex). One pass over
+  // pages groups paths by (project, kind, key), then every ordered pair inside
+  // a group becomes a directed edge.
+  rebuildPageLinks(): number {
+    this.db.exec("DELETE FROM page_links");
+    const rows = this.db.prepare("SELECT path, project, title, body FROM pages").all() as Array<{ path: string; project: string; title: string | null; body: string | null }>;
+    const groups = new Map<string, { kind: LinkEntity["kind"]; key: string; paths: string[] }>();
+    for (const r of rows) {
+      for (const ent of extractLinkEntities(String(r.title ?? ""), String(r.body ?? ""))) {
+        const gk = `${r.project}\u0000${ent.kind}\u0000${ent.key}`;
+        let g = groups.get(gk);
+        if (!g) { g = { kind: ent.kind, key: ent.key, paths: [] }; groups.set(gk, g); }
+        if (!g.paths.includes(r.path)) g.paths.push(r.path);
+      }
+    }
+    const ins = this.db.prepare("INSERT OR IGNORE INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?)");
+    const now = new Date().toISOString();
+    let links = 0;
+    for (const g of groups.values()) {
+      if (g.paths.length < 2) continue;
+      for (const a of g.paths) {
+        for (const b of g.paths) {
+          if (a === b) continue;
+          links += Number(ins.run(a, b, g.kind, g.key, now).changes ?? 0);
+        }
+      }
+    }
+    return links;
   }
 
   /**
@@ -1037,11 +1256,13 @@ export class RootDb {
       .all(...labels, project) as unknown as ObservationRow[];
   }
 
-  searchPages(query: string, limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: { includeSuperseded?: boolean }): Array<{ path: string; title: string; snippet: string; project: string; type: string; sources: string; metadata?: string | null; _total?: number }> {
+  searchPages(query: string, limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: TemporalReadOpts): Array<{ path: string; title: string; snippet: string; project: string; type: string; sources: string; metadata?: string | null; superseded_by?: string | null; superseded_at?: string | null; _total?: number }> {
     const pf = projectFilterSql(projects, "p.project");
     // mf is the FULL page predicate (project + time + type + metadata) built
     // for the joined columns; pf alone is kept for the observations leg below.
     const mf = pageFilterSql(filter, projects, "p.project", "p.updated_at", "p.type");
+    const vis = RootDb.visibilitySql("p.", opts);
+    const visPlain = RootDb.visibilitySql("", opts);
     // A metadata/time/type filter only ever constrains PAGES — observations
     // carry none of those columns, so when a filter is present the
     // observations leg drops out entirely (an unfiltered row leaking through
@@ -1064,9 +1285,9 @@ export class RootDb {
           .prepare(
             `SELECT p.path AS path, p.title AS title, p.project AS project, p.type AS type, p.sources AS sources, p.metadata AS metadata, snippet(pages_fts, 1, '[', ']', '…', 12) AS snippet
              FROM pages_fts f JOIN pages p ON p.path = f.path
-             WHERE pages_fts MATCH ?${mf.clause}${RootDb.aliveSql("p.", opts?.includeSuperseded)} ORDER BY rank LIMIT ?`,
+             WHERE pages_fts MATCH ?${mf.clause}${vis.clause} ORDER BY rank LIMIT ?`,
           )
-          .all(this.ftsQuery(query), ...mf.args, limit) as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string }>;
+          .all(this.ftsQuery(query), ...mf.args, ...vis.args, limit) as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string }>;
       } catch {
         return [];
       }
@@ -1080,9 +1301,9 @@ export class RootDb {
         ftsTotal = Number((this.db
           .prepare(
             `SELECT COUNT(*) AS c FROM pages_fts f JOIN pages p ON p.path = f.path
-             WHERE pages_fts MATCH ?${mf.clause}${RootDb.aliveSql("p.", opts?.includeSuperseded)}`,
+             WHERE pages_fts MATCH ?${mf.clause}${vis.clause}`,
           )
-          .get(this.ftsQuery(query), ...mf.args) as { c: number }).c);
+          .get(this.ftsQuery(query), ...mf.args, ...vis.args) as { c: number }).c);
       } catch {
         ftsTotal = fts.length;
       }
@@ -1095,14 +1316,16 @@ export class RootDb {
         this.db
           .prepare(
             `SELECT path, title, project, type, sources, metadata, substr(body, max(1, instr(lower(body), lower(?)) - 40), 120) AS snippet, COUNT(*) OVER () AS _total
-             FROM pages WHERE (title LIKE ? OR body LIKE ?)${pfq.clause}${RootDb.aliveSql("", opts?.includeSuperseded)} LIMIT ${Math.max(1, limit | 0)}`,
+             FROM pages WHERE (title LIKE ? OR body LIKE ?)${pfq.clause}${visPlain.clause} LIMIT ${Math.max(1, limit | 0)}`,
           )
-          .all(query, `%${query}%`, `%${query}%`, ...pfq.args) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
+          .all(query, `%${query}%`, `%${query}%`, ...pfq.args, ...visPlain.args) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
       );
     }
     // FTS rows carry no `_total` (see the comment above the query); the LIKE
     // fallback still uses the window function, which is legal there because it
-    // has no `snippet()` in the projection.
+    // has no `snippet()` in the projection. As-of reads forward-mark rows
+    // retired after the instant (memory-bitemporal-links 1.2).
+    if (opts?.asOf) rows = this.markForwardAsOf(rows, opts.asOf);
     const pagesTotal = fts.length > 0
       ? ftsTotal
       : rows.length ? Number((rows[0] as { _total?: number })._total ?? rows.length) : 0;
@@ -1117,14 +1340,17 @@ export class RootDb {
     // synthetic path carries the project prefix so a multi-project root (v2)
     // cannot conflate one member's observations with another's.
     const pfo = projectFilterSql(projects, "project");
+    // An as-of view must not surface observations recorded after the instant.
+    const obsClause = pfo.clause + (opts?.asOf ? " AND created_at <= ?" : "");
+    const obsArgs = opts?.asOf ? [...pfo.args, opts.asOf] : pfo.args;
     const obs = (
       this.db
         .prepare(
           `SELECT project || '/' || session_id || '/' || event AS path, coalesce(tool, event) AS title, project, 'observation' AS type, '[]' AS sources, NULL AS metadata,
              substr(summary, max(1, instr(lower(summary), lower(?)) - 40), 120) AS snippet, COUNT(*) OVER () AS _total
-           FROM observations WHERE (summary LIKE ? OR tool LIKE ?)${pfo.clause} LIMIT ${Math.max(1, limit | 0)}`,
+           FROM observations WHERE (summary LIKE ? OR tool LIKE ?)${obsClause} LIMIT ${Math.max(1, limit | 0)}`,
         )
-        .all(query, `%${query}%`, `%${query}%`, ...pfo.args) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
+        .all(query, `%${query}%`, `%${query}%`, ...obsArgs) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
     );
     if (meta) meta.total = pagesTotal + (obs.length ? Number(obs[0]._total ?? obs.length) : 0);
 
@@ -1162,6 +1388,87 @@ export class RootDb {
     // to `e.project` and the condition becomes a tautology.
     const outer = alias || "pages.";
     return includeSuperseded ? "" : ` AND NOT EXISTS (SELECT 1 FROM superseded_edges e WHERE e.superseded_id = ${outer}page_id AND e.project = ${outer}project)`;
+  }
+
+  // Bitemporal visibility predicate (memory-bitemporal-links 1.2): with an
+  // as-of instant, a page is visible iff it had been written by then and no
+  // supersede edge had retired it by then. Without as-of, delegates to the
+  // existing alive predicate so today's reads stay byte-identical.
+  private static visibilitySql(alias: string, opts?: TemporalReadOpts): { clause: string; args: SqlArg[] } {
+    if (!opts?.asOf) return { clause: RootDb.aliveSql(alias, opts?.includeSuperseded), args: [] };
+    const outer = alias || "pages.";
+    const clause = ` AND ${outer}updated_at <= ? AND NOT EXISTS (SELECT 1 FROM superseded_edges e WHERE e.superseded_id = ${outer}page_id AND e.project = ${outer}project AND e.superseded_at IS NOT NULL AND e.superseded_at <= ?)`;
+    return { clause, args: [opts.asOf, opts.asOf] };
+  }
+
+  // Forward mark for as-of reads (memory-bitemporal-links 1.2): a row visible
+  // at `as_of` may have been retired LATER. That is the whole point of the
+  // as-of view — "what was true then, and what became of it" — so stamp the
+  // retiring edge onto the row. Today's reads (no as_of) stay byte-identical.
+  private markForwardAsOf<R extends { path: string }>(rows: R[], asOf?: string): Array<R & { superseded_by?: string | null; superseded_at?: string | null }> {
+    if (!asOf || rows.length === 0) return rows;
+    const ph = rows.map(() => "?").join(",");
+    const marks = this.db
+      .prepare(`SELECT p.path AS path, e.by_path AS by_path, e.superseded_at AS superseded_at
+                FROM pages p JOIN superseded_edges e ON e.superseded_id = p.page_id AND e.project = p.project
+                WHERE p.path IN (${ph}) AND e.superseded_at IS NOT NULL AND e.superseded_at > ?`)
+      .all(...rows.map((r) => r.path), asOf) as Array<{ path: string; by_path: string; superseded_at: string }>;
+    if (marks.length === 0) return rows;
+    const byPath = new Map(marks.map((m) => [m.path, m]));
+    return rows.map((r) => {
+      const m = byPath.get(r.path);
+      return m ? { ...r, superseded_by: m.by_path, superseded_at: m.superseded_at } : r;
+    });
+  }
+
+  // One-hop link walk (memory-bitemporal-links 2.2): the neighbours of a page
+  // via shared-entity page_links. A neighbour that has itself been superseded
+  // is resolved forward along the supersede chain to the newest live page and
+  // marks the pages it passed through in `via` — a link must not dangle just
+  // because the target was revised.
+  readPageNeighbors(relPath: string, opts?: { asOf?: string }): Array<{ path: string; relation: string; evidence: string; via: string[] }> {
+    const origin = this.db.prepare("SELECT project FROM pages WHERE path=?").get(relPath) as { project: string } | undefined;
+    if (!origin) return [];
+    const edges = this.db
+      .prepare("SELECT from_path, to_path, relation, evidence FROM page_links WHERE from_path=? OR to_path=? ORDER BY to_path, relation, evidence")
+      .all(relPath, relPath) as Array<{ from_path: string; to_path: string; relation: string; evidence: string }>;
+    const out = new Map<string, { path: string; relation: string; evidence: string; via: string[] }>();
+    for (const e of edges) {
+      let target = e.from_path === relPath ? e.to_path : e.from_path;
+      if (target === relPath) continue;
+      const via: string[] = [];
+      // Follow supersede edges forward, bounded: a chain is short, and a
+      // malformed cycle must end in the visited guard, not hang the read.
+      const visited = new Set([target, relPath]);
+      for (let hop = 0; hop < 16; hop++) {
+        const next = this.supersederOf(target, origin.project, opts?.asOf);
+        if (!next || visited.has(next)) break;
+        visited.add(next);
+        via.push(target);
+        target = next;
+      }
+      if (opts?.asOf) {
+        // A neighbour the reader could not have seen at `as_of` is not a
+        // neighbour in that view.
+        const wrote = this.db.prepare("SELECT updated_at FROM pages WHERE path=?").get(target) as { updated_at: string } | undefined;
+        if (!wrote || wrote.updated_at > opts.asOf) continue;
+      }
+      const key = `${target}\u0000${e.relation}\u0000${e.evidence}`;
+      const prior = out.get(key);
+      if (!prior || via.length < prior.via.length) out.set(key, { path: target, relation: e.relation, evidence: e.evidence, via });
+    }
+    return [...out.values()];
+  }
+
+  // The page that retires `relPath` in `project` (newest supersede edge for
+  // it), or null. Scoped by project because superseded_id is only unique
+  // within a partition.
+  private supersederOf(relPath: string, project: string, asOf?: string): string | null {
+    const id = this.idOfPath(relPath);
+    const row = asOf
+      ? this.db.prepare("SELECT by_path FROM superseded_edges WHERE superseded_id=? AND project=? AND superseded_at IS NOT NULL AND superseded_at <= ? ORDER BY superseded_at DESC LIMIT 1").get(id, project, asOf)
+      : this.db.prepare("SELECT by_path FROM superseded_edges WHERE superseded_id=? AND project=? ORDER BY superseded_at DESC LIMIT 1").get(id, project);
+    return (row as { by_path?: string } | undefined)?.by_path ?? null;
   }
 
   private ftsQuery(q: string): string {
@@ -1276,13 +1583,15 @@ export class RootDb {
     return { total, retrieved_at_least_once: retrieved, injected_at_least_once: injected, never_touched: untouched, top_retrieved: top };
   }
 
-  /** Recent pages (see searchPages for the retrieval-counter contract). */  recentPages(limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: { includeSuperseded?: boolean }): Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total?: number }> {
+  /** Recent pages (see searchPages for the retrieval-counter contract). */
+  recentPages(limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: TemporalReadOpts): Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; superseded_by?: string | null; superseded_at?: string | null; _total?: number }> {
     const mf = pageFilterSql(filter, projects, "f.project", "f.updated_at", "p.type");
+    const vis = RootDb.visibilitySql("p.", opts);
     const rows = this.db
-      .prepare(`SELECT f.path, f.title, f.updated_at, f.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages_fts f JOIN pages p ON p.path = f.path WHERE 1=1${mf.clause}${RootDb.aliveSql("p.", opts?.includeSuperseded)} ORDER BY f.updated_at DESC LIMIT ?`)
-      .all(...mf.args, limit) as unknown as Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total: number }>;
+      .prepare(`SELECT f.path, f.title, f.updated_at, f.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages_fts f JOIN pages p ON p.path = f.path WHERE 1=1${mf.clause}${vis.clause} ORDER BY f.updated_at DESC LIMIT ?`)
+      .all(...mf.args, ...vis.args, limit) as unknown as Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total: number }>;
     if (meta) meta.total = rows.length ? Number(rows[0]._total ?? rows.length) : 0;
-    return rows;
+    return this.markForwardAsOf(rows, opts?.asOf) as typeof rows;
   }
 
   // Indexed path set for a filter — the digest face's pushdown helper. Its L2
@@ -2063,8 +2372,10 @@ export class RootDb {
     // Edges are derived from the pages index; a rebuild repopulates them
     // through indexPage (3.2).
     this.db.exec("DELETE FROM superseded_edges");
+    this.db.exec("DELETE FROM page_links");
     let count = 0;
     let forgotten = 0;
+    this.bulkReindexing = true;
     const walk = (dir: string) => {
       for (const entry of readdirSync(dir)) {
         const full = join(dir, entry);
@@ -2092,7 +2403,14 @@ export class RootDb {
         }
       }
     };
-    walk(wikiDir);
+    try {
+      walk(wikiDir);
+    } finally {
+      this.bulkReindexing = false;
+    }
+    // Shared-entity links are derived data: rebuild once from the full index
+    // instead of rescanning peers on every page during the walk.
+    this.rebuildPageLinks();
     if (forgotten > 0) console.log(`[fd-memory] reindex: skipped ${forgotten} forgotten page(s)`);
     return count;
   }
