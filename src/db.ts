@@ -166,7 +166,11 @@ export class RootDb {
   // storage-growth). Existing databases must be rebuilt once so the FTS index
   // and `pages.rowid` line up and page rewrites can use FTS5's O(log n) 'delete'
   // command instead of a full-scan `DELETE ... WHERE path=?`.
-  static readonly SCHEMA_VERSION = 9;
+  // 10 — superseded_edges becomes bitemporal: superseded_at + backfilled
+  // (memory-bitemporal-links 1.1). Fourth time the same trap applies: the
+  // ALTER TABLE guards below are idempotent, but only the version bump makes
+  // them run on a database that already carries the stored version 9.
+  static readonly SCHEMA_VERSION = 10;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -502,6 +506,7 @@ export class RootDb {
       -- project never matched an edge and kept injecting the retired page.
       CREATE TABLE IF NOT EXISTS superseded_edges (
         superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
+        superseded_at TEXT, backfilled INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (superseded_id, project)
       );
       CREATE INDEX IF NOT EXISTS superseded_edges_by ON superseded_edges(by_path);
@@ -700,6 +705,7 @@ export class RootDb {
       this.db.exec("ALTER TABLE superseded_edges RENAME TO superseded_edges_old");
       this.db.exec(`CREATE TABLE superseded_edges (
         superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
+        superseded_at TEXT, backfilled INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY (superseded_id, project)
       )`);
       this.db.exec(`INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project)
@@ -708,6 +714,22 @@ export class RootDb {
       this.db.exec("CREATE INDEX IF NOT EXISTS superseded_edges_by ON superseded_edges(by_path)");
       this.rebuildSupersedeEdges();
     }
+    // Bitemporal supersede edges (memory-bitemporal-links 1.1). When the edge
+    // was recorded is not derivable from the old row: existing databases get
+    // the columns here, then every pre-existing edge is backfilled from the
+    // superseding page's updated_at — the best explainable time — and marked
+    // backfilled=1 so a reader can tell a reconstruction from a write-path
+    // stamp. Guarded by columnsOf (not only the version bump) so a
+    // half-finished migration — column added, version not yet recorded — is
+    // repaired on the next open.
+    const edgeCols = this.columnsOf("superseded_edges");
+    if (!edgeCols.has("superseded_at")) {
+      this.db.exec("ALTER TABLE superseded_edges ADD COLUMN superseded_at TEXT");
+    }
+    if (!edgeCols.has("backfilled")) {
+      this.db.exec("ALTER TABLE superseded_edges ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0");
+    }
+    this.backfillSupersedeEdgeTimes();
     // Edge backfill runs only when the table is empty but pages already carry
     // supersede lists — a one-time catch-up for roots that predate the table.
     const edgeCount = this.db.prepare("SELECT COUNT(*) AS n FROM superseded_edges").get() as { n: number };
@@ -835,19 +857,35 @@ export class RootDb {
     return base.replace(/\.md$/, "");
   }
 
+  // Backfill the bitemporal columns on pre-existing edges (memory-bitemporal-
+  // links 1.1): a legacy row has no recorded time, so the superseding page's
+  // updated_at is the best explainable one. `backfilled=1` marks that the time
+  // is reconstructed, not a live write-path stamp and not `now()`.
+  private backfillSupersedeEdgeTimes(): number {
+    const r = this.db.prepare(
+      `UPDATE superseded_edges
+          SET superseded_at = (SELECT p.updated_at FROM pages p WHERE p.path = superseded_edges.by_path),
+              backfilled = 1
+        WHERE superseded_at IS NULL`,
+    ).run();
+    return Number(r.changes ?? 0);
+  }
+
   // Rebuild the whole edge table from the pages index (which mirrors
   // frontmatter). Used by reindex, the first-open backfill, and the self-check.
+  // Rebuilt edges carry the superseding page's updated_at and backfilled=1:
+  // the time is reconstructed from the page row, not observed on a write.
   rebuildSupersedeEdges(): number {
     this.db.exec("DELETE FROM superseded_edges");
-    const rows = this.db.prepare("SELECT path, project, supersedes FROM pages WHERE supersedes IS NOT NULL AND supersedes != '[]'").all() as Array<{ path: string; project: string; supersedes: string }>;
-    const ins = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project) VALUES (?,?,?)");
+    const rows = this.db.prepare("SELECT path, project, supersedes, updated_at FROM pages WHERE supersedes IS NOT NULL AND supersedes != '[]'").all() as Array<{ path: string; project: string; supersedes: string; updated_at: string | null }>;
+    const ins = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,1)");
     let edges = 0;
     for (const r of rows) {
       let ids: string[] = [];
       try { ids = JSON.parse(r.supersedes) as string[]; } catch { continue; }
       for (const id of ids) {
         if (!id) continue;
-        ins.run(id, r.path, r.project);
+        ins.run(id, r.path, r.project, r.updated_at ?? null);
         edges++;
       }
     }
@@ -949,9 +987,23 @@ export class RootDb {
     ).run(relPath, project, type, title ?? "", body ?? "", now, sources, supersedes, tags, tier, sourceRef, metadata, this.idOfPath(relPath));
     // Supersede edges follow the write (3.1): the row is retired the moment a
     // page names it, in the same transaction-free step the index takes.
+    //
+    // Bitemporal (memory-bitemporal-links 1.1): superseded_at records WHEN the
+    // edge first existed. A rewrite of the same superseding page keeps the
+    // original time for edges it already carried (an unrelated body edit must
+    // not move the supersede moment), and stamps now() for new ones.
+    // backfilled=0 marks a live write-path stamp.
+    const priorEdges = new Map<string, { superseded_at: string | null; backfilled: number }>();
+    for (const r of this.db.prepare("SELECT superseded_id, superseded_at, backfilled FROM superseded_edges WHERE by_path=?").all(relPath) as Array<{ superseded_id: string; superseded_at: string | null; backfilled: number }>) {
+      priorEdges.set(r.superseded_id, { superseded_at: r.superseded_at, backfilled: r.backfilled });
+    }
     this.db.prepare("DELETE FROM superseded_edges WHERE by_path=?").run(relPath);
-    const insEdge = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project) VALUES (?,?,?)");
-    for (const id of (meta?.supersedes ?? [])) if (id) insEdge.run(String(id), relPath, project);
+    const insEdge = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,?)");
+    for (const id of (meta?.supersedes ?? [])) {
+      if (!id) continue;
+      const prev = priorEdges.get(String(id));
+      insEdge.run(String(id), relPath, project, prev?.superseded_at ?? now, prev ? prev.backfilled : 0);
+    }
     // FTS maintenance: point-delete the old index row (O(log n)), then insert
     // the new one by rowid. On a fresh path only the insert runs.
     if (before) {
