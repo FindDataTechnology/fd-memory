@@ -1,0 +1,26 @@
+tasks:
+  - id: "1.1"
+    kind: implement
+    role: tide-implementer
+    change: handoff-lifecycle-closure
+    files:
+      - src/mcp.ts
+      - src/db.ts
+      - src/test/handoff-lifecycle.test.ts
+    acceptance:
+      - id: stale-and-counts
+        kind: command-succeeds
+        command: bash -c 'grep -q "FD_MEMORY_HANDOFF_TTL_HOURS" src/mcp.ts && npm run build && node --test dist/test/handoff-lifecycle.test.js'
+        note: "直插一行 created_at=now-100h 的 open 交接 → list 该行 stale=true、overview 的 open/stale 各 +1；新开交接 stale 不出现（负例）；accept 后 open-1/claimed+1。"
+    cls: codeable
+  - id: "2.1"
+    kind: review
+    role: tide-reviewer
+    change: handoff-lifecycle-closure
+    needs: ["1.1"]
+    files: []
+    acceptance:
+      - id: strict
+        kind: command-succeeds
+        command: npx openspec validate handoff-lifecycle-closure --strict
+    cls: codeable

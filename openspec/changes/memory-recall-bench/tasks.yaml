@@ -1,0 +1,41 @@
+tasks:
+  - id: "1.1"
+    kind: implement
+    role: tide-implementer
+    change: memory-recall-bench
+    files:
+      - src/bench/memory-bench.ts
+      - src/test/memory-bench.test.ts
+      - package.json
+    acceptance:
+      - id: bench-deterministic
+        kind: command-succeeds
+        command: bash -c 'npm run build && node --test dist/test/memory-bench.test.js'
+        note: "小语料（10 条 4 问）跑两遍分数逐位相等；三分数在 [0,1]；语料生成不带 Date.now 随机源（确定性自证）。"
+    cls: codeable
+  - id: "1.2"
+    kind: implement
+    role: tide-implementer
+    change: memory-recall-bench
+    needs: ["1.1"]
+    files:
+      - src/bench/memory-bench.ts
+      - src/test/memory-bench.test.ts
+      - bench/baseline.json
+    acceptance:
+      - id: poison-fires
+        kind: command-succeeds
+        command: bash -c 'npm run build && node --test dist/test/memory-bench.test.js'
+        note: "--poison 注入被取代旧结论：temporal_accuracy 相对干净跑严格下降且指出该条 id；不下降则断言红。基线劣化 >2pp 时 CLI rc=1（负例：持平跑 rc=0）。"
+    cls: codeable
+  - id: "2.1"
+    kind: review
+    role: tide-reviewer
+    change: memory-recall-bench
+    needs: ["1.2"]
+    files: []
+    acceptance:
+      - id: strict
+        kind: command-succeeds
+        command: npx openspec validate memory-recall-bench --strict
+    cls: codeable

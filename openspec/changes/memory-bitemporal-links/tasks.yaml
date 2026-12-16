@@ -1,0 +1,70 @@
+tasks:
+  - id: "1.1"
+    kind: implement
+    role: tide-implementer
+    change: memory-bitemporal-links
+    files:
+      - src/db.ts
+      - src/test/bitemporal.test.ts
+    acceptance:
+      - id: edge-time
+        kind: command-succeeds
+        command: bash -c 'grep -q "superseded_at" src/db.ts && npm run build && node --test dist/test/bitemporal.test.js'
+        note: "写 B 取代 A：superseded_edges 行有 superseded_at 且 >= B 的写入时刻；旧库迁移后存量边 backfilled=1。测试含负例：无取代时边不存在。未修树必红（grep 无 superseded_at）。"
+    cls: codeable
+  - id: "1.2"
+    kind: implement
+    role: tide-implementer
+    change: memory-bitemporal-links
+    needs: ["1.1"]
+    files:
+      - src/db.ts
+      - src/mcp.ts
+      - src/test/bitemporal.test.ts
+    acceptance:
+      - id: as-of-view
+        kind: command-succeeds
+        command: bash -c 'grep -q "as_of" src/mcp.ts && npm run build && node --test dist/test/bitemporal.test.js'
+        note: "A@t1 被 B@t2 取代：as_of=t1 返回 A 且带 superseded_by=B；as_of>t2 只返回 B；无 as_of 与旧行为字节一致（负例）。时间用真实写路径产生，不 mock。"
+    cls: codeable
+  - id: "2.1"
+    kind: implement
+    role: tide-implementer
+    change: memory-bitemporal-links
+    needs: ["1.1"]
+    files:
+      - src/db.ts
+      - src/mcp.ts
+      - src/test/page-links.test.ts
+    acceptance:
+      - id: auto-link
+        kind: command-succeeds
+        command: bash -c 'grep -q "page_links" src/db.ts && npm run build && node --test dist/test/page-links.test.js'
+        note: "两页写同一 change 名 → page_links 双向边、evidence=键；两次写幂等（UNIQUE）；无共同实体伪造正例必红——负例测试：两页无交集 → equate 0 边。"
+    cls: codeable
+  - id: "2.2"
+    kind: implement
+    role: tide-implementer
+    change: memory-bitemporal-links
+    needs: ["2.1", "1.2"]
+    files:
+      - src/mcp.ts
+      - src/db.ts
+      - src/test/page-links.test.ts
+    acceptance:
+      - id: link-walk
+        kind: command-succeeds
+        command: bash -c 'grep -q "with_links" src/mcp.ts && npm run build && node --test dist/test/page-links.test.js'
+        note: "memory_read_page with_links 返回一跳邻居；邻居已被取代 → 解析到最新活页且标 via；不存在的链不凭空造（负例）。"
+    cls: codeable
+  - id: "3.1"
+    kind: verify
+    role: tide-verifier
+    change: memory-bitemporal-links
+    needs: ["1.2", "2.2"]
+    files: []
+    acceptance:
+      - id: strict
+        kind: command-succeeds
+        command: npx openspec validate memory-bitemporal-links --strict
+    cls: codeable
