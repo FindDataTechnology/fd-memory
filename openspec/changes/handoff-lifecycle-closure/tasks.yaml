@@ -6,13 +6,12 @@ tasks:
     change: handoff-lifecycle-closure
     files:
       - src/mcp.ts
-      - src/db.ts
       - src/test/handoff-lifecycle.test.ts
     acceptance:
       - id: stale-and-counts
         kind: command-succeeds
         command: bash -c 'grep -q "FD_MEMORY_HANDOFF_TTL_HOURS" src/mcp.ts && npm run build && node --test dist/test/handoff-lifecycle.test.js'
-        note: "直插一行 created_at=now-100h 的 open 交接 → list 该行 stale=true、overview 的 open/stale 各 +1；新开交接 stale 不出现（负例）；accept 后 open-1/claimed+1。"
+        note: "直插一行 created_at=now-100h 的 open 交接 → list 该行 stale=true、overview 的 open/stale 各 +1；新开交接 stale 不出现（负例）；accept 后 open-1/claimed+1。注意：验收命令里的 npm run build 是判据本身的一部分，允许执行（「不构建」规则指不要盲目全量构建验证，不是禁止跑判据命令）。"
     cls: codeable
   - id: "2.1"
     kind: review

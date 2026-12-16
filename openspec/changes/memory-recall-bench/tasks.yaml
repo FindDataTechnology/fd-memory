@@ -12,7 +12,7 @@ tasks:
       - id: bench-deterministic
         kind: command-succeeds
         command: bash -c 'npm run build && node --test dist/test/memory-bench.test.js'
-        note: "小语料（10 条 4 问）跑两遍分数逐位相等；三分数在 [0,1]；语料生成不带 Date.now 随机源（确定性自证）。"
+        note: "小语料（10 条 4 问）跑两遍分数逐位相等；三分数在 [0,1]；语料生成不带 Date.now 随机源（确定性自证）。注意：验收命令里的 npm run build 是判据本身的一部分，允许执行。"
     cls: codeable
   - id: "1.2"
     kind: implement
