@@ -22,6 +22,7 @@
   > 验证（2.2 card）：`bash -c 'grep -q "with_links" src/mcp.ts && npm run build && node --test dist/test/page-links.test.js'` → 7/7 绿。
   > 补记（1.1 card 复核）：该判据不触达功能断言——`page-links.test.ts` 对 `with_links`/`readPageNeighbors` 的引用数为 0；`with_links` 的实现只在**未提交**的 `src/mcp.ts` 里（HEAD 命中数 0）。提交后形状（HEAD mcp.ts）下 bitemporal 11/11 仍绿，但 mcp 面本身仍待 2.2 自己的 card 落 commit。
   > 补记（2.2 mcp 面，本 card 补）：工具边界断言落 `src/test/bitemporal.test.ts` 两条（memory_read_page with_links 一跳+链解析+via+as_of、memory_query/memory_recent as_of 含 invalid_as_of 负例），13/13 绿；突变证过会红——删 `with_links` 分支 → 1 红，`asOfOf` 短路成 no-op → 2 红；还原后 13/13。
+  > 补记（bl-memory-bitemporal-links--2.1 card，判据断链接口）：上面那条 gate 跑的是 `page-links.test.js`，而该文件当时对 with_links/readPageNeighbors 引用为 0 —— 判据走不到判事的一环（constraint ②）。本 card 把工具边界断言补进 gate 真跑的 `src/test/page-links.test.ts` 两条（with_links 一跳 D 解析+via+evidence、无交集→[] 负例、不存在路径→not_found 负例；as_of 早于取代→仍见 B 且 via=[]、非法 as_of→invalid_as_of），9/9 绿；突变证过会红——禁用 `supersederOf` → 1 红，删 `with_links` 分支 → 2 红；还原后 page-links 9/9 + bitemporal 13/13 = 22/22。
 
 ## 3. 验收
 
