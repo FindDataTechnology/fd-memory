@@ -13,13 +13,15 @@
 
 ## 2. 链接网络
 
-- [ ] 2.1 `page_links` 表 + 实体抽取 + 写路径自动链接。
+- [x] 2.1 `page_links` 表 + 实体抽取 + 写路径自动链接。
   > 判据：两页含同一 change 名 → 双向边存在且 evidence=该键；无共同实体 → 无边（负例）。
+  > 验证（2.1 card，已在 3c1cafa 交付，本次复核）：`bash -c 'grep -q "page_links" src/db.ts && npm run build && node --test dist/test/page-links.test.js'` → 7/7 绿（含负例「无交集→0 边」、跨 project 不链）。
 
 - [x] 2.2 读面 `with_links` 一跳扩散 + supersede 链解析。
   > 判据：读任一页可拿到邻居；邻居已被取代时解析到最新活页并标 via。
   > 验证（2.2 card）：`bash -c 'grep -q "with_links" src/mcp.ts && npm run build && node --test dist/test/page-links.test.js'` → 7/7 绿。
   > 补记（1.1 card 复核）：该判据不触达功能断言——`page-links.test.ts` 对 `with_links`/`readPageNeighbors` 的引用数为 0；`with_links` 的实现只在**未提交**的 `src/mcp.ts` 里（HEAD 命中数 0）。提交后形状（HEAD mcp.ts）下 bitemporal 11/11 仍绿，但 mcp 面本身仍待 2.2 自己的 card 落 commit。
+  > 补记（2.2 mcp 面，本 card 补）：工具边界断言落 `src/test/bitemporal.test.ts` 两条（memory_read_page with_links 一跳+链解析+via+as_of、memory_query/memory_recent as_of 含 invalid_as_of 负例），13/13 绿；突变证过会红——删 `with_links` 分支 → 1 红，`asOfOf` 短路成 no-op → 2 红；还原后 13/13。
 
 ## 3. 验收
 

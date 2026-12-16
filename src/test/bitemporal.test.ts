@@ -15,6 +15,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { RootDb } from "../db.js";
+import { StoreRoot } from "../store.js";
+import { TokenStore, namespaceParts } from "../auth.js";
+import { buildTools } from "../mcp.js";
 
 function tmpDb(): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), "fdm-bitemporal-"));
@@ -338,5 +341,123 @@ test("as_of cuts the observation leg of search too: an observation recorded afte
     db.db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 2.2 mcp surface: memory_read_page's with_links / as_of argument plumbing.
+// The db-level walk is pinned above; these drive the SAME behaviours through
+// buildTools + the real write path, because tasks.md's 补记 recorded that the
+// tool boundary had zero assertions (page-links.test.ts never mentions it).
+
+function memberTools(data: string) {
+  const store = new TokenStore(join(data, "tokens.db"), "pepper");
+  const minted = store.mint("deployment", "d/packM/agentA");
+  const scope = store.verify(minted.token)!;
+  const { rootKey } = namespaceParts(scope.namespace);
+  const root = new StoreRoot(data, rootKey);
+  const tools = buildTools(scope, root, { allows: (n, m) => store.allows(scope.tokenId, n, m) });
+  const call = (name: string, args: Record<string, unknown> = {}) => {
+    const out = tools.find((t) => t.name === name)!.handler(args) as { content: [{ text: string }]; isError?: boolean };
+    return { isError: out.isError === true, body: JSON.parse(out.content[0].text) };
+  };
+  return { root, call };
+}
+
+test("memory_read_page with_links: one-hop neighbour, supersede chain resolves with via, as_of view", () => {
+  const data = mkdtempSync(join(tmpdir(), "fdm-bitemporal-mcp-"));
+  try {
+    const { root, call } = memberTools(data);
+    // C and B share change `memory-bitemporal-links`; B is superseded by D,
+    // which shares no entity with C — the only route from C to D is the chain.
+    const c = call("memory_write_page", { title: "笔记 C", body: "见 memory-bitemporal-links 的链接面" });
+    const b = call("memory_write_page", { title: "笔记 B", body: "实现 memory-bitemporal-links 写路径" });
+    const dPath = call("memory_write_page", { title: "笔记 D", body: "重写为 memory-links-followup 落地面", supersedes: [String(b.body.path).split("/").pop()!.replace(/\.md$/, "")] });
+    assert.ok(c.body.path && b.body.path && dPath.body.path, `writes succeed, got ${JSON.stringify([c.body, b.body, dPath.body])}`);
+
+    // Opt-in: without with_links the response keeps the pre-change shape.
+    const plain = call("memory_read_page", { path: c.body.path });
+    assert.equal(plain.body.links, undefined, "no with_links → no links key (byte-identical old read)");
+
+    // With with_links: C's neighbour resolves forward through B to the live D.
+    const linked = call("memory_read_page", { path: c.body.path, with_links: true });
+    const links = linked.body.links as Array<{ path: string; relation: string; evidence: string; via: string[] }>;
+    assert.deepEqual(links.map((l) => l.path), [dPath.body.path], `one hop resolves to D, got ${JSON.stringify(links)}`);
+
+    // No simulated clock: pin the stored times the real write path stamped.
+    const tB = "2026-01-01T00:00:00.000Z";
+    const tD = "2026-03-01T00:00:00.000Z";
+    root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(tB, b.body.path);
+    root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(tD, dPath.body.path);
+    root.db.db.prepare("UPDATE superseded_edges SET superseded_at=? WHERE superseded_id=?").run(tD, String(b.body.path).split("/").pop()!.replace(/\.md$/, ""));
+
+    // Re-resolve under the pinned times: same answer.
+    const linkedPinned = call("memory_read_page", { path: c.body.path, with_links: true });
+    const pinnedLinks = linkedPinned.body.links as Array<{ path: string; via: string[]; evidence: string }>;
+    assert.deepEqual(pinnedLinks.map((l) => l.path), [dPath.body.path]);
+    assert.deepEqual(pinnedLinks[0].via, [b.body.path], "via names the superseded hop");
+    assert.equal(pinnedLinks[0].evidence, "memory-bitemporal-links", "evidence survives the tool boundary");
+
+    // as_of before the supersede: the neighbour is still B, no forward hop.
+    const asOfBefore = call("memory_read_page", { path: c.body.path, with_links: true, as_of: "2026-02-01T00:00:00Z" });
+    const beforeLinks = asOfBefore.body.links as Array<{ path: string; via: string[] }>;
+    assert.deepEqual(beforeLinks.map((l) => l.path), [b.body.path], "an early as_of sees B itself, not the forward page");
+    assert.deepEqual(beforeLinks[0].via, []);
+
+    // Unparseable as_of is a named error, not a silent "today" read.
+    const bad = call("memory_read_page", { path: c.body.path, with_links: true, as_of: "not-a-date" });
+    assert.equal(bad.isError, true);
+    assert.equal(bad.body.error, "invalid_as_of");
+    root.db.db.close();
+  } finally {
+    rmSync(data, { recursive: true, force: true });
+  }
+});
+
+test("memory_query / memory_recent as_of: the tool boundary honours the instant and rejects a bad one", () => {
+  const data = mkdtempSync(join(tmpdir(), "fdm-bitemporal-mcpq-"));
+  try {
+    const { root, call } = memberTools(data);
+    const a = call("memory_write_page", { title: "结论 A", body: "zebra alpha" });
+    const aId = String(a.body.path).split("/").pop()!.replace(/\.md$/, "");
+    const b = call("memory_write_page", { title: "结论 B", body: "zebra bravo", supersedes: [aId] });
+    // Pin the times the real write path stamped so the assertion cannot pass
+    // by same-millisecond luck (the ids are the written basenames).
+    const t1 = "2026-01-01T00:00:00.000Z";
+    const t2 = "2026-02-01T00:00:00.000Z";
+    root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(t1, a.body.path);
+    root.db.db.prepare("UPDATE pages SET updated_at=? WHERE path=?").run(t2, b.body.path);
+    root.db.db.prepare("UPDATE superseded_edges SET superseded_at=? WHERE superseded_id=?").run(t2, aId);
+
+    const old = call("memory_query", { q: "zebra", as_of: t1 });
+    const oldPaths = (old.body.results as Array<{ path: string; superseded_by?: string }>).filter((r) => r.path.endsWith(".md"));
+    assert.deepEqual(oldPaths.map((r) => r.path), [a.body.path], `as_of=t1: only A, got ${JSON.stringify(oldPaths.map((r) => r.path))}`);
+    assert.equal(oldPaths[0].superseded_by, b.body.path, "A is forward-marked at the tool boundary");
+
+    const now = call("memory_query", { q: "zebra", as_of: "2026-03-01T00:00:00Z" });
+    const nowPages = (now.body.results as Array<{ path: string; superseded_by?: string }>).filter((r) => r.path.endsWith(".md"));
+    assert.deepEqual(nowPages.map((r) => r.path), [b.body.path], "after t2 only B matches");
+    assert.equal(nowPages[0].superseded_by, undefined);
+
+    // Negative: no as_of behaves exactly like the old call.
+    const plain = call("memory_query", { q: "zebra" });
+    const plainPages = (plain.body.results as Array<{ path: string; superseded_by?: string }>).filter((r) => r.path.endsWith(".md"));
+    assert.deepEqual(plainPages.map((r) => r.path), nowPages.map((r) => r.path), "no as_of = today's alive view");
+    assert.equal(plainPages[0].superseded_by, undefined, "no as_of → no forward annotation");
+
+    const bad = call("memory_recent", { as_of: "nope" });
+    assert.equal(bad.isError, true);
+    assert.equal(bad.body.error, "invalid_as_of");
+
+    // recent's as_of cuts the observation leg too.
+    root.db.addObservation({ session_id: "s1", agent: "a", event: "probe", tool: null, summary: "zebronics early", created_at: t1, project: "agentA" });
+    root.db.addObservation({ session_id: "s1", agent: "a", event: "probe", tool: null, summary: "zebronics late", created_at: "2026-03-01T00:00:00.000Z", project: "agentA" });
+    const recentFeb = call("memory_recent", { as_of: "2026-02-15T00:00:00Z" });
+    const obs = (recentFeb.body.observations as Array<{ summary: string }>).map((o) => o.summary);
+    assert.ok(obs.includes("zebronics early"), `the early observation is visible at Feb, got ${JSON.stringify(obs)}`);
+    assert.ok(!obs.includes("zebronics late"), `the late observation is invisible at Feb, got ${JSON.stringify(obs)}`);
+    root.db.db.close();
+  } finally {
+    rmSync(data, { recursive: true, force: true });
   }
 });
