@@ -2,6 +2,7 @@ tasks:
   - id: "1.1"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: memory-bitemporal-links
     files:
       - src/db.ts
@@ -15,6 +16,7 @@ tasks:
   - id: "1.2"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: memory-bitemporal-links
     needs: ["1.1"]
     files:
@@ -30,6 +32,7 @@ tasks:
   - id: "2.1"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: memory-bitemporal-links
     needs: ["1.1"]
     files:
@@ -45,6 +48,7 @@ tasks:
   - id: "2.2"
     kind: implement
     role: tide-implementer
+    harness: claude
     change: memory-bitemporal-links
     needs: ["2.1", "1.2"]
     files:

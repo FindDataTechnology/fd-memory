@@ -69,6 +69,32 @@ function err(code: string, extra: Record<string, unknown> = {}): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify({ error: code, ...extra }) }], isError: true };
 }
 
+// Handoff lifecycle (handoff-lifecycle-closure): an open handoff that nobody
+// claims is work quietly rotting, but the list used to give it no age at all —
+// three days old and one minute old looked identical. Age is reported for every
+// row; `stale` is attached only past the TTL so the key means something when it
+// appears. An unparseable created_at reads as fresh, never as stale: a data
+// defect must not manufacture alarms.
+export function handoffAge(createdAt: string, nowMs: number, ttlHours: number): { age_hours: number; stale: boolean } {
+  const t = Date.parse(createdAt);
+  const ageHours = Number.isFinite(t) ? Math.max(0, Math.round(((nowMs - t) / 3_600_000) * 10) / 10) : 0;
+  return { age_hours: ageHours, stale: ageHours > ttlHours };
+}
+
+// Bitemporal read selector (memory-bitemporal-links 1.2): `as_of` names an ISO
+// instant; normalizing through Date lets a caller's offset-suffixed string
+// compare chronologically against the stored ISO columns. An unparseable value
+// is a named error — silently reading "today" would answer a different
+// question than the one asked.
+function asOfOf(raw: unknown): { asOf?: string; error?: ToolResult } {
+  if (raw === undefined || raw === null || raw === "") return {};
+  const d = new Date(String(raw));
+  if (Number.isNaN(d.getTime())) {
+    return { error: err("invalid_as_of", { value: String(raw), hint: "pass an ISO-8601 instant, e.g. 2026-12-01T00:00:00Z" }) };
+  }
+  return { asOf: d.toISOString() };
+}
+
 export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice): McpTool[] {
   const { project: baseProject } = namespaceParts(scope.namespace);
   const isDeploy = scope.kind === "deployment" || scope.kind === "pod";
@@ -172,6 +198,9 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
   // Per-row gist: the list is a decision surface ("is one mine and how recent"),
   // not a body transfer. The full text is claimed through memory_handoff_accept.
   const HANDOFF_SUMMARY_CHARS = envInt("FD_MEMORY_HANDOFF_SUMMARY_CHARS", 200);
+  // An open handoff past this age is named stale (handoff-lifecycle-closure).
+  // No auto-delete: stale is a pointer, the disposition stays a human call.
+  const HANDOFF_TTL_HOURS = envInt("FD_MEMORY_HANDOFF_TTL_HOURS", 72);
   // List faces (query/recent): the caller's limit is clamped, never trusted.
   const LIST_LIMIT_DEFAULT = envInt("FD_MEMORY_LIST_LIMIT", 20);
   const LIST_LIMIT_MAX = envInt("FD_MEMORY_LIST_LIMIT_MAX", 50);
@@ -309,7 +338,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
       // memory_handoff_accept on the one the agent actually claims.
       description:
         "List open handoffs (newest first, capped) — default across your accessible partitions, each tagged with its source. " +
-        "Returns id/summary/to_agent/from_agent/created_at plus total + truncated; claim one with memory_handoff_accept to get its full body.",
+        "Returns id/summary/to_agent/from_agent/created_at/age_hours plus total + truncated; an open handoff older than the TTL carries stale:true. " +
+        "Claim one with memory_handoff_accept to get its full body.",
       inputSchema: {
         type: "object",
         properties: {
@@ -338,9 +368,11 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         // (Ordering by `id` would not help — ids are randomUUID.)
         const all = root.db.openHandoffs(r.projects).slice().reverse();
         let summariesTruncated = 0;
+        const nowMs = Date.now();
         const handoffs = all.slice(0, cap).map((row) => {
           const gist = clip(row.summary, HANDOFF_SUMMARY_CHARS);
           if (gist.truncated) summariesTruncated += 1;
+          const age = handoffAge(row.created_at, nowMs, HANDOFF_TTL_HOURS);
           return {
             id: row.id,
             summary: gist.text,
@@ -349,6 +381,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             to_agent: row.to_agent ?? null,
             project: row.project,
             created_at: row.created_at,
+            age_hours: age.age_hours,
+            ...(age.stale ? { stale: true } : {}),
             source: sourceOf(row.project),
           };
         });
@@ -425,6 +459,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           limit: { type: "number" },
           filter: FILTER_SCHEMA,
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
+          as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge. Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
           ...targetProps,
         },
         required: ["q"],
@@ -434,11 +469,13 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         if (r.error) return r.error;
         const f = readFilter(args);
         if (f.error) return f.error;
+        const a = asOfOf(args.as_of);
+        if (a.error) return a.error;
         const cap = clampListLimit(args.limit);
         const meta: { total?: number } = {};
         // `_total` is the window-function count from the same statement (see
         // StoreDb.searchPages): the true match count, not the page size.
-        const results = root.db.searchPages(String(args.q), cap, r.projects, f.filter, meta, { includeSuperseded: args.include_superseded === true }).map((row) => {
+        const results = root.db.searchPages(String(args.q), cap, r.projects, f.filter, meta, { includeSuperseded: args.include_superseded === true, ...(a.asOf ? { asOf: a.asOf } : {}) }).map((row) => {
           const { _total, ...rest } = row as typeof row & { _total?: number };
           void _total;
           return {
@@ -462,6 +499,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           limit: { type: "number" },
           filter: FILTER_SCHEMA,
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
+          as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge (observations likewise cut at that time). Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
           ...targetProps,
         },
       },
@@ -470,6 +508,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         if (r.error) return r.error;
         const f = readFilter(args);
         if (f.error) return f.error;
+        const a = asOfOf(args.as_of);
+        if (a.error) return a.error;
         const limit = clampListLimit(args.limit);
         const filter = f.filter ?? {};
         // L0 rows are observations, not pages: the pages leg drops for an
@@ -477,7 +517,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         const layer = (args.filter as { layer?: string } | undefined)?.layer;
         const pagesMeta: { total?: number } = {};
         const obsMeta: { total?: number } = {};
-        const pages = layer === "L0" ? [] : root.db.recentPages(limit, r.projects, filter, pagesMeta, { includeSuperseded: args.include_superseded === true }).map((p) => {
+        const pages = layer === "L0" ? [] : root.db.recentPages(limit, r.projects, filter, pagesMeta, { includeSuperseded: args.include_superseded === true, ...(a.asOf ? { asOf: a.asOf } : {}) }).map((p) => {
           const { _total, ...rest } = p as typeof p & { _total?: number };
           void _total;
           return {
@@ -488,9 +528,12 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             ...(p.metadata ? { metadata: parseMetadata(p.metadata) } : {}),
           };
         });
+        // An as-of view must not surface observations recorded after the
+        // instant; when the caller also passed an `until`, the earlier one wins.
+        const obsUntil = a.asOf && (filter.until == null || a.asOf < filter.until) ? a.asOf : filter.until;
         const observations = layer === "L2" || layer === "L1"
           ? []
-          : root.db.recentObservations(limit, r.projects, filter.since, filter.until, obsMeta).map((o) => {
+          : root.db.recentObservations(limit, r.projects, filter.since, obsUntil, obsMeta).map((o) => {
             const { _total, ...rest } = o as typeof o & { _total?: number };
             void _total;
             return { ...rest, source: sourceOf(o.project), layer: "L0" as const };
@@ -510,6 +553,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           path: { type: "string" },
           offset: { type: "number", description: "Byte offset to continue from (the previous response's next_offset)." },
           limit_bytes: { type: "number", description: `Max body bytes for this read (default and max ${READ_BODY_MAX_BYTES}).` },
+          with_links: { type: "boolean", description: "Also return this page's one-hop neighbours via shared entities (change names, PR numbers, paths, handoff ids). A neighbour that was itself superseded resolves forward to the live page and names the hop in `via`." },
+          as_of: { type: "string", description: "ISO instant to resolve the link walk at (only meaningful with with_links)." },
         },
         required: ["path"],
       },
@@ -517,6 +562,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         const rel = String(args.path);
         const seg = rel.split(/[\\/]/)[0];
         if (!seg || !may(seg, "r")) return err("forbidden_project");
+        const a = asOfOf(args.as_of);
+        if (a.error) return a.error;
         const page = root.readPageByRel(rel);
         if (!page) return err("not_found");
         // forgotten_at is the store's one definition of "withdrawn" (forgetPage /
@@ -546,6 +593,9 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           body,
           source: sourceOf(seg),
           ...(partial ? { truncated: true, total_bytes: total, offset: start, next_offset: end < total ? end : null } : {}),
+          // One-hop link walk (memory-bitemporal-links 2.2). Opt-in, so the
+          // pre-existing read stays byte-identical.
+          ...(args.with_links === true ? { links: root.db.readPageNeighbors(rel, a.asOf ? { asOf: a.asOf } : undefined) } : {}),
         });
       },
     },
@@ -779,10 +829,29 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         }
         const total = partitions.length;
         const shown = partitions.slice(0, OVERVIEW_PARTITIONS);
+        // Handoff health (handoff-lifecycle-closure): read on every call, so the
+        // counts follow accept/cancel immediately instead of freezing at boot.
+        // Scope matches the partitions above; a person token owns the whole root,
+        // so its count is unfiltered (same rule as readProjects).
+        const hp = scope.kind === "person" ? null : partitions.map((p) => p.project);
+        const hpClause = hp ? ` AND project IN (${hp.map(() => "?").join(",")})` : "";
+        const stateRows = root.db.db
+          .prepare(`SELECT state, COUNT(*) AS n FROM handoffs WHERE 1=1${hpClause} GROUP BY state`)
+          .all(...(hp ?? [])) as Array<{ state: string; n: number }>;
+        const openRows = root.db.db
+          .prepare(`SELECT created_at FROM handoffs WHERE state='open'${hpClause}`)
+          .all(...(hp ?? [])) as Array<{ created_at: string }>;
+        const handoffCounts = { open: 0, stale: 0, claimed: 0, cancelled: 0 };
+        for (const s of stateRows) {
+          if (s.state === "open" || s.state === "claimed" || s.state === "cancelled") handoffCounts[s.state] = Number(s.n);
+        }
+        const nowMs = Date.now();
+        handoffCounts.stale = openRows.filter((h) => handoffAge(h.created_at, nowMs, HANDOFF_TTL_HOURS).stale).length;
         return text({
           kind: scope.kind,
           partitions: shown,
           total_partitions: total,
+          handoffs: handoffCounts,
           // Honest on BOTH dimensions: more partitions than the cap, or any
           // partition whose title list was itself clipped.
           // A partition with 100 pages and 3 listed titles IS truncated — the
