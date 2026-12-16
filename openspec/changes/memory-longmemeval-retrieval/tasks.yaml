@@ -1,0 +1,28 @@
+review_verify: combined
+tasks:
+  - id: "1.1"
+    kind: implement
+    role: tide-implementer
+    change: memory-longmemeval-retrieval
+    harness: claude
+    files:
+      - scripts/longmemeval-retrieval.mjs
+      - src/test/longmemeval-retrieval.test.ts
+      - bench/longmemeval-report.json
+    acceptance:
+      - id: retrieval-script-runs
+        kind: command-succeeds
+        command: bash -c 'node --test dist/test/longmemeval-retrieval.test.js'
+        note: "测试用内嵌小样本（不联网）；真实数据集跑由 verify 卡执行。"
+  - id: "2.1"
+    kind: verify
+    role: tide-verifier
+    change: memory-longmemeval-retrieval
+    needs: ["1.1"]
+    files: []
+    cls: env-gated
+    acceptance:
+      - id: real-dataset-retrieval
+        kind: command-succeeds
+        command: bash -c 'ls bench/longmemeval-report.json && node -e "const r=require(\"./bench/longmemeval-report.json\"); if(!(r.questions>=500)) process.exit(1)"'
+        note: "环境门：需下载 HF 数据集（~100MB 级）。verify 岗跑真数据集并把 report 提交。"
