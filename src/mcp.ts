@@ -69,6 +69,18 @@ function err(code: string, extra: Record<string, unknown> = {}): ToolResult {
   return { content: [{ type: "text", text: JSON.stringify({ error: code, ...extra }) }], isError: true };
 }
 
+// Handoff lifecycle (handoff-lifecycle-closure): an open handoff that nobody
+// claims is work quietly rotting, but the list used to give it no age at all —
+// three days old and one minute old looked identical. Age is reported for every
+// row; `stale` is attached only past the TTL so the key means something when it
+// appears. An unparseable created_at reads as fresh, never as stale: a data
+// defect must not manufacture alarms.
+export function handoffAge(createdAt: string, nowMs: number, ttlHours: number): { age_hours: number; stale: boolean } {
+  const t = Date.parse(createdAt);
+  const ageHours = Number.isFinite(t) ? Math.max(0, Math.round(((nowMs - t) / 3_600_000) * 10) / 10) : 0;
+  return { age_hours: ageHours, stale: ageHours > ttlHours };
+}
+
 export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice): McpTool[] {
   const { project: baseProject } = namespaceParts(scope.namespace);
   const isDeploy = scope.kind === "deployment" || scope.kind === "pod";
@@ -172,6 +184,9 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
   // Per-row gist: the list is a decision surface ("is one mine and how recent"),
   // not a body transfer. The full text is claimed through memory_handoff_accept.
   const HANDOFF_SUMMARY_CHARS = envInt("FD_MEMORY_HANDOFF_SUMMARY_CHARS", 200);
+  // An open handoff past this age is named stale (handoff-lifecycle-closure).
+  // No auto-delete: stale is a pointer, the disposition stays a human call.
+  const HANDOFF_TTL_HOURS = envInt("FD_MEMORY_HANDOFF_TTL_HOURS", 72);
   // List faces (query/recent): the caller's limit is clamped, never trusted.
   const LIST_LIMIT_DEFAULT = envInt("FD_MEMORY_LIST_LIMIT", 20);
   const LIST_LIMIT_MAX = envInt("FD_MEMORY_LIST_LIMIT_MAX", 50);
@@ -309,7 +324,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
       // memory_handoff_accept on the one the agent actually claims.
       description:
         "List open handoffs (newest first, capped) — default across your accessible partitions, each tagged with its source. " +
-        "Returns id/summary/to_agent/from_agent/created_at plus total + truncated; claim one with memory_handoff_accept to get its full body.",
+        "Returns id/summary/to_agent/from_agent/created_at/age_hours plus total + truncated; an open handoff older than the TTL carries stale:true. " +
+        "Claim one with memory_handoff_accept to get its full body.",
       inputSchema: {
         type: "object",
         properties: {
@@ -338,9 +354,11 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         // (Ordering by `id` would not help — ids are randomUUID.)
         const all = root.db.openHandoffs(r.projects).slice().reverse();
         let summariesTruncated = 0;
+        const nowMs = Date.now();
         const handoffs = all.slice(0, cap).map((row) => {
           const gist = clip(row.summary, HANDOFF_SUMMARY_CHARS);
           if (gist.truncated) summariesTruncated += 1;
+          const age = handoffAge(row.created_at, nowMs, HANDOFF_TTL_HOURS);
           return {
             id: row.id,
             summary: gist.text,
@@ -349,6 +367,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             to_agent: row.to_agent ?? null,
             project: row.project,
             created_at: row.created_at,
+            age_hours: age.age_hours,
+            ...(age.stale ? { stale: true } : {}),
             source: sourceOf(row.project),
           };
         });
@@ -779,10 +799,29 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         }
         const total = partitions.length;
         const shown = partitions.slice(0, OVERVIEW_PARTITIONS);
+        // Handoff health (handoff-lifecycle-closure): read on every call, so the
+        // counts follow accept/cancel immediately instead of freezing at boot.
+        // Scope matches the partitions above; a person token owns the whole root,
+        // so its count is unfiltered (same rule as readProjects).
+        const hp = scope.kind === "person" ? null : partitions.map((p) => p.project);
+        const hpClause = hp ? ` AND project IN (${hp.map(() => "?").join(",")})` : "";
+        const stateRows = root.db.db
+          .prepare(`SELECT state, COUNT(*) AS n FROM handoffs WHERE 1=1${hpClause} GROUP BY state`)
+          .all(...(hp ?? [])) as Array<{ state: string; n: number }>;
+        const openRows = root.db.db
+          .prepare(`SELECT created_at FROM handoffs WHERE state='open'${hpClause}`)
+          .all(...(hp ?? [])) as Array<{ created_at: string }>;
+        const handoffCounts = { open: 0, stale: 0, claimed: 0, cancelled: 0 };
+        for (const s of stateRows) {
+          if (s.state === "open" || s.state === "claimed" || s.state === "cancelled") handoffCounts[s.state] = Number(s.n);
+        }
+        const nowMs = Date.now();
+        handoffCounts.stale = openRows.filter((h) => handoffAge(h.created_at, nowMs, HANDOFF_TTL_HOURS).stale).length;
         return text({
           kind: scope.kind,
           partitions: shown,
           total_partitions: total,
+          handoffs: handoffCounts,
           // Honest on BOTH dimensions: more partitions than the cap, or any
           // partition whose title list was itself clipped.
           // A partition with 100 pages and 3 listed titles IS truncated — the
