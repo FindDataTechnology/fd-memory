@@ -1323,7 +1323,9 @@ export class RootDb {
     }
     // FTS rows carry no `_total` (see the comment above the query); the LIKE
     // fallback still uses the window function, which is legal there because it
-    // has no `snippet()` in the projection.
+    // has no `snippet()` in the projection. As-of reads forward-mark rows
+    // retired after the instant (memory-bitemporal-links 1.2).
+    if (opts?.asOf) rows = this.markForwardAsOf(rows, opts.asOf);
     const pagesTotal = fts.length > 0
       ? ftsTotal
       : rows.length ? Number((rows[0] as { _total?: number })._total ?? rows.length) : 0;
@@ -1394,6 +1396,76 @@ export class RootDb {
     const outer = alias || "pages.";
     const clause = ` AND ${outer}updated_at <= ? AND NOT EXISTS (SELECT 1 FROM superseded_edges e WHERE e.superseded_id = ${outer}page_id AND e.project = ${outer}project AND e.superseded_at IS NOT NULL AND e.superseded_at <= ?)`;
     return { clause, args: [opts.asOf, opts.asOf] };
+  }
+
+  // Forward mark for as-of reads (memory-bitemporal-links 1.2): a row visible
+  // at `as_of` may have been retired LATER. That is the whole point of the
+  // as-of view — "what was true then, and what became of it" — so stamp the
+  // retiring edge onto the row. Today's reads (no as_of) stay byte-identical.
+  private markForwardAsOf<R extends { path: string }>(rows: R[], asOf?: string): Array<R & { superseded_by?: string | null; superseded_at?: string | null }> {
+    if (!asOf || rows.length === 0) return rows;
+    const ph = rows.map(() => "?").join(",");
+    const marks = this.db
+      .prepare(`SELECT p.path AS path, e.by_path AS by_path, e.superseded_at AS superseded_at
+                FROM pages p JOIN superseded_edges e ON e.superseded_id = p.page_id AND e.project = p.project
+                WHERE p.path IN (${ph}) AND e.superseded_at IS NOT NULL AND e.superseded_at > ?`)
+      .all(...rows.map((r) => r.path), asOf) as Array<{ path: string; by_path: string; superseded_at: string }>;
+    if (marks.length === 0) return rows;
+    const byPath = new Map(marks.map((m) => [m.path, m]));
+    return rows.map((r) => {
+      const m = byPath.get(r.path);
+      return m ? { ...r, superseded_by: m.by_path, superseded_at: m.superseded_at } : r;
+    });
+  }
+
+  // One-hop link walk (memory-bitemporal-links 2.2): the neighbours of a page
+  // via shared-entity page_links. A neighbour that has itself been superseded
+  // is resolved forward along the supersede chain to the newest live page and
+  // marks the pages it passed through in `via` — a link must not dangle just
+  // because the target was revised.
+  readPageNeighbors(relPath: string, opts?: { asOf?: string }): Array<{ path: string; relation: string; evidence: string; via: string[] }> {
+    const origin = this.db.prepare("SELECT project FROM pages WHERE path=?").get(relPath) as { project: string } | undefined;
+    if (!origin) return [];
+    const edges = this.db
+      .prepare("SELECT from_path, to_path, relation, evidence FROM page_links WHERE from_path=? OR to_path=? ORDER BY to_path, relation, evidence")
+      .all(relPath, relPath) as Array<{ from_path: string; to_path: string; relation: string; evidence: string }>;
+    const out = new Map<string, { path: string; relation: string; evidence: string; via: string[] }>();
+    for (const e of edges) {
+      let target = e.from_path === relPath ? e.to_path : e.from_path;
+      if (target === relPath) continue;
+      const via: string[] = [];
+      // Follow supersede edges forward, bounded: a chain is short, and a
+      // malformed cycle must end in the visited guard, not hang the read.
+      const visited = new Set([target, relPath]);
+      for (let hop = 0; hop < 16; hop++) {
+        const next = this.supersederOf(target, origin.project, opts?.asOf);
+        if (!next || visited.has(next)) break;
+        visited.add(next);
+        via.push(target);
+        target = next;
+      }
+      if (opts?.asOf) {
+        // A neighbour the reader could not have seen at `as_of` is not a
+        // neighbour in that view.
+        const wrote = this.db.prepare("SELECT updated_at FROM pages WHERE path=?").get(target) as { updated_at: string } | undefined;
+        if (!wrote || wrote.updated_at > opts.asOf) continue;
+      }
+      const key = `${target}\u0000${e.relation}\u0000${e.evidence}`;
+      const prior = out.get(key);
+      if (!prior || via.length < prior.via.length) out.set(key, { path: target, relation: e.relation, evidence: e.evidence, via });
+    }
+    return [...out.values()];
+  }
+
+  // The page that retires `relPath` in `project` (newest supersede edge for
+  // it), or null. Scoped by project because superseded_id is only unique
+  // within a partition.
+  private supersederOf(relPath: string, project: string, asOf?: string): string | null {
+    const id = this.idOfPath(relPath);
+    const row = asOf
+      ? this.db.prepare("SELECT by_path FROM superseded_edges WHERE superseded_id=? AND project=? AND superseded_at IS NOT NULL AND superseded_at <= ? ORDER BY superseded_at DESC LIMIT 1").get(id, project, asOf)
+      : this.db.prepare("SELECT by_path FROM superseded_edges WHERE superseded_id=? AND project=? ORDER BY superseded_at DESC LIMIT 1").get(id, project);
+    return (row as { by_path?: string } | undefined)?.by_path ?? null;
   }
 
   private ftsQuery(q: string): string {
@@ -1508,13 +1580,15 @@ export class RootDb {
     return { total, retrieved_at_least_once: retrieved, injected_at_least_once: injected, never_touched: untouched, top_retrieved: top };
   }
 
-  /** Recent pages (see searchPages for the retrieval-counter contract). */  recentPages(limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: { includeSuperseded?: boolean }): Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total?: number }> {
+  /** Recent pages (see searchPages for the retrieval-counter contract). */
+  recentPages(limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: TemporalReadOpts): Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; superseded_by?: string | null; superseded_at?: string | null; _total?: number }> {
     const mf = pageFilterSql(filter, projects, "f.project", "f.updated_at", "p.type");
+    const vis = RootDb.visibilitySql("p.", opts);
     const rows = this.db
-      .prepare(`SELECT f.path, f.title, f.updated_at, f.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages_fts f JOIN pages p ON p.path = f.path WHERE 1=1${mf.clause}${RootDb.aliveSql("p.", opts?.includeSuperseded)} ORDER BY f.updated_at DESC LIMIT ?`)
-      .all(...mf.args, limit) as unknown as Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total: number }>;
+      .prepare(`SELECT f.path, f.title, f.updated_at, f.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages_fts f JOIN pages p ON p.path = f.path WHERE 1=1${mf.clause}${vis.clause} ORDER BY f.updated_at DESC LIMIT ?`)
+      .all(...mf.args, ...vis.args, limit) as unknown as Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total: number }>;
     if (meta) meta.total = rows.length ? Number(rows[0]._total ?? rows.length) : 0;
-    return rows;
+    return this.markForwardAsOf(rows, opts?.asOf) as typeof rows;
   }
 
   // Indexed path set for a filter — the digest face's pushdown helper. Its L2
