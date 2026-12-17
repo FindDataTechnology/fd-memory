@@ -31,6 +31,8 @@ export interface BenchOptions {
   versions?: number;
   recall?: number;
   temporal?: number;
+  /** 注入被取代页到返回结果前端，制造 temporal_accuracy 严格下降的退化场景。 */
+  poison?: boolean;
 }
 
 export interface BenchQuestion {
@@ -163,6 +165,27 @@ export function runBench(dataDir: string, opts: BenchOptions = {}): BenchReport 
       .searchPages(question.query, BENCH_K, null, undefined, undefined, { includeSuperseded: question.kind === "temporal" })
       .map((row) => row.path),
   }));
+
+  // poison：对 temporal 问，把被取代页注入到现行页之前，制造退化。
+  if (n.poison) {
+    for (const a of asked) {
+      if (a.question.kind === "temporal" && a.question.retired && a.question.retired.length > 0) {
+        const retired = a.question.retired[0];
+        const currentIdx = a.returned.indexOf(a.question.expected[0]);
+        if (currentIdx >= 0) {
+          // 把被取代页插到现行页之前
+          a.returned.splice(currentIdx, 0, retired);
+          // 截断到 k
+          if (a.returned.length > BENCH_K) a.returned.length = BENCH_K;
+        } else {
+          // 现行页不在返回里，直接加到前端
+          a.returned.unshift(retired);
+          if (a.returned.length > BENCH_K) a.returned.length = BENCH_K;
+        }
+      }
+    }
+  }
+
   return { scores: scoreResults(asked), asked };
 }
 

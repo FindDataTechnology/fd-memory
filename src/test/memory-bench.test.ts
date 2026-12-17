@@ -8,7 +8,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -18,11 +18,13 @@ import { RootDb } from "../db.js";
 
 const SMALL = { entities: 10, versions: 5, recall: 4, temporal: 4 };
 const CLI = fileURLToPath(new URL("../bench/memory-bench.js", import.meta.url));
+const MEMORY_BENCH_CLI = fileURLToPath(new URL("../../scripts/memory-bench.mjs", import.meta.url));
+const BASELINE_PATH = fileURLToPath(new URL("../../bench/baseline.json", import.meta.url));
 
-function bench() {
+function bench(opts: Parameters<typeof runBench>[1] = SMALL) {
   const dir = mkdtempSync(join(tmpdir(), "fd-bench-test-"));
   try {
-    return { dir, report: runBench(dir, SMALL) };
+    return { dir, report: runBench(dir, opts) };
   } catch (err) {
     rmSync(dir, { recursive: true, force: true });
     throw err;
@@ -149,6 +151,89 @@ test("noise metric can fire: clean run still leaks neighbour pages", () => {
   const { dir, report } = bench();
   try {
     assert.ok(report.scores.noise_rate > 0, "noise_rate is structurally 0 — the metric cannot fire");
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("poison injects retired pages → temporal_accuracy strictly decreases", () => {
+  // --poison 注入被取代页到现行页之前，temporal_accuracy 必须严格下降。
+  const clean = bench();
+  const poisoned = bench({ ...SMALL, poison: true });
+  try {
+    assert.ok(
+      poisoned.report.scores.temporal_accuracy < clean.report.scores.temporal_accuracy,
+      `poison must decrease temporal_accuracy: clean=${clean.report.scores.temporal_accuracy} poisoned=${poisoned.report.scores.temporal_accuracy}`
+    );
+    // 确认被注入的退休页确实出现在返回里（点名路径）。
+    const injected = poisoned.report.asked
+      .filter((a) => a.question.kind === "temporal")
+      .some((a) => a.returned.includes(a.question.retired?.[0] ?? ""));
+    assert.ok(injected, "poisoned run must contain injected retired page in returned rows");
+  } finally {
+    rmSync(clean.dir, { recursive: true, force: true });
+    rmSync(poisoned.dir, { recursive: true, force: true });
+  }
+});
+
+test("poison run is deterministic: two poisoned runs bit-identical", () => {
+  const a = bench({ ...SMALL, poison: true });
+  const b = bench({ ...SMALL, poison: true });
+  try {
+    assert.deepEqual(a.report.scores, b.report.scores);
+    assert.deepEqual(a.report.asked, b.report.asked);
+  } finally {
+    rmSync(a.dir, { recursive: true, force: true });
+    rmSync(b.dir, { recursive: true, force: true });
+  }
+});
+
+test("baseline comparison: clean run matches baseline (rc=0)", () => {
+  // 干净跑与 baseline.json 一致，CLI rc=0。
+  const out = execFileSync("node", [MEMORY_BENCH_CLI, "--baseline", BASELINE_PATH], { encoding: "utf8" });
+  const { scores } = JSON.parse(out);
+  assert.equal(scores.recall_at_k, 1.0);
+  assert.equal(scores.temporal_accuracy, 1.0);
+  assert.equal(scores.noise_rate, 0.25);
+});
+
+test("baseline comparison: degraded baseline >2pp triggers rc=1", () => {
+  // 构造劣化 3pp 的假基线：temporal_accuracy 0.97。跑 poison（temporal≈0）对比该基线，
+  // 0.0 < 0.97 - 0.02 → 检测到劣化，rc=1 且点名 temporal_accuracy。
+  const { dir } = bench();
+  try {
+    const degradedBaseline = join(dir, "degraded-baseline.json");
+    // baseline: recall=1.0, temporal=1.0, noise=0.25
+    // degraded: temporal=0.97 (劣化 3pp)
+    writeFileSync(degradedBaseline, JSON.stringify({ scores: { recall_at_k: 1.0, temporal_accuracy: 0.97, noise_rate: 0.25 } }));
+    try {
+      execFileSync("node", [MEMORY_BENCH_CLI, "--poison", "--baseline", degradedBaseline], { encoding: "utf8" });
+      assert.fail("expected non-zero exit code for degraded baseline");
+    } catch (err: unknown) {
+      const e = err as { status: number; stderr?: string; stdout?: string };
+      assert.equal(e.status, 1, "degraded baseline must exit with rc=1");
+      const output = (e.stdout ?? "") + (e.stderr ?? "");
+      assert.ok(output.includes("temporal_accuracy"), "must name the degraded metric");
+      assert.ok(output.includes("劣化") || output.includes("degrad"), "must indicate degradation");
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("baseline comparison: clean run with --poison degrades >2pp on temporal (rc=1)", () => {
+  // --poison 跑出来的 temporal_accuracy 会比 baseline 低 >2pp，CLI rc=1 且点名 temporal_accuracy。
+  const { dir } = bench();
+  try {
+    try {
+      execFileSync("node", [MEMORY_BENCH_CLI, "--poison", "--baseline", BASELINE_PATH], { encoding: "utf8" });
+      assert.fail("expected non-zero exit code for poison run vs baseline");
+    } catch (err: unknown) {
+      const e = err as { status: number; stderr?: string; stdout?: string };
+      assert.equal(e.status, 1, "poison run vs baseline must exit with rc=1");
+      const output = (e.stdout ?? "") + (e.stderr ?? "");
+      assert.ok(output.includes("temporal_accuracy"), "must name temporal_accuracy as degraded");
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
