@@ -1,0 +1,45 @@
+{
+  "dataset": "xiaowu0162/longmemeval-cleaned",
+  "dataset_sha256": "empty-index-mode",
+  "oracle_subset_size": 2,
+  "parameters": {
+    "k_values": [
+      5,
+      10
+    ],
+    "embedding_model": "trigram-fts",
+    "retrieval_face": "searchPages (FTS5 trigram, default face)"
+  },
+  "aggregate": {
+    "recall_at_5": 0,
+    "recall_at_10": 0,
+    "mrr": 0
+  },
+  "per_question": [
+    {
+      "question_id": "test-q1",
+      "question": "capital of France is Paris",
+      "hits_at_5": 0,
+      "hits_at_10": 0,
+      "mrr": 0,
+      "returned_paths": [],
+      "expected_session_ids": [
+        "s1",
+        "s2"
+      ]
+    },
+    {
+      "question_id": "test-q2",
+      "question": "largest planet in our solar system",
+      "hits_at_5": 0,
+      "hits_at_10": 0,
+      "mrr": 0,
+      "returned_paths": [],
+      "expected_session_ids": [
+        "s3",
+        "s4"
+      ]
+    }
+  ],
+  "generated_at": "2026-12-17T05:26:31.712Z"
+}
