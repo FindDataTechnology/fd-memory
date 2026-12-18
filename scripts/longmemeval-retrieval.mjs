@@ -53,16 +53,41 @@ function loadOracleSubset(dataDir) {
   const data = JSON.parse(raw);
   // Handle both array and object-with-questions formats
   const questions = Array.isArray(data) ? data : (data.questions ?? data.data ?? []);
-  return questions;
+  return questions.map(normalizeQuestion);
+}
+
+// 2026-12-18：真 oracle（HF longmemeval-cleaned）的题面是
+// haystack_sessions / haystack_session_ids / answer_session_ids，而 fixture 与
+// 旧 runner 只认 evidence_sessions——fixture 绿、真数据必 TypeError（今晨
+// 「假绿揭穿」记录同形态，修复从未落地）。统一归一成 runner 的
+// {session_id, turns} 形状；两种来源都可跑。
+export function normalizeQuestion(q) {
+  if (Array.isArray(q?.evidence_sessions)) return q;
+  const ids = Array.isArray(q?.haystack_session_ids) ? q.haystack_session_ids : [];
+  const sessions = Array.isArray(q?.haystack_sessions) ? q.haystack_sessions : [];
+  const evidence = sessions.map((turns, i) => ({
+    session_id: ids[i] ?? `${q?.question_id ?? i}-s${i}`,
+    turns: Array.isArray(turns) ? turns : [],
+  }));
+  return {
+    ...q,
+    evidence_sessions: evidence,
+    // answer_session_ids 是"哪些 session 含答案"——检索面判据的 expected 集
+    answer_session_ids: Array.isArray(q?.answer_session_ids) ? q.answer_session_ids : evidence.map((s) => s.session_id),
+  };
 }
 
 function writeEvidenceSessions(root, project, questions) {
   // Maps question_id -> array of evidence session paths written
   const sessionPathsByQuestion = new Map();
+  // Maps question_id -> Map(session_id -> path) — runRetrieval needs the
+  // session_id→path mapping to score against answer_session_ids.
+  const sessionPathByIdByQuestion = new Map();
 
   for (const q of questions) {
     const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
     const paths = [];
+    const pathById = new Map();
 
     for (let si = 0; si < q.evidence_sessions.length; si++) {
       const session = q.evidence_sessions[si];
@@ -94,20 +119,31 @@ function writeEvidenceSessions(root, project, questions) {
 
       const rel = root.writePage(project, "evidence", slug, page);
       paths.push(rel);
+      pathById.set(sessionId, rel);
     }
     sessionPathsByQuestion.set(qid, paths);
+    sessionPathByIdByQuestion.set(qid, pathById);
   }
 
-  return sessionPathsByQuestion;
+  return { sessionPathsByQuestion, sessionPathByIdByQuestion };
 }
 
-function runRetrieval(root, project, questions, sessionPathsByQuestion, k) {
+function runRetrieval(root, project, questions, sessionPathsByQuestion, sessionPathByIdByQuestion, k) {
   const results = [];
 
   for (const q of questions) {
     const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
-    const expectedSessions = q.evidence_sessions.map((s, i) => s.session_id ?? `${qid}-s${i}`);
-    const expectedPaths = sessionPathsByQuestion.get(qid) ?? [];
+    // Expected set = sessions that CONTAIN THE ANSWER, not every written session.
+    // 真 oracle 的 haystack 是整段历史（检索池），答案只在 answer_session_ids
+    // 指名的少数几个里；把池里全部当期望会让 recall 恒 1.0——判据对检索质量
+    // 零区分力（自建 bench 的 poison 在另一仓已证过这个形态）。fixture 无
+    // answer_session_ids 时回落到全部 evidence sessions。
+    const answerIds = new Set(Array.isArray(q.answer_session_ids) ? q.answer_session_ids : null);
+    const pathsBySessionId = sessionPathByIdByQuestion.get(qid) ?? new Map();
+    const expectedPaths = (answerIds.size > 0 ? [...answerIds] : [...pathsBySessionId.keys()])
+      .map((sid) => pathsBySessionId.get(sid) ?? null)
+      .filter(Boolean);
+    const expectedSessions = answerIds.size > 0 ? [...answerIds] : [...pathsBySessionId.keys()];
 
     // Search by question text
     const searchResults = root.db.searchPages(q.question, k, [project], undefined, undefined, { includeSuperseded: false });
@@ -187,21 +223,22 @@ async function main() {
   const project = "longmemeval";
 
   let sessionPathsByQuestion = new Map();
+  let sessionPathByIdByQuestion = new Map();
 
   try {
     const root = new StoreRoot(benchDir, "u-longmemeval");
 
     if (!emptyIndexMode) {
       // Write evidence sessions as OKF pages
-      sessionPathsByQuestion = writeEvidenceSessions(root, project, questions);
+      ({ sessionPathsByQuestion, sessionPathByIdByQuestion } = writeEvidenceSessions(root, project, questions));
       console.log(`[longmemeval-retrieval] Wrote evidence sessions for ${sessionPathsByQuestion.size} questions`);
     } else {
       console.log(`[longmemeval-retrieval] Empty index mode: skipping evidence write`);
     }
 
     // Run retrieval for each k
-    const resultsAt5 = runRetrieval(root, project, questions, sessionPathsByQuestion, 5);
-    const resultsAt10 = runRetrieval(root, project, questions, sessionPathsByQuestion, 10);
+    const resultsAt5 = runRetrieval(root, project, questions, sessionPathsByQuestion, sessionPathByIdByQuestion, 5);
+    const resultsAt10 = runRetrieval(root, project, questions, sessionPathsByQuestion, sessionPathByIdByQuestion, 10);
 
     // Merge results (take hits_at_5 from k=5 run, hits_at_10 from k=10 run)
     const mergedResults = resultsAt5.map((r5, i) => {
@@ -223,6 +260,9 @@ async function main() {
       dataset: HF_DATASET,
       dataset_sha256: datasetSha256,
       oracle_subset_size: questions.length,
+      // tasks.yaml 的 real-dataset-retrieval 判据读 r.questions>=500——
+      // 与 oracle_subset_size 同值，字段名按判据（改判据需另证）。
+      questions: questions.length,
       parameters: {
         k_values: K_VALUES,
         embedding_model: "trigram-fts", // The FTS5 trigram tokenizer
