@@ -1118,7 +1118,12 @@ export class RootDb {
     // Shared-entity auto-links follow the write (memory-bitemporal-links 2.1).
     // Skipped during a full reindex (O(n^2) if done per page); reindexFromWiki
     // rebuilds the whole table once after the walk instead.
-    if (!this.bulkReindexing) this.refreshPageLinks(relPath, project, title ?? "", body ?? "");
+    // Observation pages (L0 capture rows) are a raw event log, not knowledge:
+    // they enter the FTS index (so search can still find them) but NOT the
+    // shared-entity graph. Measured 2026-12-18: 200k observation bodies linking
+    // against each other produced a 2.6M-edge hub and minutes-long sync writes.
+    const isObservation = String(type ?? "").toLowerCase() === "observation";
+    if (!this.bulkReindexing && !isObservation) this.refreshPageLinks(relPath, project, title ?? "", body ?? "");
     this.bumpWriteVersion();
     noteWriteLatency(Date.now() - t0);
   }
