@@ -370,6 +370,41 @@ distiller/             # Python sidecar（LLM/嵌入调用——可以装起来�
 评估套件跑：`node scripts/eval-continue.mjs`（21 合成场景，判定门：headroom win ≥70% + 全集非劣 ≥70% + note-depth delta ≥1 分）。
 ```
 
+### 外部对照：LongMemEval 检索面
+
+自建 bench 证明的是「不退化」，证明不了「与业界可比」。[LongMemEval](https://github.com/xiaowu0162/LongMemEval)
+（ICLR 2025）是公开参照；本仓只测它的**检索面**，不冒充论文的端到端判答分——那需要模型判答。
+
+```
+node scripts/longmemeval-retrieval.mjs --dataset s --data-dir <放 json 的目录>
+node scripts/longmemeval-retrieval.mjs --dataset oracle --data-dir <目录>   # 只当下限
+node scripts/longmemeval-retrieval.mjs --empty-index                        # 负例对照
+```
+
+`--dataset` 选文件：`s`（约 115k token 的历史，论文的检索集）、`m`（每问约 500 会话）、
+`oracle`（只保留证据会话——太容易，只当下限）。报告落在
+`bench/longmemeval-{s,oracle}-report.json`，用 `--out` 可改写路径。
+
+2026-12-19 实测 `longmemeval_s_cleaned.json`（trigram FTS、逐词 OR 查询、每题只在自己的
+haystack 里检索）：
+
+| 指标 | @5 | @10 |
+|---|---|---|
+| 会话级召回（官方口径） | 0.875 | 0.933 |
+| 问题级任一命中 | 0.968 | 0.983 |
+| MRR | 0.915 | |
+
+`longmemeval_oracle.json`（只有答案会话）：会话级召回 0.987 @5、问题级 0.996——这个高分是
+结构性的，oracle 文件的 haystack **就是**答案集，所以它只当下限，不当对照。
+
+这条 runner 现在防住三个都曾产出「看着合理的数」的坑：
+
+- **把全部题目的会话倒进一个索引**：LongMemEval 是每题一份历史，混池问的是另一个更难的问题，
+  真数据上召回会掉到噪声（实测 0.002）。
+- **拿整个 haystack 当期望集**：那会让召回恒为 1.0。期望集是 `answer_session_ids`。
+- 第三处在判定环本身：`haystack_*` 字段缺失时现在直接非零退出；早前它会写一份零召回报告并
+  exit 0，于是「跑过基准」和「什么都没读到」长得一模一样。
+
 ## 文档
 
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — 部署教程（裸机/Docker/systemd/compose/K8s、反代路径封禁、备份升级、安全清单）

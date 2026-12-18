@@ -1,21 +1,43 @@
 #!/usr/bin/env node
 // LongMemEval retrieval-only runner (memory-longmemeval-retrieval 1.1)
 //
-// Downloads/reads the oracle subset, writes evidence sessions as OKF pages to a
-// temporary fd-memory root, retrieves by question text, and reports evidence
-// recall@k (k=5/10) and MRR. Does NOT run the official end-to-end benchmark
-// (that requires LLM judging); this is the retrieval slice only.
+// Reads a LongMemEval file, writes each question's haystack sessions as OKF
+// pages, retrieves by question text WITHIN THAT QUESTION'S OWN HAYSTACK, and
+// reports evidence recall@k (k=5/10) and MRR. It does NOT run the official
+// end-to-end benchmark (that needs LLM judging); this is the retrieval slice.
+//
+// Two corrections landed 2026-12-19 after a review found the first version
+// quietly measured nothing:
+//
+//  1. Per-question haystack, not one shared index. LongMemEval hands every
+//     question its own history (oracle: only evidence sessions; s/m: the
+//     history plus fillers). Pooling all 500 questions into one index asks a
+//     different — and much harder — question than the benchmark does, and on
+//     the oracle file it makes every question's answer set identical to its
+//     haystack, so recall collapses to noise.
+//  2. A run whose questions yield zero candidate pages now FAILS. Before, a
+//     field rename (haystack_* gone) produced a 500-question report full of
+//     zeros that still exited 0 and still satisfied the acceptance check —
+//     the criterion could not tell "ran the benchmark" from "did nothing".
+//
+// `--dataset` selects the file: oracle (each question's evidence only),
+// s (paper's ~115k-token history), or m (~500 sessions). Retrieval numbers are
+// comparable to the paper only on s/m; oracle is a sanity floor.
 
 import { mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { StoreRoot } from "../dist/store.js";
-import { RootDb } from "../dist/db.js";
-import { newPage, writePageFile } from "../dist/okf.js";
+import { newPage } from "../dist/okf.js";
+import { normalizeQuestion, ftsOrExpression } from "../dist/longmemeval.js";
 
 const HF_DATASET = "xiaowu0162/longmemeval-cleaned";
-const ORACLE_FILE = "longmemeval_oracle.json";
+const DATASET_FILES = {
+  oracle: "longmemeval_oracle.json",
+  s: "longmemeval_s_cleaned.json",
+  m: "longmemeval_m_cleaned.json",
+};
 const K_VALUES = [5, 10];
 
 // Built-in questions for empty-index mode (same as test fixture)
@@ -44,252 +66,255 @@ function sha256(data) {
   return createHash("sha256").update(data).digest("hex");
 }
 
-function loadOracleSubset(dataDir) {
-  const oraclePath = join(dataDir, ORACLE_FILE);
-  if (!existsSync(oraclePath)) {
-    throw new Error(`Oracle file not found at ${oraclePath}. Download from HF dataset ${HF_DATASET} first.`);
+function loadDataset(filePath) {
+  if (!existsSync(filePath)) {
+    throw new Error(
+      `Dataset not found at ${filePath}. Download from HuggingFace ${HF_DATASET} ` +
+        `(files: ${Object.values(DATASET_FILES).join(", ")}).`,
+    );
   }
-  const raw = readFileSync(oraclePath, "utf8");
+  const raw = readFileSync(filePath, "utf8");
   const data = JSON.parse(raw);
-  // Handle both array and object-with-questions formats
   const questions = Array.isArray(data) ? data : (data.questions ?? data.data ?? []);
-  return questions.map(normalizeQuestion);
+  if (!Array.isArray(questions) || questions.length === 0) {
+    throw new Error(`${filePath} parsed to zero questions — wrong file or shape.`);
+  }
+  return { questions: questions.map(normalizeQuestion), sha256: sha256(raw) };
 }
 
-// 2026-12-18：真 oracle（HF longmemeval-cleaned）的题面是
-// haystack_sessions / haystack_session_ids / answer_session_ids，而 fixture 与
-// 旧 runner 只认 evidence_sessions——fixture 绿、真数据必 TypeError（今晨
-// 「假绿揭穿」记录同形态，修复从未落地）。统一归一成 runner 的
-// {session_id, turns} 形状；两种来源都可跑。
-export function normalizeQuestion(q) {
-  if (Array.isArray(q?.evidence_sessions)) return q;
-  const ids = Array.isArray(q?.haystack_session_ids) ? q.haystack_session_ids : [];
-  const sessions = Array.isArray(q?.haystack_sessions) ? q.haystack_sessions : [];
-  const evidence = sessions.map((turns, i) => ({
-    session_id: ids[i] ?? `${q?.question_id ?? i}-s${i}`,
-    turns: Array.isArray(turns) ? turns : [],
-  }));
-  return {
-    ...q,
-    evidence_sessions: evidence,
-    // answer_session_ids 是"哪些 session 含答案"——检索面判据的 expected 集
-    answer_session_ids: Array.isArray(q?.answer_session_ids) ? q.answer_session_ids : evidence.map((s) => s.session_id),
-  };
+// LongMemEval's real fields are haystack_sessions / haystack_session_ids /
+// answer_session_ids. Fixtures use evidence_sessions. normalizeQuestion (in
+// src/longmemeval.ts, shared with the tests) normalises both.
+
+function writeHaystack(root, project, q) {
+  const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
+  const pathById = new Map();
+  q.evidence_sessions.forEach((session, si) => {
+    const sessionId = session.session_id ?? `${qid}-s${si}`;
+    const slug = `evidence-${sessionId}`;
+    const body = (session.turns ?? []).map((turn) => {
+      const role = turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant" : turn.role;
+      return `## ${role}\n${turn.content}`;
+    }).join("\n\n");
+    const page = newPage(
+      "evidence_session",
+      `Evidence session ${sessionId} for question ${qid}`,
+      body,
+      {
+        sources: [`longmemeval:${qid}`],
+        tags: ["longmemeval", "evidence", qid],
+        metadata: { longmemeval_question_id: qid, longmemeval_session_id: sessionId, kind: "evidence" },
+      },
+    );
+    pathById.set(sessionId, root.writePage(project, "evidence", slug, page));
+  });
+  return { qid, pathById };
 }
 
-function writeEvidenceSessions(root, project, questions) {
-  // Maps question_id -> array of evidence session paths written
-  const sessionPathsByQuestion = new Map();
-  // Maps question_id -> Map(session_id -> path) — runRetrieval needs the
-  // session_id→path mapping to score against answer_session_ids.
-  const sessionPathByIdByQuestion = new Map();
+// Query one question's own store. `searchPages` quotes the sentence, so we go
+// through the FTS index directly with a token-OR expression.
+function retrieveWithin(root, project, question, k) {
+  const expr = ftsOrExpression(question);
+  if (!expr) return [];
+  try {
+    return root.db.db
+      .prepare(
+        `SELECT f.path AS path FROM pages_fts f JOIN pages p ON p.path = f.path
+         WHERE pages_fts MATCH ? AND p.project = ? ORDER BY rank LIMIT ?`,
+      )
+      .all(expr, project, k)
+      .map((r) => r.path);
+  } catch {
+    return [];
+  }
+}
 
-  for (const q of questions) {
-    const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
-    const paths = [];
-    const pathById = new Map();
-
-    for (let si = 0; si < q.evidence_sessions.length; si++) {
-      const session = q.evidence_sessions[si];
-      const sessionId = session.session_id ?? `${qid}-s${si}`;
-      const slug = `evidence-${sessionId}`;
-      
-      // Build the session content from turns
-      const bodyLines = [];
-      for (const turn of session.turns) {
-        const role = turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant" : turn.role;
-        bodyLines.push(`## ${role}\n${turn.content}`);
-      }
-      const body = bodyLines.join("\n\n");
-
-      const page = newPage(
-        "evidence_session",
-        `Evidence session ${sessionId} for question ${qid}`,
-        body,
-        {
-          sources: [`longmemeval:${qid}`],
-          tags: ["longmemeval", "evidence", qid],
-          metadata: {
-            longmemeval_question_id: qid,
-            longmemeval_session_id: sessionId,
-            kind: "evidence",
-          },
-        }
-      );
-
-      const rel = root.writePage(project, "evidence", slug, page);
-      paths.push(rel);
-      pathById.set(sessionId, rel);
+function trayQuestion(benchDir, q, kValues, writePages) {
+  const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
+  const project = "q";
+  const root = new StoreRoot(benchDir, `u-${qid}`);
+  // Empty-index mode is a negative control: the store must hold NO evidence
+  // pages, otherwise "recall is zero" is not being tested at all.
+  const pathById = writePages ? writeHaystack(root, project, q).pathById : new Map();
+  if (pathById.size === 0) {
+    if (!writePages) {
+      const byK = new Map();
+      for (const k of kValues) byK.set(k, { returned: retrieveWithin(root, project, q.question ?? "", k), hit: false, mrr: 0 });
+      return { qid, written: 0, byK, expected: [] };
     }
-    sessionPathsByQuestion.set(qid, paths);
-    sessionPathByIdByQuestion.set(qid, pathById);
+    return { qid, written: 0, byK: new Map(), expected: [] };
   }
 
-  return { sessionPathsByQuestion, sessionPathByIdByQuestion };
-}
+  const expected = (q.answer_session_ids ?? [])
+    .map((sid) => pathById.get(sid))
+    .filter(Boolean);
 
-function runRetrieval(root, project, questions, sessionPathsByQuestion, sessionPathByIdByQuestion, k) {
-  const results = [];
-
-  for (const q of questions) {
-    const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
-    // Expected set = sessions that CONTAIN THE ANSWER, not every written session.
-    // 真 oracle 的 haystack 是整段历史（检索池），答案只在 answer_session_ids
-    // 指名的少数几个里；把池里全部当期望会让 recall 恒 1.0——判据对检索质量
-    // 零区分力（自建 bench 的 poison 在另一仓已证过这个形态）。fixture 无
-    // answer_session_ids 时回落到全部 evidence sessions。
-    const answerIds = new Set(Array.isArray(q.answer_session_ids) ? q.answer_session_ids : null);
-    const pathsBySessionId = sessionPathByIdByQuestion.get(qid) ?? new Map();
-    const expectedPaths = (answerIds.size > 0 ? [...answerIds] : [...pathsBySessionId.keys()])
-      .map((sid) => pathsBySessionId.get(sid) ?? null)
-      .filter(Boolean);
-    const expectedSessions = answerIds.size > 0 ? [...answerIds] : [...pathsBySessionId.keys()];
-
-    // Search by question text
-    const searchResults = root.db.searchPages(q.question, k, [project], undefined, undefined, { includeSuperseded: false });
-    const returnedPaths = searchResults.map((r) => r.path);
-
-    // Check hits: a hit is when an expected evidence session path is in returned
-    let hitsAtK = 0;
-    let mrr = 0;
-    for (let i = 0; i < returnedPaths.length; i++) {
-      if (expectedPaths.includes(returnedPaths[i])) {
-        hitsAtK++;
-        if (mrr === 0) mrr = 1 / (i + 1);
-      }
-    }
-
-    results.push({
-      question_id: qid,
-      question: q.question,
-      hits_at_5: k === 5 ? hitsAtK : 0, // Will be filled properly after both k runs
-      hits_at_10: k === 10 ? hitsAtK : 0,
-      mrr: mrr,
-      returned_paths: returnedPaths,
-      expected_session_ids: expectedSessions,
-    });
+  const byK = new Map();
+  for (const k of kValues) {
+    const returned = retrieveWithin(root, project, q.question ?? "", k);
+    const position = returned.findIndex((p) => expected.includes(p));
+    byK.set(k, { returned, hit: position >= 0, mrr: position >= 0 ? 1 / (position + 1) : 0 });
   }
-
-  return results;
-}
-
-function computeAggregate(results, k) {
-  if (results.length === 0) return { recall: 0, mrr: 0 };
-  let totalHits = 0;
-  let totalMrr = 0;
-  for (const r of results) {
-    const hits = k === 5 ? r.hits_at_5 : r.hits_at_10;
-    totalHits += hits > 0 ? 1 : 0; // Recall@k: at least one hit in top-k
-    totalMrr += r.mrr;
-  }
-  return {
-    recall: totalHits / results.length,
-    mrr: totalMrr / results.length,
-  };
+  return { qid, written: pathById.size, byK, expected };
 }
 
 async function main() {
   const args = process.argv.slice(2);
-  const dataDirArg = args.indexOf("--data-dir");
-  const dataDir = dataDirArg >= 0 ? args[dataDirArg + 1] : join(tmpdir(), "longmemeval-data");
-  const outputPath = join(process.cwd(), "bench", "longmemeval-report.json");
+  const argOf = (flag) => {
+    const i = args.indexOf(flag);
+    return i >= 0 ? args[i + 1] : null;
+  };
+
+  const datasetKey = argOf("--dataset") ?? "oracle";
+  const dataDir = argOf("--data-dir") ?? join(tmpdir(), "longmemeval-data");
+  const outputPath = argOf("--out") ?? join(process.cwd(), "bench", "longmemeval-report.json");
   const emptyIndexMode = args.includes("--empty-index");
 
-  console.log(`[longmemeval-retrieval] dataDir=${dataDir} emptyIndex=${emptyIndexMode}`);
+  console.log(`[longmemeval-retrieval] dataset=${datasetKey} dataDir=${dataDir} empty=${emptyIndexMode}`);
 
-  // Load oracle subset (or use built-in for empty-index mode)
   let questions;
   let datasetSha256;
+  let datasetFile;
   if (emptyIndexMode) {
-    questions = EMPTY_INDEX_QUESTIONS;
+    questions = EMPTY_INDEX_QUESTIONS.map(normalizeQuestion);
     datasetSha256 = "empty-index-mode";
-    console.log(`[longmemeval-retrieval] Empty index mode: using ${questions.length} built-in questions`);
+    datasetFile = "builtin";
+    console.log(`[longmemeval-retrieval] empty-index mode: ${questions.length} built-in questions, no pages written`);
   } else {
+    if (!DATASET_FILES[datasetKey]) {
+      console.error(`[longmemeval-retrieval] unknown --dataset '${datasetKey}'; choose from ${Object.keys(DATASET_FILES).join(", ")}`);
+      process.exitCode = 2;
+      return;
+    }
+    datasetFile = join(dataDir, DATASET_FILES[datasetKey]);
     try {
-      questions = loadOracleSubset(dataDir);
+      const loaded = loadDataset(datasetFile);
+      questions = loaded.questions;
+      datasetSha256 = loaded.sha256;
+      // Report the file name, not wherever this checkout happened to keep it.
+      datasetFile = DATASET_FILES[datasetKey];
     } catch (err) {
-      console.error(`[longmemeval-retrieval] Failed to load oracle subset: ${err.message}`);
+      console.error(`[longmemeval-retrieval] ${err.message}`);
       process.exitCode = 1;
       return;
     }
-    console.log(`[longmemeval-retrieval] Loaded ${questions.length} questions from oracle subset`);
-    // Compute dataset hash
-    const oracleRaw = readFileSync(join(dataDir, ORACLE_FILE), "utf8");
-    datasetSha256 = sha256(oracleRaw);
+    console.log(`[longmemeval-retrieval] loaded ${questions.length} questions from ${datasetFile}`);
   }
 
-  // Create temporary fd-memory root
-  const benchDir = mkdtempSync(join(tmpdir(), "fd-longmemeval-bench-"));
-  const project = "longmemeval";
+  // Abstention questions ("_abs") have no answer session; the official
+  // retrieval evaluation skips them. Keep them out of the recall denominator.
+  const scored = emptyIndexMode
+    ? questions
+    : questions.filter((q) => !String(q.question_id ?? "").endsWith("_abs"));
+  const abstentionSkipped = questions.length - scored.length;
 
-  let sessionPathsByQuestion = new Map();
-  let sessionPathByIdByQuestion = new Map();
+  const perQuestion = [];
+  let totalSessions = 0;
+  const emptyIndexOk = emptyIndexMode; // empty mode is *supposed* to write nothing
 
-  try {
-    const root = new StoreRoot(benchDir, "u-longmemeval");
-
-    if (!emptyIndexMode) {
-      // Write evidence sessions as OKF pages
-      ({ sessionPathsByQuestion, sessionPathByIdByQuestion } = writeEvidenceSessions(root, project, questions));
-      console.log(`[longmemeval-retrieval] Wrote evidence sessions for ${sessionPathsByQuestion.size} questions`);
-    } else {
-      console.log(`[longmemeval-retrieval] Empty index mode: skipping evidence write`);
+  for (const q of scored) {
+    const benchDir = mkdtempSync(join(tmpdir(), "fd-longmemeval-q-"));
+    try {
+      const tray = trayQuestion(benchDir, q, K_VALUES, !emptyIndexMode);
+      totalSessions += tray.written;
+      if (!emptyIndexOk && tray.written === 0) {
+        console.error(
+          `[longmemeval-retrieval] question ${tray.qid} wrote 0 sessions — ` +
+            `haystack fields missing or empty. Refusing to report a zero-recall run as success.`,
+        );
+        process.exitCode = 1;
+        return;
+      }
+      const hit5 = tray.byK.get(5) ?? { hit: false, mrr: 0, returned: [] };
+      const hit10 = tray.byK.get(10) ?? { hit: false, mrr: 0, returned: [] };
+      perQuestion.push({
+        question_id: tray.qid,
+        question_type: q.question_type ?? null,
+        question: q.question,
+        hits_at_5: hit5.hit ? 1 : 0,
+        hits_at_10: hit10.hit ? 1 : 0,
+        // MRR is first-hit position; take the deeper ranking so a hit at
+        // rank 6-10 is not scored as a miss.
+        mrr: Math.max(hit5.mrr, hit10.mrr),
+        returned_paths: hit10.returned,
+        returned_by_k: { 5: hit5.returned, 10: hit10.returned },
+        expected_paths: tray.expected,
+        expected_count: tray.expected.length,
+      });
+    } finally {
+      rmSync(benchDir, { recursive: true, force: true });
     }
+  }
 
-    // Run retrieval for each k
-    const resultsAt5 = runRetrieval(root, project, questions, sessionPathsByQuestion, sessionPathByIdByQuestion, 5);
-    const resultsAt10 = runRetrieval(root, project, questions, sessionPathsByQuestion, sessionPathByIdByQuestion, 10);
-
-    // Merge results (take hits_at_5 from k=5 run, hits_at_10 from k=10 run)
-    const mergedResults = resultsAt5.map((r5, i) => {
-      const r10 = resultsAt10[i];
-      return {
-        ...r5,
-        hits_at_5: r5.hits_at_5,
-        hits_at_10: r10.hits_at_10,
-        mrr: r5.mrr, // MRR is same regardless of k (first hit position)
-      };
-    });
-
-    // Compute aggregates
-    const agg5 = computeAggregate(mergedResults, 5);
-    const agg10 = computeAggregate(mergedResults, 10);
-    const mrrAgg = mergedResults.reduce((sum, r) => sum + r.mrr, 0) / mergedResults.length;
-
-    const report = {
-      dataset: HF_DATASET,
-      dataset_sha256: datasetSha256,
-      oracle_subset_size: questions.length,
-      // tasks.yaml 的 real-dataset-retrieval 判据读 r.questions>=500——
-      // 与 oracle_subset_size 同值，字段名按判据（改判据需另证）。
-      questions: questions.length,
-      parameters: {
-        k_values: K_VALUES,
-        embedding_model: "trigram-fts", // The FTS5 trigram tokenizer
-        retrieval_face: "searchPages (FTS5 trigram, default face)",
-      },
-      aggregate: {
-        recall_at_5: agg5.recall,
-        recall_at_10: agg10.recall,
-        mrr: mrrAgg,
-      },
-      per_question: mergedResults,
-      generated_at: new Date().toISOString(),
-    };
-
-    writeFileSync(outputPath, JSON.stringify(report, null, 2));
-    console.log(`[longmemeval-retrieval] Report written to ${outputPath}`);
-    console.log(`[longmemeval-retrieval] Aggregate: recall@5=${agg5.recall.toFixed(4)} recall@10=${agg10.recall.toFixed(4)} MRR=${mrrAgg.toFixed(4)}`);
-
-    // Exit code: 0 on success, non-zero if empty index produced non-zero recall (should be 0)
-    if (emptyIndexMode && (agg5.recall > 0 || agg10.recall > 0)) {
-      console.error(`[longmemeval-retrieval] FAIL: empty index should yield zero recall, got recall@5=${agg5.recall} recall@10=${agg10.recall}`);
-      process.exitCode = 1;
+  const n = perQuestion.length || 1;
+  const aggregate = {
+    recall_at_5: perQuestion.reduce((s, r) => s + (r.hits_at_5 > 0 ? 1 : 0), 0) / n,
+    recall_at_10: perQuestion.reduce((s, r) => s + (r.hits_at_10 > 0 ? 1 : 0), 0) / n,
+    mrr: perQuestion.reduce((s, r) => s + r.mrr, 0) / n,
+  };
+  // Official LongMemEval recall is session-level: the fraction of expected
+  // answer sessions that appear in the top-k. Any-hit flatters the score when a
+  // question has several answer sessions, so report both.
+  const sessionRecall = (k) => {
+    let got = 0;
+    let want = 0;
+    for (const r of perQuestion) {
+      const returned = new Set(r.returned_by_k?.[k] ?? r.returned_paths ?? []);
+      want += r.expected_paths?.length ?? 0;
+      got += (r.expected_paths ?? []).filter((p) => returned.has(p)).length;
     }
-  } finally {
-    // Clean up temp bench directory
-    rmSync(benchDir, { recursive: true, force: true });
+    return want === 0 ? 0 : got / want;
+  };
+  const nonEmpty = perQuestion.filter((r) => (r.returned_paths ?? []).length > 0).length;
+
+  const report = {
+    dataset: HF_DATASET,
+    dataset_file: datasetFile,
+    dataset_sha256: datasetSha256,
+    questions: perQuestion.length,
+    questions_in_file: questions.length,
+    abstention_skipped: abstentionSkipped,
+    sessions_written: totalSessions,
+    // Official LongMemEval recall is session-level: the fraction of expected
+    // answer sessions that appear in the top-k. Any-hit flatters the score when
+    // a question has several answer sessions, so report both and label which
+    // one is official.
+    aggregate: {
+      ...aggregate,
+      session_recall_at_5: sessionRecall(5),
+      session_recall_at_10: sessionRecall(10),
+    },
+    parameters: {
+      k_values: K_VALUES,
+      embedding_model: "trigram-fts",
+      retrieval_face: "pages_fts token-OR (per-question haystack)",
+      expectations: "answer_session_ids (sessions that contain the answer)",
+      scoring: "question-level any-hit in recall_at_k; session_recall_at_k is the official session-level metric",
+    },
+    diagnostics: {
+      questions_with_any_returned_page: nonEmpty,
+      // If this is low while recall is ~0, the retrieval face — not the
+      // benchmark — is what needs fixing.
+      fraction_with_any_returned_page: nonEmpty / n,
+    },
+    per_question: perQuestion,
+    generated_at: new Date().toISOString(),
+  };
+
+  writeFileSync(outputPath, JSON.stringify(report, null, 2));
+  console.log(`[longmemeval-retrieval] report -> ${outputPath}`);
+  console.log(
+    `[longmemeval-retrieval] question-recall@5=${aggregate.recall_at_5.toFixed(4)} ` +
+      `@10=${aggregate.recall_at_10.toFixed(4)} MRR=${aggregate.mrr.toFixed(4)} | ` +
+      `session-recall@5=${report.aggregate.session_recall_at_5.toFixed(4)} ` +
+      `@10=${report.aggregate.session_recall_at_10.toFixed(4)} ` +
+      `(returned>=1: ${nonEmpty}/${perQuestion.length})`,
+  );
+
+  if (emptyIndexMode && aggregate.recall_at_5 > 0) {
+    console.error(`[longmemeval-retrieval] FAIL: empty index produced recall@5=${aggregate.recall_at_5}`);
+    process.exitCode = 1;
   }
 }
 
-main();
+if (import.meta.url === `file://${process.argv[1]}`) main();

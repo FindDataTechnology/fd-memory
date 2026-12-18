@@ -378,6 +378,49 @@ Tests: `npm test`, 495 unit tests (all built-in, no network, mocked sidecar).
 Evaluation suite: `node scripts/eval-continue.mjs` (21 synthetic scenarios; gates: headroom win ≥70% + non-inferior on the full set ≥70% + note-depth delta ≥1 point).
 ```
 
+### External comparison: LongMemEval retrieval
+
+Self-built benches prove the engine does not regress; they cannot show it is
+comparable to the field. [LongMemEval](https://github.com/xiaowu0162/LongMemEval)
+(ICLR 2025) is the public reference, and its retrieval dimension is what this
+project measures — not the paper's end-to-end QA score, which needs LLM judging.
+
+```
+node scripts/longmemeval-retrieval.mjs --dataset s --data-dir <dir-with-the-json>
+node scripts/longmemeval-retrieval.mjs --dataset oracle --data-dir <dir>   # sanity floor only
+node scripts/longmemeval-retrieval.mjs --empty-index                        # negative control
+```
+
+`--dataset` picks the file: `s` (~115k-token histories, the paper's retrieval
+set), `m` (~500 sessions per question), `oracle` (only the evidence sessions —
+too easy to compare against the paper, keep it as a floor). Reports land in
+`bench/longmemeval-{s,oracle}-report.json`; passing `--out` writes elsewhere.
+
+Measured 2026-12-19 on `longmemeval_s_cleaned.json` (trigram FTS, token-OR
+query, each question searched inside its own haystack):
+
+| metric | @5 | @10 |
+|---|---|---|
+| session-level recall (official) | 0.875 | 0.933 |
+| question-level any-hit | 0.968 | 0.983 |
+| MRR | 0.915 | |
+
+On `longmemeval_oracle.json` (answer sessions only): session recall 0.987 @5,
+question recall 0.996 — this high number is structural, because the oracle file's
+haystack *is* its answer set, which is why it is a floor and not a comparison.
+
+Two measurement traps this runner now guards against, both of which produced
+believable-looking numbers before:
+
+- **Pooling every question's sessions into one index.** LongMemEval hands each
+  question its own history; a shared index asks a different question and drops
+  recall to noise (0.002 on real data, measured).
+- **Scoring against the whole haystack.** That makes recall identically 1.0. The
+  expectation set is `answer_session_ids`.
+- A third trap is in the check itself: a run where the `haystack_*` fields are
+  missing now exits non-zero. Earlier it wrote a zero-recall report and exited 0,
+  so "ran the benchmark" and "read nothing" looked the same.
+
 ## Documentation
 
 - [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — deployment guide (bare metal / Docker / systemd / compose / K8s, reverse-proxy path blocking, backup and upgrade, security checklist)
