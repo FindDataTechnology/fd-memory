@@ -1,299 +1,159 @@
-// LongMemEval retrieval test (memory-longmemeval-retrieval 1.1)
+// LongMemEval retrieval runner test (memory-longmemeval-retrieval 1.1)
 //
-// Uses an embedded tiny oracle subset (no network) to verify the retrieval
-// pipeline: write evidence sessions → search by question → compute recall@k/MRR.
-// The acceptance gate runs: node --test dist/test/longmemeval-retrieval.test.js
+// Spawns the REAL runner against a tiny oracle fixture written in the dataset's
+// actual shape (haystack_sessions / haystack_session_ids / answer_session_ids,
+// 500-question oracle subset schema) — no network. The question text is a
+// paraphrase that never appears verbatim in the evidence, so a whole-sentence
+// phrase search scores 0 while the runner's clause/word split finds the
+// evidence: recall@5 > 0 here IS the discriminator for the retrieval face
+// (measured 0.002 on the real subset under the old whole-question search).
+//
+// Acceptance gate runs: node --test dist/test/longmemeval-retrieval.test.js
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { StoreRoot } from "../store.js";
-import { newPage, writePageFile } from "../okf.js";
-import { createHash } from "node:crypto";
 
-// --- Tiny embedded oracle subset (2 questions, 2 evidence sessions each) ---
-// Questions use phrases that appear verbatim in evidence for FTS phrase matching
+const REPO_ROOT = resolve(fileURLToPath(new URL(".", import.meta.url)), "..", "..");
+const RUNNER = join(REPO_ROOT, "scripts", "longmemeval-retrieval.mjs");
+
+// Real oracle shape; questions ask about the evidence without quoting it.
 const TINY_ORACLE = [
   {
-    question_id: "test-q1",
-    question: "capital of France is Paris",
-    answer: "Paris",
-    evidence_sessions: [
-      {
-        session_id: "s1",
-        turns: [
-          { role: "user", content: "What is the capital of France?" },
-          { role: "assistant", content: "The capital of France is Paris. Paris is a major city." },
-        ],
-      },
-      {
-        session_id: "s2",
-        turns: [
-          { role: "user", content: "Tell me about Paris France." },
-          { role: "assistant", content: "Paris is the capital and most populous city of France. Paris France city." },
-        ],
-      },
+    question_id: "tiny-q1",
+    question_type: "single-session-user",
+    question: "What was the first issue I had with my new car after its first service?",
+    answer: "GPS system not functioning correctly",
+    question_date: "2023/04/10 (Mon) 23:07",
+    haystack_dates: ["2023/03/15 (Wed) 10:00"],
+    haystack_session_ids: ["answer_car_1", "answer_car_2"],
+    answer_session_ids: ["answer_car_1", "answer_car_2"],
+    haystack_sessions: [
+      [
+        { role: "user", content: "I just got my car serviced for the first time on March 15th. Any detailers nearby?", has_answer: false },
+        { role: "assistant", content: "Congrats on the first service. How did the car drive afterwards?", has_answer: true },
+      ],
+      [
+        { role: "user", content: "The navigation screen kept rebooting while I was driving home.", has_answer: true },
+        { role: "assistant", content: "That sounds like a GPS system not functioning correctly; have the dealer check it.", has_answer: true },
+      ],
     ],
   },
   {
-    question_id: "test-q2",
-    question: "largest planet in our solar system",
-    answer: "Jupiter",
-    evidence_sessions: [
-      {
-        session_id: "s3",
-        turns: [
-          { role: "user", content: "Which planet is the largest in the solar system?" },
-          { role: "assistant", content: "Jupiter is the largest planet in our solar system. Jupiter planet largest." },
-        ],
-      },
-      {
-        session_id: "s4",
-        turns: [
-          { role: "user", content: "Compare Jupiter and Saturn planets." },
-          { role: "assistant", content: "Jupiter is larger than Saturn. Jupiter mass is 2.5x all other planets combined." },
-        ],
-      },
+    question_id: "tiny-q2",
+    question_type: "single-session-assistant",
+    question: "Which place did I mention for the best pasta in Rome?",
+    answer: "Trattoria da Enzo",
+    question_date: "2023/05/02 (Tue) 12:00",
+    haystack_dates: ["2023/04/20 (Thu) 19:30"],
+    haystack_session_ids: ["answer_rome_1", "answer_rome_2"],
+    answer_session_ids: ["answer_rome_1", "answer_rome_2"],
+    haystack_sessions: [
+      [
+        { role: "user", content: "I am planning a trip to Italy next month.", has_answer: false },
+        { role: "assistant", content: "Italy is wonderful. Which cities are on your list?", has_answer: false },
+      ],
+      [
+        { role: "user", content: "I still dream about the best pasta I had in Rome.", has_answer: true },
+        { role: "assistant", content: "You mentioned Trattoria da Enzo for the pasta in Rome.", has_answer: true },
+      ],
     ],
   },
 ];
 
-interface OracleQuestion {
-  question_id: string;
-  question: string;
-  answer: string;
-  evidence_sessions: Array<{
-    session_id: string;
-    turns: Array<{ role: string; content: string }>;
-  }>;
+function writeFixture(dir: string): void {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "longmemeval_oracle.json"), JSON.stringify(TINY_ORACLE));
 }
 
-interface RetrievalResult {
-  question_id: string;
-  question: string;
-  hits_at_5: number;
-  hits_at_10: number;
-  mrr: number;
-  returned_paths: string[];
-  expected_session_ids: string[];
+interface Report {
+  dataset_sha256: string;
+  questions: number;
+  empty_index: boolean;
+  store_is_only_evidence: number;
+  notes: string;
+  parameters: { k_values: number[]; retrieval_face: string };
+  aggregate: { recall_at_5: number; recall_at_10: number; mrr: number };
+  by_question_type: Record<string, { questions: number; recall_at_5: number; mrr: number }>;
+  per_question: Array<{ question_id: string; hits_at_5: number; hits_at_10: number; mrr: number; returned_paths: string[] }>;
 }
 
-function sha256(data: string): string {
-  return createHash("sha256").update(data).digest("hex");
-}
-
-function writeEvidenceSessions(root: StoreRoot, project: string, questions: OracleQuestion[]): Map<string, string[]> {
-  const sessionPathsByQuestion = new Map<string, string[]>();
-
-  for (const q of questions) {
-    const qid = q.question_id;
-    const paths: string[] = [];
-
-    for (let si = 0; si < q.evidence_sessions.length; si++) {
-      const session = q.evidence_sessions[si];
-      const sessionId = session.session_id;
-      const slug = `evidence-${sessionId}`;
-
-      const bodyLines: string[] = [];
-      for (const turn of session.turns) {
-        const role = turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant" : turn.role;
-        bodyLines.push(`## ${role}\n${turn.content}`);
-      }
-      const body = bodyLines.join("\n\n");
-
-      const page = newPage(
-        "evidence_session",
-        `Evidence session ${sessionId} for question ${qid}`,
-        body,
-        {
-          sources: [`longmemeval:${qid}`],
-          tags: ["longmemeval", "evidence", qid],
-          metadata: {
-            longmemeval_question_id: qid,
-            longmemeval_session_id: sessionId,
-            kind: "evidence",
-          },
-        }
-      );
-
-      const rel = root.writePage(project, "evidence", slug, page);
-      paths.push(rel);
-    }
-    sessionPathsByQuestion.set(qid, paths);
-  }
-
-  return sessionPathsByQuestion;
-}
-
-function runRetrieval(
-  root: StoreRoot,
-  project: string,
-  questions: OracleQuestion[],
-  sessionPathsByQuestion: Map<string, string[]>,
-  k: number
-): RetrievalResult[] {
-  const results: RetrievalResult[] = [];
-
-  for (const q of questions) {
-    const qid = q.question_id;
-    const expectedSessions = q.evidence_sessions.map((s) => s.session_id);
-    const expectedPaths = sessionPathsByQuestion.get(qid) ?? [];
-
-    const searchResults = root.db.searchPages(q.question, k, [project], undefined, undefined, { includeSuperseded: false });
-    const returnedPaths = searchResults.map((r) => r.path);
-
-    let hitsAtK = 0;
-    let mrr = 0;
-    for (let i = 0; i < returnedPaths.length; i++) {
-      if (expectedPaths.includes(returnedPaths[i])) {
-        hitsAtK++;
-        if (mrr === 0) mrr = 1 / (i + 1);
-      }
-    }
-
-    results.push({
-      question_id: qid,
-      question: q.question,
-      hits_at_5: k === 5 ? hitsAtK : 0,
-      hits_at_10: k === 10 ? hitsAtK : 0,
-      mrr: mrr,
-      returned_paths: returnedPaths,
-      expected_session_ids: expectedSessions,
+function runRunner(args: string[]): { rc: number; stderr: string; report: Report } {
+  const runDir = mkdtempSync(join(tmpdir(), "fd-lme-run-"));
+  try {
+    const dataDir = join(runDir, "data");
+    writeFixture(dataDir);
+    const out = join(runDir, "report.json");
+    const proc = spawnSync(process.execPath, [RUNNER, "--data-dir", dataDir, "--out", out, ...args], {
+      encoding: "utf8",
+      timeout: 120_000,
     });
-  }
-
-  return results;
-}
-
-function computeRecallAtK(results: RetrievalResult[], k: number): number {
-  if (results.length === 0) return 0;
-  let hitCount = 0;
-  for (const r of results) {
-    const hits = k === 5 ? r.hits_at_5 : r.hits_at_10;
-    if (hits > 0) hitCount++;
-  }
-  return hitCount / results.length;
-}
-
-function computeMRR(results: RetrievalResult[]): number {
-  if (results.length === 0) return 0;
-  return results.reduce((sum, r) => sum + r.mrr, 0) / results.length;
-}
-
-test("tiny oracle: retrieval finds evidence sessions (recall@5 > 0)", () => {
-  const benchDir = mkdtempSync(join(tmpdir(), "fd-longmemeval-test-"));
-  const project = "longmemeval";
-
-  try {
-    const root = new StoreRoot(benchDir, "u-longmemeval-test");
-
-    // Write evidence sessions
-    const sessionPathsByQuestion = writeEvidenceSessions(root, project, TINY_ORACLE);
-
-    // Run retrieval at k=5 and k=10
-    const resultsAt5 = runRetrieval(root, project, TINY_ORACLE, sessionPathsByQuestion, 5);
-    const resultsAt10 = runRetrieval(root, project, TINY_ORACLE, sessionPathsByQuestion, 10);
-
-    // Merge
-    const mergedResults = resultsAt5.map((r5, i) => ({
-      ...r5,
-      hits_at_5: r5.hits_at_5,
-      hits_at_10: resultsAt10[i].hits_at_10,
-      mrr: r5.mrr,
-    }));
-
-    // Verify each question has at least one hit at k=5
-    for (const r of mergedResults) {
-      assert.ok(r.hits_at_5 > 0, `Question ${r.question_id} should have at least one hit at k=5, got returned: ${JSON.stringify(r.returned_paths)}, expected: ${JSON.stringify(sessionPathsByQuestion.get(r.question_id))}`);
-      assert.ok(r.hits_at_10 >= r.hits_at_5, `hits_at_10 should be >= hits_at_5`);
-      assert.ok(r.mrr > 0, `MRR should be > 0 for question ${r.question_id}`);
-    }
-
-    const recallAt5 = computeRecallAtK(mergedResults, 5);
-    const recallAt10 = computeRecallAtK(mergedResults, 10);
-    const mrr = computeMRR(mergedResults);
-
-    assert.ok(recallAt5 > 0, `Overall recall@5 should be > 0, got ${recallAt5}`);
-    assert.ok(recallAt10 >= recallAt5, `recall@10 should be >= recall@5`);
-    assert.ok(mrr > 0, `Overall MRR should be > 0, got ${mrr}`);
-
-    console.log(`[test] Tiny oracle: recall@5=${recallAt5.toFixed(4)} recall@10=${recallAt10.toFixed(4)} MRR=${mrr.toFixed(4)}`);
+    const report = proc.status === 0 ? (JSON.parse(readFileSync(out, "utf8")) as Report) : (null as unknown as Report);
+    return { rc: proc.status ?? -1, stderr: `${proc.stdout}\n${proc.stderr}`, report };
   } finally {
-    rmSync(benchDir, { recursive: true, force: true });
+    rmSync(runDir, { recursive: true, force: true });
   }
+}
+
+test("real oracle shape: paraphrased questions find evidence (recall@5 > 0)", () => {
+  const { rc, stderr, report } = runRunner([]);
+
+  assert.equal(rc, 0, `runner should exit 0, stderr/stdout: ${stderr}`);
+  assert.equal(report.questions, TINY_ORACLE.length, "report should cover every fixture question");
+  assert.match(report.dataset_sha256, /^[0-9a-f]{64}$/, "report must carry the dataset sha256, not a placeholder");
+  assert.equal(report.empty_index, false);
+
+  for (const r of report.per_question) {
+    // The discriminator: the question text is a paraphrase absent from the
+    // evidence, so only a split query face can hit. Whole-sentence quoting
+    // (the old searchPages call) scores 0 here.
+    assert.ok(r.hits_at_5 > 0, `${r.question_id} should hit at k=5, returned: ${JSON.stringify(r.returned_paths)}`);
+    assert.ok(r.mrr > 0, `${r.question_id} MRR should be > 0`);
+  }
+  assert.ok(report.aggregate.recall_at_5 > 0, `recall@5 should be > 0, got ${report.aggregate.recall_at_5}`);
+  assert.ok(report.aggregate.recall_at_10 >= report.aggregate.recall_at_5, "recall@10 >= recall@5");
+  assert.ok(report.aggregate.mrr > 0, "MRR should be > 0");
+
+  // The oracle subset's honesty field: its haystack is exactly the answer
+  // sessions, so recall@k is coverage — the report must say that itself.
+  assert.equal(report.store_is_only_evidence, 1, "fixture must reproduce the oracle subset's store-is-only-evidence shape");
+  assert.match(report.notes, /upper-bound/);
+  assert.ok(Object.keys(report.by_question_type).length > 0, "per-type breakdown should be present");
 });
 
-test("empty index: recall is zero (discriminates)", () => {
-  const benchDir = mkdtempSync(join(tmpdir(), "fd-longmemeval-empty-"));
-  const project = "longmemeval";
+test("empty index: recall is zero (the metric discriminates)", () => {
+  const { rc, stderr, report } = runRunner(["--empty-index"]);
 
-  try {
-    const root = new StoreRoot(benchDir, "u-longmemeval-empty");
-
-    // Do NOT write any evidence sessions — empty index
-
-    // Run retrieval
-    const resultsAt5 = runRetrieval(root, project, TINY_ORACLE, new Map(), 5);
-    const resultsAt10 = runRetrieval(root, project, TINY_ORACLE, new Map(), 10);
-
-    const mergedResults = resultsAt5.map((r5, i) => ({
-      ...r5,
-      hits_at_5: r5.hits_at_5,
-      hits_at_10: resultsAt10[i].hits_at_10,
-      mrr: r5.mrr,
-    }));
-
-    // All hits should be 0
-    for (const r of mergedResults) {
-      assert.equal(r.hits_at_5, 0, `Empty index: hits_at_5 must be 0 for ${r.question_id}`);
-      assert.equal(r.hits_at_10, 0, `Empty index: hits_at_10 must be 0 for ${r.question_id}`);
-      assert.equal(r.mrr, 0, `Empty index: MRR must be 0 for ${r.question_id}`);
-    }
-
-    const recallAt5 = computeRecallAtK(mergedResults, 5);
-    const recallAt10 = computeRecallAtK(mergedResults, 10);
-    const mrr = computeMRR(mergedResults);
-
-    assert.equal(recallAt5, 0, `Empty index: recall@5 must be 0`);
-    assert.equal(recallAt10, 0, `Empty index: recall@10 must be 0`);
-    assert.equal(mrr, 0, `Empty index: MRR must be 0`);
-
-    console.log(`[test] Empty index: recall@5=${recallAt5} recall@10=${recallAt10} MRR=${mrr}`);
-  } finally {
-    rmSync(benchDir, { recursive: true, force: true });
+  assert.equal(rc, 0, `empty-index run should exit 0, stderr/stdout: ${stderr}`);
+  assert.equal(report.empty_index, true);
+  assert.equal(report.questions, TINY_ORACLE.length);
+  for (const r of report.per_question) {
+    assert.equal(r.hits_at_5, 0, `${r.question_id}: empty index hits@5 must be 0`);
+    assert.equal(r.hits_at_10, 0, `${r.question_id}: empty index hits@10 must be 0`);
+    assert.equal(r.mrr, 0, `${r.question_id}: empty index MRR must be 0`);
   }
+  assert.equal(report.aggregate.recall_at_5, 0);
+  assert.equal(report.aggregate.recall_at_10, 0);
+  assert.equal(report.aggregate.mrr, 0);
 });
 
-test("evidence session content is searchable by question keywords", () => {
-  const benchDir = mkdtempSync(join(tmpdir(), "fd-longmemeval-content-"));
-  const project = "longmemeval";
-
+test("missing dataset falls back to the built-in subset instead of crashing", () => {
+  const runDir = mkdtempSync(join(tmpdir(), "fd-lme-missing-"));
   try {
-    const root = new StoreRoot(benchDir, "u-longmemeval-content");
-
-    const sessionPathsByQuestion = writeEvidenceSessions(root, project, TINY_ORACLE);
-
-    // Search for phrase that appears verbatim in q1 evidence
-    const resultsFrance = root.db.searchPages("capital of France is Paris", 5, [project], undefined, undefined, { includeSuperseded: false });
-    const francePaths = resultsFrance.map((r) => r.path);
-    const q1Paths = sessionPathsByQuestion.get("test-q1") ?? [];
-    assert.ok(francePaths.some((p) => q1Paths.includes(p)), `Search "capital of France is Paris" should find q1 evidence, got: ${JSON.stringify(francePaths)}`);
-
-    // Search for phrase that appears verbatim in q2 evidence
-    const resultsPlanet = root.db.searchPages("largest planet in our solar system", 5, [project], undefined, undefined, { includeSuperseded: false });
-    const planetPaths = resultsPlanet.map((r) => r.path);
-    const q2Paths = sessionPathsByQuestion.get("test-q2") ?? [];
-    assert.ok(planetPaths.some((p) => q2Paths.includes(p)), `Search "largest planet in our solar system" should find q2 evidence, got: ${JSON.stringify(planetPaths)}`);
-
-    // Search for unrelated term — should not find evidence
-    const resultsUnrelated = root.db.searchPages("unrelated xyz term", 5, [project], undefined, undefined, { includeSuperseded: false });
-    const unrelatedPaths = resultsUnrelated.map((r) => r.path);
-    const allEvidencePaths = [...q1Paths, ...q2Paths];
-    assert.ok(!unrelatedPaths.some((p) => allEvidencePaths.includes(p)), `Unrelated search should not match evidence sessions`);
+    const out = join(runDir, "report.json");
+    const proc = spawnSync(process.execPath, [RUNNER, "--data-dir", join(runDir, "no-such-dir"), "--out", out], {
+      encoding: "utf8",
+      timeout: 120_000,
+    });
+    assert.equal(proc.status, 0, `fallback run should exit 0, got: ${proc.stdout}\n${proc.stderr}`);
+    const report = JSON.parse(readFileSync(out, "utf8")) as Report;
+    assert.equal(report.dataset_sha256, "builtin-tiny-oracle");
+    assert.ok(report.questions >= 2);
   } finally {
-    rmSync(benchDir, { recursive: true, force: true });
+    rmSync(runDir, { recursive: true, force: true });
   }
 });
