@@ -22,9 +22,15 @@ tasks:
     change: memory-longmemeval-retrieval
     needs: ["1.1"]
     files: []
-    cls: env-gated
+    # 2026-12-19：env-gated → codeable。当时的「环境门」是下载数据集跑一次并
+    # 提交 report；report（500 问，sha 落档）已进 main（91aabe9），判据在任何
+    # checkout 都能判——不再是环境门。env-gated 的另一个后果是 combined 卡的
+    # taskClass 记成任务 id（review-verify）而非 acceptance id，gate 与验收项
+    # 比对恒不命中、pending 永不可满足（tide-env-gated-ids-coherent 修的就是
+    # 这个 id 语义；这里顺带把不需要环境门的卡改回 codeable）。
+    cls: codeable
     acceptance:
       - id: real-dataset-retrieval
         kind: command-succeeds
         command: bash -c 'ls bench/longmemeval-report.json && node -e "const r=require(\"./bench/longmemeval-report.json\"); if(!(r.questions>=500)) process.exit(1)"'
-        note: "环境门：需下载 HF 数据集（~100MB 级）。verify 岗跑真数据集并把 report 提交。"
+        note: "真数据集 report（500 问）已提交在 bench/longmemeval-report.json；判据校验它存在且 questions>=500。"
