@@ -27,6 +27,21 @@ export interface RetentionConfig {
   archiveDir: string;
 }
 
+/** Is distillation explicitly switched OFF for this deployment?
+ *
+ * Three-valued on purpose: `undefined` (unset) means "the default" — distillation
+ * is on as far as retention is concerned, so the cursor gate keeps protecting
+ * undigested material exactly as before. Only an explicit off value retires it.
+ * Accepts the same spellings the rest of the service does (0/false/off/no),
+ * case-insensitively, because `FD_MEMORY_DISTILL_ENABLED=FALSE` silently doing
+ * something different from `=0` is the kind of thing nobody finds.
+ */
+export function distillSwitchEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  const raw = String(env.FD_MEMORY_DISTILL_ENABLED ?? "").trim().toLowerCase();
+  if (!raw) return true; // unset ⇒ default on ⇒ gate holds
+  return !["0", "false", "off", "no", "disabled"].includes(raw);
+}
+
 export function retentionConfig(env: NodeJS.ProcessEnv = process.env): RetentionConfig {
   const days = Number(env.FD_MEMORY_OBSERVE_RETENTION_DAYS ?? 30);
   const max = Number(env.FD_MEMORY_OBSERVE_MAX_PAGES ?? 20000);
@@ -61,6 +76,7 @@ export function planProjectRetention(
   project: string,
   cfg: RetentionConfig,
   now = Date.now(),
+  opts: { distillEnabled?: boolean } = {},
 ): ProjectPlan {
   const total = root.db.countObservationPages(project);
   const cutoffIso = new Date(now - cfg.windowMs).toISOString();
@@ -68,7 +84,17 @@ export function planProjectRetention(
   // distiller still has unconsumed material for this project (any cursor behind
   // its stream tip), nothing is evictable — a failed run does not advance the
   // cursors, so its undigested data is protected.
-  if (root.db.hasPendingDistill(project)) {
+  //
+  // 2026-12-19: the protection's PREMISE is "distillation runs". When the
+  // deployment explicitly disables it (`FD_MEMORY_DISTILL_ENABLED=0`), the
+  // cursor can never advance — so an unqualified gate is not "protect undigested
+  // data", it is "never evict anything again". Measured on the live service:
+  // 168k observation pages with an immovable cursor. `distillEnabled: false`
+  // therefore retires the cursor gate; unset keeps today's behaviour exactly
+  // (protection on). A configured-but-failing distiller is NOT this case — that
+  // stays blocked, which is what Fix A below protects.
+  const distillEnabled = opts.distillEnabled !== false;
+  if (distillEnabled && root.db.hasPendingDistill(project)) {
     return { project, observation_pages: total, cutoff_iso: cutoffIso, candidates: [], blocked_by_cursor: total };
   }
 
@@ -133,7 +159,7 @@ export function pruneObservations(
   root: StoreRoot,
   rootKey: string,
   cfg: RetentionConfig,
-  opts: { apply?: boolean; now?: number; maxPerRun?: number } = {},
+  opts: { apply?: boolean; now?: number; maxPerRun?: number; distillEnabled?: boolean } = {},
 ): PruneReport {
   const apply = opts.apply === true;
   const now = opts.now ?? Date.now();
@@ -148,7 +174,7 @@ export function pruneObservations(
     projects: [],
   };
   for (const project of root.db.projectsWithObservationPages()) {
-    const plan = planProjectRetention(root, project, cfg, now);
+    const plan = planProjectRetention(root, project, cfg, now, { distillEnabled: opts.distillEnabled });
     if (!apply || plan.candidates.length === 0) {
       report.projects.push({ ...plan, evicted: 0, archived_to: null, summary_pages: [] });
       continue;

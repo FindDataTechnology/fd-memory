@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StoreRoot } from "../store.js";
 import { newPage } from "../okf.js";
-import { planProjectRetention, pruneObservations, type RetentionConfig } from "../retention.js";
+import { planProjectRetention, pruneObservations, distillSwitchEnabled, type RetentionConfig } from "../retention.js";
 
 const DAY = 86_400_000;
 const dirs: string[] = [];
@@ -98,4 +98,39 @@ test("the page cap bounds growth even inside the age window", () => {
 
   pruneObservations(root, "u-test", c, { apply: true });
   assert.equal(root.db.countObservationPages("default"), 3, "page count is at the cap, not below");
+});
+
+// ── 蒸馏被显式关闭时的游标例外（2026-12-19 实测的冻结） ─────────────────────
+//
+// 线上形态：`FD_MEMORY_DISTILL_ENABLED=0`（蒸馏器不跑），于是 obs_cursor 永远
+// 停在 0；而 hasPendingDistill() 看到 tip > cursor 就判「还有未消费的蒸馏材料」，
+// retention 因此**一条都不驱逐**。retention 的协调性保护（蒸馏前不可删）成立
+// 的前提是「蒸馏会跑」；蒸馏被显式关掉后，这个前提不成立，保护就变成了永久
+// 冻结——观察页只进不出，正是 bounded-memory-storage-growth 要防的那件事。
+//
+// 语义：只有**显式关闭**（env 明确为 0/false/off）才解除游标保护；
+// 未设置 = 默认开启，保护照旧（现状不变）。「配了 URL 但侧车挂了」不走这条路
+// ——那是失败，不是关闭，仍由 Fix A 的 last_error 语义挡住。
+test("distill explicitly disabled must not freeze retention forever", () => {
+  const { root } = setup("off");
+  root.db.addObservation({ session_id: "s1", agent: "a", event: "stop", tool: null, summary: "x", created_at: new Date().toISOString(), project: "default" });
+  // 蒸馏关闭 ⇒ 游标不会前进。默认（未声明）仍应挡住：
+  const blocked = planProjectRetention(root, "default", cfg(), Date.now(), { distillEnabled: true });
+  assert.equal(blocked.candidates.length, 0, "distill ON (default) => cursor gate still holds");
+
+  // 显式关闭 ⇒ 游标保护让位，超窗页可驱逐：
+  const off = planProjectRetention(root, "default", cfg(), Date.now(), { distillEnabled: false });
+  assert.equal(off.candidates.length, 5, "distill OFF => over-window pages become evictable");
+  assert.equal(off.blocked_by_cursor, 0);
+});
+
+// 开关判定的三态（未设置 = 默认开 = 保护照旧；只有显式关掉才解除）。
+test("distillSwitchEnabled: unset keeps protection, explicit off lifts it", () => {
+  assert.equal(distillSwitchEnabled({}), true, "unset ⇒ default on ⇒ cursor gate holds");
+  for (const off of ["0", "false", "FALSE", "off", "no", "disabled", " 0 "]) {
+    assert.equal(distillSwitchEnabled({ FD_MEMORY_DISTILL_ENABLED: off }), false, `${JSON.stringify(off)} ⇒ off`);
+  }
+  for (const on of ["1", "true", "on", "yes"]) {
+    assert.equal(distillSwitchEnabled({ FD_MEMORY_DISTILL_ENABLED: on }), true, `${JSON.stringify(on)} ⇒ on`);
+  }
 });
