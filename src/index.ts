@@ -6,6 +6,7 @@ import { Service } from "./http.js";
 import { TokenStore } from "./auth.js";
 import { StoreRoot } from "./store.js";
 import { acquireInstanceLock } from "./instance-lock.js";
+import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { runStorageDoctor, runStoragePrune } from "./storage-doctor.js";
 import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/cli.js";
 import { mkdirSync } from "node:fs";
@@ -39,6 +40,8 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi replay --root <rootKey>     rebuild observations index from the append-only log
   yongyi storage-doctor [--root <rootKey>]              check storage invariants (non-zero exit on violation)
   yongyi storage-doctor prune [--apply] [--root <rootKey>]  evict over-bound observations (dry-run unless --apply)
+  yongyi plugin list [--json]                            list built-in plugins and health
+  yongyi preset list|get|set <preset-id>                  inspect or switch memory presets
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -188,6 +191,44 @@ if (cmd === "serve") {
     console.log(JSON.stringify({ feed: { id }, key: rotated.token }, null, 1));
   } else {
     console.error("feed subcommand: create|list|revoke|rotate");
+    process.exit(2);
+  }
+} else if (cmd === "plugin" || cmd === "preset") {
+  const sub = process.argv[3] ?? "list";
+  const config = {
+    presetId: process.env.FD_MEMORY_MODE ?? "agent-work",
+    pluginId: "cli",
+    options: {},
+    dataDir: dataDir(),
+    rootKey: "u-cli",
+    token: { kind: "system", namespace: "*" },
+  };
+  if (cmd === "plugin" && sub === "list") {
+    const registry = createBuiltinPluginRegistry(config);
+    const health = await registry.healthCheckAll();
+    console.log(JSON.stringify({
+      plugins: registry.list().map((p) => ({
+        id: p.name,
+        type: p.type,
+        version: p.version,
+        health: health.get(p.name)?.healthy ? "healthy" : "unhealthy",
+      })),
+      currentPreset: config.presetId,
+    }, null, 1));
+  } else if (cmd === "preset" && sub === "list") {
+    console.log(JSON.stringify(new PresetRegistry().list().map((p) => ({id: p.id, name: p.name, version: p.version})), null, 1));
+  } else if (cmd === "preset" && sub === "get") {
+    const preset = new PresetRegistry().resolve(argValue("--id") ?? config.presetId);
+    console.log(JSON.stringify(preset, null, 1));
+  } else if (cmd === "preset" && sub === "set") {
+    const target = process.argv[4];
+    if (!target) { console.error("usage: yongyi preset set <preset-id>"); process.exit(2); }
+    const started = Date.now();
+    const runtime = new PresetRuntime(new PresetRegistry(), createBuiltinPluginRegistry(config), config);
+    await runtime.switch(target);
+    console.log(`Switched to ${target} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
+  } else {
+    console.error(`unknown ${cmd} subcommand: ${sub}`);
     process.exit(2);
   }
 } else if (cmd === "replay") {

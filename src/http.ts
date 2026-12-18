@@ -10,6 +10,8 @@ import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { TokenStore, Scope, namespaceParts } from "./auth.js";
 import { StoreRoot, normalizeMetadata } from "./store.js";
+import { SqliteLocalStoragePlugin } from "./plugins/storage.js";
+import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { PageFilter, RootDb } from "./db.js";
 import { CaptureIngest, CaptureEvent } from "./capture.js";
 import { parseObserveEvent, landObserveEvent, observeRateGuard } from "./observe.js";
@@ -91,6 +93,9 @@ export class Service {
   private keepwarm: { stop: () => void } | null = null;
   private stallWatchdog: StallWatchdog | null = null;
   private roots = new Map<string, StoreRoot>();
+  private readonly storagePlugin: SqliteLocalStoragePlugin;
+  private pluginRuntime: {preset: string; plugins: string[]} | null = null;
+  private pluginRuntimeStarted = false;
   // Injection-face cache (2026-11-20). `/memory/index` reads ~6,500 rows and
   // sorts them on EVERY session start; measured 148–757ms end to end, all of
   // it synchronous on the event loop. Several sessions starting together
@@ -111,6 +116,14 @@ export class Service {
   private retentionRunning = false;
 
   constructor(readonly opts: ServiceOptions) {
+    this.storagePlugin = new SqliteLocalStoragePlugin({
+      presetId: process.env.FD_MEMORY_MODE ?? "agent-work",
+      pluginId: "storage:sqlite-local",
+      options: {},
+      dataDir: opts.dataDir,
+      rootKey: "service",
+      token: { kind: "system", namespace: "*" },
+    });
     this.tokens = new TokenStore(opts.dataDir + "/tokens.db", opts.pepper);
     this.ingest = new CaptureIngest(this.roots, (key) => new StoreRoot(opts.dataDir, key));
     this.distill = new DistillScheduler({
@@ -233,10 +246,41 @@ export class Service {
   rootForKey(rootKey: string): StoreRoot {
     let root = this.roots.get(rootKey);
     if (!root) {
-      root = new StoreRoot(this.opts.dataDir, rootKey);
+      // Storage is now selected through the plugin seam. The plugin keeps the
+      // same StoreRoot truth/cache contract, so every existing caller (MCP,
+      // HTTP, distill) sees byte-identical behavior.
+      root = this.storagePlugin.root(rootKey);
       this.roots.set(rootKey, root);
     }
     return root;
+  }
+
+  /**
+   * Assemble the preset's plugin stack once and remember what loaded. Startup
+   * must not fail when a preset cannot assemble (an operator can still read
+   * /healthz and fix it), so failures are recorded for the healthz payload.
+   */
+  private async startPresetRuntime(): Promise<void> {
+    if (this.pluginRuntimeStarted) return;
+    this.pluginRuntimeStarted = true;
+    const presetId = process.env.FD_MEMORY_MODE ?? "agent-work";
+    try {
+      const config = {
+        presetId,
+        pluginId: "service",
+        options: {},
+        dataDir: this.opts.dataDir,
+        rootKey: "service",
+        token: {kind: "system", namespace: "*"},
+      };
+      const runtime = new PresetRuntime(new PresetRegistry(), createBuiltinPluginRegistry(config), config);
+      const active = await runtime.activate(presetId);
+      this.pluginRuntime = {preset: active.preset.id, plugins: Object.keys(active.plugins)};
+      console.log(`[plugins] preset ${active.preset.id} loaded ${Object.keys(active.plugins).length} plugins`);
+    } catch (err) {
+      this.pluginRuntime = null;
+      console.error(`[plugins] preset activation failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
   }
 
   listen(): void {
@@ -247,6 +291,10 @@ export class Service {
         res.end(JSON.stringify({ error: "internal", message: String(err?.message ?? err) }));
       });
     });
+    // Preset activation is lazy + best-effort: /healthz must answer even when a
+    // preset's plugin set cannot assemble, and the failure must be visible in
+    // the healthz payload rather than taking the whole service down.
+    void this.startPresetRuntime();
     this.server = server;
     const host = this.opts.host ?? "127.0.0.1";
     // Explicit server timeouts (2026-11-19). Node's defaults are
@@ -379,6 +427,11 @@ export class Service {
         provider_fail_count: circuit?.fail_count ?? 0,
         event_loop_max_ms: this.stallWatchdog?.maxStallMs?.() ?? 0,
         event_loop_over_budget: this.stallWatchdog?.overBudget?.() ?? 0,
+        plugins: {
+          preset: this.pluginRuntime?.preset ?? null,
+          loaded: this.pluginRuntime?.plugins.length ?? 0,
+          names: this.pluginRuntime?.plugins ?? [],
+        },
       }));
     }
 
