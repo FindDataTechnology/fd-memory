@@ -252,7 +252,11 @@ export class RootDb {
   // 2.1). Fifth time the same trap applies: CREATE TABLE IF NOT EXISTS is not a
   // trigger, so only the version bump makes migrate() run on a database that
   // already carries the stored version 10.
-  static readonly SCHEMA_VERSION = 11;
+  // 12 — page_links(relation, evidence) index for the hub fan-out guard
+  // (2026-12-18 outage). Sixth time the same trap: CREATE INDEX IF NOT EXISTS
+  // is not a trigger; without the bump every existing DB keeps paying a
+  // full-scan COUNT (16s at 3.7M rows) on every page write.
+  static readonly SCHEMA_VERSION = 12;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -604,6 +608,10 @@ export class RootDb {
       );
       CREATE INDEX IF NOT EXISTS page_links_from ON page_links(from_path);
       CREATE INDEX IF NOT EXISTS page_links_to ON page_links(to_path);
+      -- Hub fan-out guard (2026-12-18): refreshPageLinks asks "how many edges
+      -- does this (relation, evidence) have" on EVERY page write. Without this
+      -- index that COUNT is a full scan (measured 16s on 3.7M rows).
+      CREATE INDEX IF NOT EXISTS page_links_rel_evidence ON page_links(relation, evidence);
       CREATE TABLE IF NOT EXISTS tier_proposals (
         project TEXT NOT NULL, page_rel TEXT NOT NULL,
         proposed_tier TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
@@ -1110,7 +1118,12 @@ export class RootDb {
     // Shared-entity auto-links follow the write (memory-bitemporal-links 2.1).
     // Skipped during a full reindex (O(n^2) if done per page); reindexFromWiki
     // rebuilds the whole table once after the walk instead.
-    if (!this.bulkReindexing) this.refreshPageLinks(relPath, project, title ?? "", body ?? "");
+    // Observation pages (L0 capture rows) are a raw event log, not knowledge:
+    // they enter the FTS index (so search can still find them) but NOT the
+    // shared-entity graph. Measured 2026-12-18: 200k observation bodies linking
+    // against each other produced a 2.6M-edge hub and minutes-long sync writes.
+    const isObservation = String(type ?? "").toLowerCase() === "observation";
+    if (!this.bulkReindexing && !isObservation) this.refreshPageLinks(relPath, project, title ?? "", body ?? "");
     this.bumpWriteVersion();
     noteWriteLatency(Date.now() - t0);
   }
@@ -1149,13 +1162,65 @@ export class RootDb {
     if (entities.length === 0) return;
     const now = new Date().toISOString();
     const ins = this.db.prepare("INSERT OR IGNORE INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?)");
-    const candStmt = this.db.prepare(
+    // Candidate probe through the FTS index (2026-12-18, local outage): this
+    // used to be `WHERE project=? AND (instr(lower(title),?)>0 OR
+    // instr(lower(body),?)>0)`, a full scan of every page body. On the local
+    // root (202,285 pages / 2.5GB) one such probe measured 11.6s, and a page
+    // write runs ONE PROBE PER ENTITY — every /observe write wedged the event
+    // loop for minutes (healthz timed out, process sat in state U).
+    //
+    // pages_fts already indexes title+body with the trigram tokenizer, so the
+    // same candidates come back from an indexed MATCH. The instr/peerKeys
+    // verification below is kept unchanged: FTS is a candidate NARROWER, the
+    // entity-key equality check is still the judge. Probes shorter than 3
+    // chars cannot use trigram (FTS5 restriction) and fall back to the scan.
+    //
+    // Bounded (LIMIT 200): a ubiquitous entity (a common path string) must not
+    // turn one write into thousands of edges. The verifier still runs on every
+    // returned row, so this only caps recall for pathological fan-out.
+    const ftsCand = this.db.prepare(
+      `SELECT f.path AS path, p.title AS title, p.body AS body
+         FROM pages_fts f JOIN pages p ON p.path = f.path
+        WHERE pages_fts MATCH ? AND p.project = ? AND p.path <> ?
+        LIMIT 200`,
+    );
+    const scanCand = this.db.prepare(
       "SELECT path, title, body FROM pages WHERE project=? AND path<>? AND (instr(lower(title), ?) > 0 OR instr(lower(body), ?) > 0)",
     );
+    // Hub guard (2026-12-18, second half of the local outage): one handoff
+    // entity measured 36,618 member pages → 2.6M directed edges (an n²
+    // complete graph). Every later write touching that entity then paid a
+    // 3.7M-row delete + reinsert storm. Entities past HUB_FANOUT pages are
+    // HUBS: they still link to/from the writing page (so the new page is not
+    // invisible), but the full bipartite graph is NOT materialized and stale
+    // hub edges are not rebuilt. A hub's value is lookup-by-id, not an edge
+    // per pair.
+    const HUB_FANOUT = 500;
+    const memberCount = this.db.prepare(
+      "SELECT COUNT(*) AS n FROM page_links WHERE relation=? AND evidence=?",
+    );
     for (const ent of entities) {
-      const probe = (ent.kind === "pr" ? ent.key.replace(/^PR #/, "") : ent.key).toLowerCase();
-      if (!probe) continue;
-      const candidates = candStmt.all(project, relPath, probe, probe) as Array<{ path: string; title: string | null; body: string | null }>;
+      const probe = ent.key;
+      const probeLower = probe.toLowerCase();
+      if (!probeLower) continue;
+      // Hub check BEFORE candidate probing: a known hub skips the expensive
+      // candidate query entirely and materializes NO edges. Its members remain
+      // findable by entity VALUE (FTS/domain key), and the hub's job —
+      // reachability by id — does not need an n² graph. A self-edge would be
+      // dead weight (neighbors() skips relPath), so hubs are simply skipped.
+      const fanout = Number((memberCount.get(ent.kind, ent.key) as {n: number}).n);
+      if (fanout > HUB_FANOUT) continue;
+      let candidates: Array<{ path: string; title: string | null; body: string | null }>;
+      if (probe.length >= 3) {
+        try {
+          candidates = ftsCand.all(`"${probe.replace(/"/g, '""')}"`, project, relPath) as Array<{ path: string; title: string | null; body: string | null }>;
+        } catch {
+          // A probe the FTS grammar still rejects: fall back rather than drop edges.
+          candidates = scanCand.all(project, relPath, probeLower, probeLower) as Array<{ path: string; title: string | null; body: string | null }>;
+        }
+      } else {
+        candidates = scanCand.all(project, relPath, probeLower, probeLower) as Array<{ path: string; title: string | null; body: string | null }>;
+      }
       for (const c of candidates) {
         const peerKeys = new Set(
           extractLinkEntities(String(c.title ?? ""), String(c.body ?? "")).map((e) => `${e.kind}\u0000${e.key}`),
