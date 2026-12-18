@@ -1,0 +1,57 @@
+review_verify: combined
+tasks:
+  - id: "1.1"
+    kind: implement
+    role: tide-implementer
+    change: memory-longmemeval-honest-comparison
+    harness: claude
+    files:
+      - scripts/longmemeval-retrieval.mjs
+      - src/longmemeval.ts
+      - bench/longmemeval-s-report.json
+      - bench/longmemeval-oracle-report.json
+      - bench/longmemeval-report.json
+    acceptance:
+      - id: retrieval-runs-and-discriminates
+        kind: command-succeeds
+        command: bash -c 'node --test dist/test/longmemeval-retrieval.test.js'
+        note: "测试驱动真 CLI：真数据有分、hollow 必红、空库零召回；已证突变会红。"
+  - id: "1.2"
+    kind: implement
+    role: tide-implementer
+    change: memory-longmemeval-honest-comparison
+    needs: ["1.1"]
+    harness: claude
+    files:
+      - src/test/longmemeval-retrieval.test.ts
+    acceptance:
+      - id: tests-import-the-real-implementation
+        kind: command-succeeds
+        command: bash -c 'grep -q "longmemeval.js" src/test/longmemeval-retrieval.test.ts && node --test dist/test/longmemeval-retrieval.test.js'
+        note: "原测试复制 runner 逻辑、从不 import，字段解析坏了也不红；现在 import src/longmemeval.ts。"
+  - id: "1.3"
+    kind: implement
+    role: tide-implementer
+    change: memory-longmemeval-honest-comparison
+    needs: ["1.2"]
+    harness: claude
+    files:
+      - README.md
+      - README.zh-CN.md
+    acceptance:
+      - id: readme-external-comparison-present
+        kind: command-succeeds
+        command: bash -c 'grep -q "LongMemEval" README.md && grep -q "LongMemEval" README.zh-CN.md'
+        note: "proposal 承诺的外部对照节：两份 README 都要有。"
+  - id: "2.1"
+    kind: verify
+    role: tide-verifier
+    change: memory-longmemeval-honest-comparison
+    needs: ["1.3"]
+    files: []
+    cls: codeable
+    acceptance:
+      - id: spec-honest-and-valid
+        kind: command-succeeds
+        command: bash -c 'openspec validate memory-longmemeval-honest-comparison --strict'
+        note: "delta 不再宣称 oracle 可与论文对照；新增两 Scenario 有负例证据。"
