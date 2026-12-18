@@ -9,6 +9,8 @@ tasks:
       - scripts/longmemeval-retrieval.mjs
       - src/test/longmemeval-retrieval.test.ts
       - bench/longmemeval-report.json
+      - README.md
+      - README.zh-CN.md
     acceptance:
       - id: retrieval-script-runs
         kind: command-succeeds
