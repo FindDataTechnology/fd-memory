@@ -201,7 +201,7 @@ if (cmd === "serve") {
     options: {},
     dataDir: dataDir(),
     rootKey: "u-cli",
-    token: { kind: "system", namespace: "*" },
+    identity: { kind: "system", namespace: "*" },
   };
   if (cmd === "plugin" && sub === "list") {
     const registry = createBuiltinPluginRegistry(config);

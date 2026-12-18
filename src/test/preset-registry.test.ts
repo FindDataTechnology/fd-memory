@@ -20,7 +20,7 @@ test("preset runtime activates and switches seven healthy plugins", async () => 
   const data = mkdtempSync(join(tmpdir(), "fdm-preset-runtime-"));
   const config: PluginConfig = {
     presetId: "agent-work", pluginId: "runtime", options: {}, dataDir: data,
-    rootKey: "u-test", token: {kind: "person", namespace: "u/test"},
+    rootKey: "u-test", identity: {kind: "person", namespace: "u/test"},
   };
   const registry = createBuiltinPluginRegistry(config);
   const runtime = new PresetRuntime(new PresetRegistry(), registry, config);

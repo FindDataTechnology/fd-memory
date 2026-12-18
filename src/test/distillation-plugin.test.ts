@@ -9,7 +9,7 @@ const config: PluginConfig = {
   options: {confidenceThreshold: 0.7, hitThreshold: 10},
   dataDir: "/tmp/fd-memory-distill-plugin",
   rootKey: "u-test",
-  token: {kind: "person", namespace: "u/test"},
+  identity: {kind: "person", namespace: "u/test"},
 };
 
 test("auto-tiered distillation promotes only with both signals", async () => {

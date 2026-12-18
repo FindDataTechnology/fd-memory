@@ -29,7 +29,7 @@ import {
 } from "../plugins/auxiliary.js";
 
 function cfg(dataDir: string, options: Record<string, unknown> = {}): PluginConfig {
-  return {presetId: "test", pluginId: "variant", options, dataDir, rootKey: "u-var", token: {kind: "person", namespace: "u/var"}};
+  return {presetId: "test", pluginId: "variant", options, dataDir, rootKey: "u-var", identity: {kind: "person", namespace: "u/var"}};
 }
 
 function tmp() { return mkdtempSync(join(tmpdir(), "fdm-variants-")); }

@@ -9,7 +9,7 @@ import { newPage } from "../okf.js";
 import type { PluginConfig } from "../plugins.js";
 
 function config(dataDir: string): PluginConfig {
-  return {presetId: "agent-work", pluginId: "retrieval:hybrid-fts-vector", options: {}, dataDir, rootKey: "u-test", token: {kind: "person", namespace: "u/test"}};
+  return {presetId: "agent-work", pluginId: "retrieval:hybrid-fts-vector", options: {}, dataDir, rootKey: "u-test", identity: {kind: "person", namespace: "u/test"}};
 }
 
 test("retrieval plugin searches pages and reports truncation honestly", async () => {

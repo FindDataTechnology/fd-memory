@@ -122,7 +122,7 @@ export class Service {
       options: {},
       dataDir: opts.dataDir,
       rootKey: "service",
-      token: { kind: "system", namespace: "*" },
+      identity: { kind: "system", namespace: "*" },
     });
     this.tokens = new TokenStore(opts.dataDir + "/tokens.db", opts.pepper);
     this.ingest = new CaptureIngest(this.roots, (key) => new StoreRoot(opts.dataDir, key));
@@ -271,7 +271,7 @@ export class Service {
         options: {},
         dataDir: this.opts.dataDir,
         rootKey: "service",
-        token: {kind: "system", namespace: "*"},
+        identity: {kind: "system", namespace: "*"},
       };
       const runtime = new PresetRuntime(new PresetRegistry(), createBuiltinPluginRegistry(config), config);
       const active = await runtime.activate(presetId);

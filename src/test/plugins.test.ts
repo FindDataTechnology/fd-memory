@@ -17,7 +17,7 @@ const config: PluginConfig = {
   options: {},
   dataDir: "/tmp/fd-memory-plugin-test",
   rootKey: "u-test",
-  token: {kind: "person", namespace: "u/test"},
+  identity: {kind: "person", namespace: "u/test"},
 };
 
 class FakePlugin implements MemoryPlugin {

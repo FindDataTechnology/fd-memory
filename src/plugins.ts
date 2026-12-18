@@ -21,7 +21,7 @@ export interface HealthStatus {
   latencyMs?: number;
 }
 
-export interface TokenContext {
+export interface CallerIdentity {
   kind: string;
   namespace: string;
   tokenId?: string;
@@ -33,7 +33,7 @@ export interface PluginConfig {
   options: Record<string, unknown>;
   dataDir: string;
   rootKey: string;
-  token: TokenContext;
+  identity: CallerIdentity;
 }
 
 export interface MemoryPlugin {

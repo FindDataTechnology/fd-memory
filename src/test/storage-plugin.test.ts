@@ -14,7 +14,7 @@ function config(dataDir: string): PluginConfig {
     options: {},
     dataDir,
     rootKey: "u-test",
-    token: {kind: "person", namespace: "u/test"},
+    identity: {kind: "person", namespace: "u/test"},
   };
 }
 
