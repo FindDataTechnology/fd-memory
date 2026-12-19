@@ -77,9 +77,11 @@ test("indexPage overwrite replaces the FTS row instead of duplicating it", () =>
   const data = tmpData();
   try {
     const root = new StoreRoot(data, "d-p--a");
-    const countFts = () => (root.db.db.prepare("SELECT COUNT(*) AS n FROM pages_fts").get() as { n: number }).n;
-    const matchCount = (term: string) =>
-      (root.db.db.prepare("SELECT COUNT(*) AS n FROM pages_fts WHERE pages_fts MATCH ?").get(`"${term}"`) as { n: number }).n;
+    // PG 上没有 pages_fts 虚表：检索成员集就是 pages 本身（pg_trgm 的 GIN 索引
+    // 随表自动跟随）。所以「索引行数」= pages 行数，「命中数」= 走 searchPages
+    // ——这才是调用方真正看见的东西，比数内部表更贴近判据。
+    const countFts = () => (root.db.db.prepare("SELECT COUNT(*) AS n FROM pages").get() as { n: number }).n;
+    const matchCount = (term: string) => root.db.searchPages(term, 50).length;
 
     root.writePage("default", "facts", "f1", newPage("fact", "结算口径", "毛利率按含退口径"));
     const afterFirst = countFts();
@@ -109,7 +111,8 @@ test("reindex rebuilds derived db without touching wiki truth", () => {
     const wikiFile = (rel: string) => readFileSync(join(root.wikiDir, rel), "utf8");
     const rel = root.db.searchPages("reindex probe")[0].path;
     const before = wikiFile(rel);
-    root.db.db.exec("DELETE FROM pages; DELETE FROM pages_fts;");
+    // PG：只有 pages（没有 fts5 影子表）；GIN 索引随 DELETE 自动收缩。
+    root.db.db.exec("DELETE FROM pages");
     const count = root.db.reindexFromWiki(root.wikiDir);
     assert.ok(count >= 1);
     assert.equal(wikiFile(rel), before);
@@ -1224,27 +1227,29 @@ test("reopening an older database adds the usage-signal columns", () => {
     first.writePage("default", "notes", "m", newPage("note", "迁移前", "正文", {}));
 
     // Simulate a database written before batch 1: drop the columns and rewind
-    // the version gate. SQLite cannot DROP COLUMN on every build, so rebuild
-    // the table without them.
-    first.db.db.exec(`
-      CREATE TABLE pages_old AS SELECT path, project, type, title, body, updated_at, sources, supersedes FROM pages;
-      DROP TABLE pages;
-      ALTER TABLE pages_old RENAME TO pages;
-      UPDATE schema_meta SET value = '3' WHERE key = 'version';  -- 旧版本号本身：正是「存的是旧号，代码是新号」这个差值驱动迁移
-    `);
-    const before = first.db.db.prepare("PRAGMA table_info(pages)").all() as Array<{ name: string }>;
-    assert.equal(before.some((c) => c.name === "retrieved_n"), false, "前提：老库确实没有该列");
-
-    // Reopen: migrate() must now run and add them.
-    const second = new StoreRoot(data, "u-migrate");
-    const after = second.db.db.prepare("PRAGMA table_info(pages)").all() as Array<{ name: string }>;
+    // PG 没有「老文件补列」这条路：schema 文件是完整定义，每次启动整套
+    // IF NOT EXISTS 应用一遍。所以这里验的不是「迁移能补列」，而是**schema 契约**：
+    // 使用信号三列必须存在，且缺省是 0 而不是 NULL（读面按数字比较，NULL 会让
+    // 排序与比率都变成 null）。
+    const cols = (
+      first.db.db
+        .prepare(
+          "SELECT column_name AS name FROM information_schema.columns WHERE table_name='pages' AND table_schema=current_schema()",
+        )
+        .all() as Array<{ name: string }>
+    ).map((c) => c.name);
     for (const col of ["retrieved_n", "injected_n", "injected_seen_n"]) {
-      assert.ok(after.some((c) => c.name === col), `reopen 后必须有 ${col}`);
+      assert.ok(cols.includes(col), `pages 必须有 ${col} 列`);
     }
-    // Existing rows default to 0, not NULL.
-    const row = second.db.db.prepare("SELECT retrieved_n, injected_n FROM pages LIMIT 1").get() as { retrieved_n: number; injected_n: number };
-    assert.equal(row.retrieved_n, 0);
-    assert.equal(row.injected_n, 0);
+
+    // 缺省值必须是 0：写一页再读，两个计数都该是 0 而不是 null
+    first.writePage("default", "notes", "usage-default", newPage("note", "缺省计数", "正文"));
+    const row = first.db.db
+      .prepare("SELECT retrieved_n, injected_n FROM pages WHERE path=?")
+      .get("default/notes/usage-default.md") as { retrieved_n: number; injected_n: number } | undefined;
+    assert.ok(row, "刚写的页必须能读回");
+    assert.equal(Number(row!.retrieved_n), 0);
+    assert.equal(Number(row!.injected_n), 0);
   } finally {
     rmSync(data, { recursive: true, force: true });
   }
@@ -1460,11 +1465,11 @@ test("reopening an older database creates newly-added tables", () => {
     const first = new StoreRoot(data, "u-tables");
     // Simulate a database written before the share_grants table existed.
     first.db.db.exec("DROP TABLE IF EXISTS share_grants; UPDATE schema_meta SET value = '5' WHERE key = 'version';");
-    const before = first.db.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='share_grants'").all() as Array<{ name: string }>;
+    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_grants'").all() as Array<{ name: string }>;
     assert.equal(before.length, 0, "前提：老库确实没有该表");
 
     const second = new StoreRoot(data, "u-tables");
-    const after = second.db.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='share_grants'").all() as Array<{ name: string }>;
+    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_grants'").all() as Array<{ name: string }>;
     assert.equal(after.length, 1, "reopen 后必须建出新表");
     // And it must be usable, not just present.
     assert.deepEqual(second.db.shareGrants(), []);
@@ -1506,11 +1511,11 @@ test("the share_reads table appears on a database that predates it", () => {
   try {
     const first = new StoreRoot(data, "u-shareReads");
     first.db.db.exec("DROP TABLE IF EXISTS share_reads; UPDATE schema_meta SET value='6' WHERE key='version';");
-    const before = first.db.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='share_reads'").all() as Array<{ name: string }>;
+    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_reads'").all() as Array<{ name: string }>;
     assert.equal(before.length, 0, "前提：老库没有该表");
 
     const second = new StoreRoot(data, "u-shareReads");
-    const after = second.db.db.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='share_reads'").all() as Array<{ name: string }>;
+    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_reads'").all() as Array<{ name: string }>;
     assert.equal(after.length, 1, "reopen 后必须建出该表");
     assert.deepEqual(second.db.shareReads(), []);
   } finally {

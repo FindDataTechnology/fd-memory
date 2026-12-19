@@ -17,6 +17,7 @@ import { RootDb, extractLinkEntities } from "../db.js";
 import { StoreRoot } from "../store.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
+import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 function tmpDb(): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), "fdm-page-links-"));
@@ -55,7 +56,7 @@ test("extractLinkEntities pulls change names, PR numbers, backtick paths and han
 test("two pages sharing a change name get a bidirectional page_links pair with evidence=key", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "本页实现 memory-bitemporal-links 的写路径。");
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "本页验收 memory-bitemporal-links 的链接。");
 
@@ -79,7 +80,7 @@ test("two pages sharing a change name get a bidirectional page_links pair with e
 test("negative: two pages with no shared entity produce zero page_links rows", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "只聊 memory-bitemporal-links。");
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "另一页完全无关，只写了一些普通说明文字。");
     assert.equal(linksOf(db).length, 0, "no common entity → no edge");
@@ -92,7 +93,7 @@ test("negative: two pages with no shared entity produce zero page_links rows", (
 test("rewriting the same pages is idempotent: no duplicate rows (UNIQUE)", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "memory-bitemporal-links 写路径");
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "memory-bitemporal-links 链接");
     const before = linksOf(db);
@@ -116,7 +117,7 @@ test("rewriting the same pages is idempotent: no duplicate rows (UNIQUE)", () =>
 test("other entity kinds link too: PR number and backtick path", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "PR 笔记", "修复 PR #42，改动 `src/db.ts`。");
     db.indexPage("default", "default/notes/b.md", "note", "路径笔记", "同样提到 PR #42 与 `src/db.ts`。");
     const links = linksOf(db);
@@ -134,7 +135,7 @@ test("other entity kinds link too: PR number and backtick path", () => {
 test("rewrite dropping the shared entity removes stale edges; delete removes dangling edges", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "memory-bitemporal-links 写路径");
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "memory-bitemporal-links 链接");
     assert.equal(linksOf(db).length, 2);
@@ -155,7 +156,7 @@ test("rewrite dropping the shared entity removes stale edges; delete removes dan
 test("links stay inside one project partition (negative across projects)", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("alpha", "alpha/notes/a.md", "note", "结论 A", "memory-bitemporal-links");
     db.indexPage("beta", "beta/notes/b.md", "note", "结论 B", "memory-bitemporal-links");
     assert.equal(linksOf(db).length, 0, "same entity in different projects does not link");

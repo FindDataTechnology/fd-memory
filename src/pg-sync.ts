@@ -31,9 +31,20 @@ const CTRL_DONE = 2;
 const BUF_OFF = 4 * Int32Array.BYTES_PER_ELEMENT;
 const HALF = 32 << 20; // 每方向 32MB：单次结果集实测最大几 MB，留足余量
 
-let globalWorker: Worker | null = null;
-let globalSab: SharedArrayBuffer | null = null;
-let globalUrl: string | null = null;
+/**
+ * worker 池：**每个连接串一个 worker**。
+ *
+ * 早先这里是单个全局 worker（globalWorker + globalUrl）。在 SQLite 时代没错——库
+ * 是文件，句柄切换无所谓。PG-only 之后致命：`search_path` 是**连接级**状态，
+ * 第一个 root 把 search_path 设成自己的 schema 后，第二个 root 复用同一个 worker
+ * 连接，它的 `CREATE SCHEMA` 建在自己的 schema 里，但 `SET search_path` 覆盖了前者
+ * ——于是两边的语句都落到同一个 schema，另一个 root 就报
+ * `relation "handoffs" does not exist`（实测：core 4 项、bitemporal 22 项全此形态）。
+ *
+ * 现在连接串里带 schema（PgClient 负责拼），所以「一个 schema 一个 worker」，
+ * 连接级状态天然隔离。
+ */
+const pool = new Map<string, { worker: Worker; sab: SharedArrayBuffer }>();
 let reqSeq = 0;
 /** 进程内累计的同步往返次数（测试判据用；生产是零成本的一个自增）。 */
 let roundTrips = 0;
@@ -43,12 +54,8 @@ const DEC = new TextDecoder();
 const ENC = new TextEncoder();
 
 function bridge(connectionString: string): { worker: Worker; sab: SharedArrayBuffer } {
-  if (globalWorker && globalUrl === connectionString) return { worker: globalWorker, sab: globalSab! };
-  if (globalWorker) {
-    void globalWorker.terminate();
-    globalWorker = null;
-    globalSab = null;
-  }
+  const hit = pool.get(connectionString);
+  if (hit) return hit;
   const sab = new SharedArrayBuffer(BUF_OFF + HALF * 2);
   const worker = new Worker(path.join(HERE, "pg-sync-worker.js"), {
     workerData: { sab, connectionString },
@@ -56,10 +63,9 @@ function bridge(connectionString: string): { worker: Worker; sab: SharedArrayBuf
   });
   worker.on("error", (e) => console.error("[pg-sync] worker error:", (e as Error).message));
   worker.unref();
-  globalWorker = worker;
-  globalSab = sab;
-  globalUrl = connectionString;
-  return { worker, sab };
+  const entry = { worker, sab };
+  pool.set(connectionString, entry);
+  return entry;
 }
 
 type Mode = "get" | "all" | "run";
@@ -89,11 +95,10 @@ function syncCall(connectionString: string, sql: string, params: unknown[], mode
     if (Date.now() - start > 120_000) {
       Atomics.store(ctrl, CTRL_REQ, CTRL_IDLE);
       Atomics.notify(ctrl, CTRL_REQ);
-      if (globalWorker) {
-        void globalWorker.terminate();
-        globalWorker = null;
-        globalSab = null;
-        globalUrl = null;
+      const dead = pool.get(connectionString);
+      if (dead) {
+        void dead.worker.terminate();
+        pool.delete(connectionString);
       }
       throw new Error("pg-sync timeout 120s");
     }
@@ -178,17 +183,63 @@ export class PgClient {
    *     root_key——那种写法漏一处就是串数据；
    *   · 备份/删除一个 root = 一个 schema 的 DDL，干净。
    */
-  constructor(readonly connectionString: string, readonly schema: string | null = null) {}
+  /** 实际发给 worker 的连接串：带 schema 时编入 search_path（连接级、建立即生效）。 */
+  readonly wireConnectionString: string;
+
+  constructor(readonly connectionString: string, readonly schema: string | null = null) {
+    if (!schema) {
+      this.wireConnectionString = connectionString;
+    } else {
+      // libpq 的 options：-c search_path=<schema>,public —— 连接建立时生效，
+      // 不依赖「SET 与后续语句在同一连接」。pg 驱动支持 URL 的 ?options=。
+      const opt = encodeURIComponent(`-c search_path=${schema},public`);
+      const sep = connectionString.includes("?") ? "&" : "?";
+      this.wireConnectionString = `${connectionString}${sep}options=${opt}`;
+    }
+  }
 
   private schemaReady = false;
 
-  /** 建 schema（幂等）并把 search_path 钉到它——每个连接必须做一次。 */
+  /**
+   * 建 schema（幂等）并把 search_path 钉到它——每个连接必须做一次。
+   *
+   * 并发安全（2026-12-19 实测）：多个 StoreRoot 同时启动时，
+   * `CREATE SCHEMA IF NOT EXISTS` 仍会**互相竞争**——两个事务同时通过
+   * 「不存在」检查，第二个在系统目录上撞 duplicate key（PG 的已知行为，
+   * IF NOT EXISTS 不是原子的）。表现是「relation does not exist」：一个
+   * 连接建 schema 后自己的 search_path 还没生效，另一个已经把它删/回滚。
+   *
+   * 因此：重试 + 收敛。duplicate 是**成功**（schema 现在存在），其余错误
+   * 重试两次再抛。pg_advisory_xact_lock 太重——schema 建好之后不再进入这里。
+   */
   private ensureSchema(): void {
     if (this.schemaReady || !this.schema) return;
     const s = this.schema;
     // 标识符不能参数化，只能拼接；safeSchemaName 已把非法字符换成下划线。
-    syncCall(this.connectionString, `CREATE SCHEMA IF NOT EXISTS ${s}`, [], "run");
-    syncCall(this.connectionString, `SET search_path TO ${s}, public`, [], "run");
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        // 关键：用**原始**连接串（不带 options=search_path）建 schema。
+        // 用 wireConnectionString 时该连接一建立就把 search_path 指向一个尚不
+        // 存在的 schema，随后 applySchema 的 CREATE TABLE 全部回落到 public，
+        // 业务语句又在 search_path 里找不到 → column "project" does not exist。
+        syncCall(this.connectionString, `CREATE SCHEMA IF NOT EXISTS ${s}`, [], "run");
+        lastErr = null;
+        break;
+      } catch (e) {
+        lastErr = e;
+        const msg = String((e as Error)?.message ?? e);
+        // 另一个连接刚建好它：这不是失败，目标状态已达成。
+        if (/already exists|duplicate key|unique violation/i.test(msg)) {
+          lastErr = null;
+          break;
+        }
+        // 短暂让位——并发 DDL 在系统目录上的竞争窗口是毫秒级
+        try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * (attempt + 1)); } catch { /* ignore */ }
+      }
+    }
+    if (lastErr) throw lastErr;
+    // 不在这里 SET：连接串已带好 search_path（见 wireConnectionString）。
     this.schemaReady = true;
   }
 
@@ -197,15 +248,56 @@ export class PgClient {
     return [];
   }
 
+  /**
+   * 多语句执行（schema 应用走这里）。
+   *
+   * 两条纪律，都是被实测咬过的：
+   *
+   * 1. **先显式 SET search_path，再跑 DDL。** 连接串里的 `options=-c search_path=…`
+   *    在 pg 驱动下并不保证生效（实测：DDL 全部落进 public，业务语句按
+   *    search_path 找不到 → `column "project" does not exist`，core 46/51 红）。
+   *    显式 SET 是同一连接上的确定性动作，不依赖驱动是否转发 options。
+   * 2. **整体包在一个事务里。** schema 一半成功一半失败是最难查的形态：下次启动
+   *    `IF NOT EXISTS` 会跳过已建的部分，缺的那几张永远不会补。
+   */
   exec(sql: string): unknown {
-    // exec 可含多条语句；逐条发，任何一条失败即整体失败。
-    //
-    // 先剥注释再按 `;` 拆：schema 文件里的说明文字包含 `fts5`、`PRAGMA` 这类
-    // 词（它们正是在解释「为什么 PG 上没有对应物」），按 `;` 拆会把注释块当成
-    // 一条语句发出去，于是「不支持的构造」检查在注释上误报——实测第一次跑套件
-    // 就是这么红的。
-    for (const one of splitStatements(sql)) {
-      this.prepare(one).run();
+    const stmts = splitStatements(sql);
+    if (stmts.length === 0) return undefined;
+    // **必须**先 ensureSchema：否则下面的 SET search_path 引用一个还不存在的
+    // schema，PG 对不存在的 search_path 项是**静默忽略**（不报错），DDL 于是
+    // 落进 public，业务语句按 search_path 找不到 → column "project" does not exist
+    //（实测 core 46/51 红）。
+    this.ensureSchema();
+    if (this.schema) {
+      // 幂等；schema 本身由 ensureSchema 建好
+      syncCall(this.wireConnectionString, `SET search_path TO ${this.schema}, public`, [], "run");
+    }
+    // `CREATE EXTENSION` 与 `ALTER TABLE ... ADD COLUMN` 的行为不同：前者**不能**
+    // 在事务块里跑（PG 会报 "CREATE EXTENSION cannot run inside a transaction block"），
+    // 后者可以且应当原子。所以：扩展语句先单独裸发，其余（DDL + 补列）进事务。
+    // 早先整批进事务 ⇒ 第一条 CREATE EXTENSION 就让整批回滚 ⇒ 一张表都没建
+    //（实测：39 项 `relation "schema_meta" does not exist`）。
+    const isExtension = (s: string) => /^\s*create\s+extension/i.test(s);
+    for (const one of stmts) {
+      if (!isExtension(one)) continue;
+      const bad = unsupportedInPg(one);
+      if (bad) throw new Error(`[pg-sync] 该 SQL 在 Postgres 上无对应物：${bad}\n  SQL: ${one.slice(0, 200)}`);
+      syncCall(this.wireConnectionString, rewriteDialect(one), [], "run");
+    }
+
+    const rest = stmts.filter((s) => !isExtension(s));
+    if (rest.length === 0) return undefined;
+    syncCall(this.wireConnectionString, "BEGIN", [], "run");
+    try {
+      for (const one of rest) {
+        const bad = unsupportedInPg(one);
+        if (bad) throw new Error(`[pg-sync] 该 SQL 在 Postgres 上无对应物：${bad}\n  SQL: ${one.slice(0, 200)}`);
+        syncCall(this.wireConnectionString, rewriteDialect(one), [], "run");
+      }
+      syncCall(this.wireConnectionString, "COMMIT", [], "run");
+    } catch (e) {
+      try { syncCall(this.wireConnectionString, "ROLLBACK", [], "run"); } catch { /* already aborted */ }
+      throw e;
     }
     return undefined;
   }
@@ -230,16 +322,16 @@ export class PgClient {
 
   private tx<T>(fn: (...args: unknown[]) => T, args: unknown[]): T {
     const nested = this.depth > 0;
-    if (!nested) syncCall(this.connectionString, "BEGIN", [], "run");
+    if (!nested) syncCall(this.wireConnectionString, "BEGIN", [], "run");
     this.depth += 1;
     try {
       const result = fn(...args);
       this.depth -= 1;
-      if (!nested) syncCall(this.connectionString, "COMMIT", [], "run");
+      if (!nested) syncCall(this.wireConnectionString, "COMMIT", [], "run");
       return result;
     } catch (e) {
       this.depth -= 1;
-      if (!nested) syncCall(this.connectionString, "ROLLBACK", [], "run");
+      if (!nested) syncCall(this.wireConnectionString, "ROLLBACK", [], "run");
       throw e;
     }
   }
@@ -249,15 +341,15 @@ class PgStatement {
   constructor(private readonly db: PgClient, private readonly sql: string) {}
 
   get(...params: unknown[]): Record<string, unknown> | undefined {
-    const rows = syncCall(this.db.connectionString, this.sql, params, "get") as Record<string, unknown>[];
+    const rows = syncCall(this.db.wireConnectionString, this.sql, params, "get") as Record<string, unknown>[];
     return rows[0];
   }
 
   all(...params: unknown[]): Record<string, unknown>[] {
-    return syncCall(this.db.connectionString, this.sql, params, "all") as Record<string, unknown>[];
+    return syncCall(this.db.wireConnectionString, this.sql, params, "all") as Record<string, unknown>[];
   }
 
   run(...params: unknown[]): { changes: number; lastInsertRowid: number } {
-    return syncCall(this.db.connectionString, this.sql, params, "run") as { changes: number; lastInsertRowid: number };
+    return syncCall(this.db.wireConnectionString, this.sql, params, "run") as { changes: number; lastInsertRowid: number };
   }
 }

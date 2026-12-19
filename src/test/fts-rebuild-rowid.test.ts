@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RootDb } from "../db.js";
 import { newPage, dumpPage } from "../okf.js";
+import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 test("reindexFromWiki keeps pages and pages_fts rowid-aligned (regression: 18,160 vs 870)", () => {
   const dir = mkdtempSync(join(tmpdir(), "fdm-reindex-"));
@@ -24,7 +25,7 @@ test("reindexFromWiki keeps pages and pages_fts rowid-aligned (regression: 18,16
       writeFileSync(join(notes, `p${i}.md`), dumpPage(newPage("note", `标题${i}`, `正文内容 ${i} 号`)), "utf8");
     }
 
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
     const count = db.reindexFromWiki(wiki);
     assert.equal(count, N, "every markdown page was indexed");
 

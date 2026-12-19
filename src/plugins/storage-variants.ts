@@ -1,10 +1,17 @@
-// Storage variants that are genuinely different backends, not aliases:
+// Storage variants that are genuinely different **read/write strategies**, not
+// aliases. 2026-12-19: the persistence engine underneath all of them is Postgres
+// (`PgClient`); what differs is how a page write is represented and how a read
+// finds it.
 //
-//   sqlite-local      StoreRoot (WAL, per-owner file) — the default
-//   sqlite-shared     same file format, multi-process: longer busy_timeout + WAL
-//   append-only-log   JSONL of page writes is the truth; reads replay the log
-//   vector-ann        pages stored as rows + vectors; reads are ANN over page_vectors
-//   graph-db          pages + page_links as a first-class graph; neighbors/subgraph
+//   pg-local         StoreRoot via PG (pg_trgm GIN for search) — the default
+//   pg-shared        same backend; the name is kept because preset ids are a
+//                    public contract. SQLite needed WAL/busy_timeout here, PG's
+//                    MVCC covers it, so there is no extra knob any more.
+//   append-only-log  JSONL of page writes is the truth; reads replay the log.
+//                    The PG row is an index, not the truth.
+//   vector-ann       pages as rows + vectors (pg bytea); reads are ANN over
+//                    page_vectors
+//   graph-db         pages + page_links as a first-class graph; neighbors/subgraph
 //
 // All five satisfy the StoragePlugin contract; a preset picks one by id.
 
@@ -103,7 +110,7 @@ export class PgLocalStoragePlugin implements StoragePlugin {
  * 多进程部署。
  *
  * SQLite 时代这个变体的全部差别是「WAL + 更长的 busy_timeout」——因为 SQLite
- * 是单写者，多进程必须靠这两个 pragma 才不打架。Postgres 的并发由 MVCC 与行锁
+ * 是单写者，多进程必须靠这两个 pragma 才不打架。（PG 上由 MVCC 承担，见上。）Postgres 的并发由 MVCC 与行锁
  * 负责，**没有对应的 pragma 要设**，所以这个变体现在只是「同一个 PG 后端」的
  * 显式名字：保留 preset 里的 id（它是公开契约），但不再假装有额外开关。
  */

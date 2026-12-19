@@ -22,6 +22,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RootDb } from "../db.js";
+import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 function plan(db: RootDb, sql: string, ...params: unknown[]): string {
   return (db.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as Array<{ detail: string }>)
@@ -42,7 +43,7 @@ function expectIndexed(db: RootDb, sql: string, ...params: unknown[]): string {
 test("every project+type read face is served by the covering index", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-idx-"));
   try {
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
     // recentNotes
     expectIndexed(db,
       "SELECT path, title, body, updated_at FROM pages WHERE project=? AND type='note' ORDER BY updated_at DESC LIMIT ?",
@@ -73,12 +74,12 @@ test("an already-migrated database picks the index up (version must be bumped)",
     // rewind the marker to v1 and drop the index. If SCHEMA_VERSION had stayed
     // at 1, migrate() would return early on reopen and the index would never
     // come back — that is the failure this test exists for.
-    const first = new RootDb(path);
+    const first = rootDbFor(path);
     first.db.exec("DROP INDEX IF EXISTS pages_proj_type_updated");
     first.db.prepare("UPDATE schema_meta SET value='1' WHERE key='version'").run();
     first.db.close();
 
-    const reopened = new RootDb(path);
+    const reopened = rootDbFor(path);
     const idx = reopened.db
       .prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='pages_proj_type_updated'")
       .get();
@@ -110,7 +111,7 @@ test("an already-migrated database picks the index up (version must be bumped)",
 test("every domain key has an index, and recall plans onto it", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-dom-"));
   try {
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
     // Seed rows so the planner has something to choose between. On an empty
     // table every domain index is all-NULL and therefore equally good, so the
     // planner picks arbitrarily (measured: it chose pages_domain_sku when asked
@@ -177,10 +178,10 @@ test("reopening a current-version database still ensures the domain indexes", ()
   const dir = mkdtempSync(join(tmpdir(), "fd-dom2-"));
   try {
     const path = join(dir, "m.sqlite");
-    const first = new RootDb(path);
+    const first = rootDbFor(path);
     first.db.close();
 
-    const reopened = new RootDb(path);
+    const reopened = rootDbFor(path);
     const v = reopened.db.prepare("SELECT value FROM schema_meta WHERE key='version'").get() as { value?: string };
     assert.equal(v?.value, String(RootDb.SCHEMA_VERSION), "version should already be current on the second open");
     for (const { key } of RootDb.DOMAIN_KEYS) {
@@ -204,7 +205,7 @@ test("reopening a current-version database still ensures the domain indexes", ()
 test("domain hint: attributes by vocabulary order and lists only same-domain gaps", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-hint-"));
   try {
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
 
     // No domain key at all -> no hint. An ordinary note must not be nagged.
     assert.equal(db.domainHintFor({ harness: "claude-code" }), null);
@@ -246,7 +247,7 @@ test("domain hint: attributes by vocabulary order and lists only same-domain gap
 test("domain fill rates are per-domain, and zero shows as zero", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-fill-"));
   try {
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
     const ins = db.db.prepare("INSERT INTO pages(path,project,type,title,body,updated_at,metadata) VALUES(?,?,?,?,?,?,?)");
     const now = new Date().toISOString();
     // invest: two pages, both carry instrument -> 100%
@@ -291,7 +292,7 @@ test("domain fill rates are per-domain, and zero shows as zero", () => {
 test("domain index audit detects a dropped index and names it", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-didx-"));
   try {
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
     const ok = db.domainIndexAudit();
     assert.equal(ok.ok, true, `fresh database should have every domain index: ${JSON.stringify(ok.missing)}`);
     assert.equal(ok.expected.length, RootDb.DOMAIN_KEYS.length);
@@ -319,7 +320,7 @@ test("domain index audit detects a dropped index and names it", () => {
 test("domain fill rates: a project with zero adoption reports 0, not absence", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-fill2-"));
   try {
-    const db = new RootDb(join(dir, "m.sqlite"));
+    const db = rootDbFor(join(dir, "m.sqlite"));
     const ins = db.db.prepare("INSERT INTO pages(path,project,type,title,body,updated_at,metadata) VALUES(?,?,?,?,?,?,?)");
     const now = new Date().toISOString();
     // alpha: 5 条记忆，零领域覆盖

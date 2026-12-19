@@ -18,6 +18,7 @@ import { RootDb } from "../db.js";
 import { StoreRoot } from "../store.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
+import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 function tmpDb(): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), "fdm-bitemporal-"));
@@ -41,7 +42,7 @@ function edgesOf(db: RootDb): EdgeRow[] {
 test("write B supersedes A: edge carries superseded_at >= B's write time and backfilled=0", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "A 的正文内容");
     const beforeWrite = new Date().toISOString();
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "B 的正文内容", { supersedes: ["a"] });
@@ -66,7 +67,7 @@ test("write B supersedes A: edge carries superseded_at >= B's write time and bac
 test("negative: a page with no supersedes creates no edge, and the target is untouched", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/c.md", "note", "独立页 C", "C 的正文内容");
     db.indexPage("default", "default/notes/d.md", "note", "独立页 D", "D 的正文内容", { supersedes: [] });
     assert.equal(edgesOf(db).length, 0, "no supersede list → no edge row");
@@ -86,7 +87,7 @@ test("negative: a page with no supersedes creates no edge, and the target is unt
 test("rewriting the same superseding page keeps the original superseded_at", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "A 的正文内容");
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "B 的正文内容", { supersedes: ["a"] });
 
@@ -111,7 +112,7 @@ test("legacy database (v9, edges without columns): migrate adds columns and back
   try {
     // Build a current DB first so pages/fts exist, then regress only the edge
     // table + version marker to the pre-change shape.
-    const first = new RootDb(path);
+    const first = rootDbFor(path);
     first.indexPage("default", "default/notes/a.md", "note", "结论 A", "A 的正文内容");
     first.indexPage("default", "default/notes/b.md", "note", "结论 B", "B 的正文内容", { supersedes: ["a"] });
     first.db.close();
@@ -129,7 +130,7 @@ test("legacy database (v9, edges without columns): migrate adds columns and back
     raw.prepare("UPDATE schema_meta SET value='9' WHERE key='version'").run();
     raw.close();
 
-    const reopened = new RootDb(path); // migrate() runs because 9 < SCHEMA_VERSION
+    const reopened = rootDbFor(path); // migrate() runs because 9 < SCHEMA_VERSION
     const cols = (reopened.db.prepare("PRAGMA table_info(superseded_edges)").all() as Array<{ name: string }>).map((c) => c.name);
     assert.ok(cols.includes("superseded_at"), "superseded_at column added by migration");
     assert.ok(cols.includes("backfilled"), "backfilled column added by migration");
@@ -149,7 +150,7 @@ test("legacy database (v9, edges without columns): migrate adds columns and back
 test("rebuildSupersedeEdges reconstructs edges from pages.updated_at and marks backfilled=1", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "A 的正文内容");
     db.indexPage("default", "default/notes/b.md", "note", "结论 B", "B 的正文内容", { supersedes: ["a"] });
     const pageTime = "2026-02-02T02:02:02.000Z";
@@ -188,7 +189,7 @@ function pinTimes(db: RootDb, pageTimes: Record<string, string>, edgeTime?: Reco
 test("as_of: A@t1 superseded by B@t2 — as_of=t1 returns A with forward superseded_by, as_of>t2 returns only B", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     const t1 = "2026-01-01T00:00:00.000Z";
     const t2 = "2026-02-01T00:00:00.000Z";
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "alpha body");
@@ -219,7 +220,7 @@ test("as_of: A@t1 superseded by B@t2 — as_of=t1 returns A with forward superse
 test("as_of: searchPages honours the instant and forward-marks later-retired hits", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     const t1 = "2026-01-01T00:00:00.000Z";
     const t2 = "2026-02-01T00:00:00.000Z";
     db.indexPage("default", "default/notes/a.md", "note", "结论 A", "zebra alpha");
@@ -242,7 +243,7 @@ test("as_of: searchPages honours the instant and forward-marks later-retired hit
 test("readPageNeighbors: one hop via shared entity; superseded neighbour resolves to the live page with via", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     // c and b share change `memory-bitemporal-links`; b is superseded by d,
     // and d carries a DIFFERENT change — so c has no direct edge to d: the
     // only way from c to d is through the supersede chain.
@@ -277,7 +278,7 @@ test("readPageNeighbors: one hop via shared entity; superseded neighbour resolve
 test("readPageNeighbors: a longer supersede chain resolves to the newest live page and via lists every hop", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     // c -> (shared entity) b1 -> b2 -> b3 (live). Only b1 carries the shared
     // key; b2/b3 rewrite the body with other text, so the reader MUST follow
     // supersede edges to reach the live page rather than giving up at b1.
@@ -298,7 +299,7 @@ test("readPageNeighbors: a longer supersede chain resolves to the newest live pa
 test("readPageNeighbors: a cyclic supersede chain terminates (visited guard) instead of hanging", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     // The write path cannot author a cycle (a rewrite drops the edge), so
     // inject one directly: x is retired by y and y by x. The walk must stop
     // at the first repeat, not loop to its hop bound or spin forever.
@@ -323,7 +324,7 @@ test("readPageNeighbors: a cyclic supersede chain terminates (visited guard) ins
 test("as_of cuts the observation leg of search too: an observation recorded after the instant is invisible", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     // Observations are the synthesized `project/session/event` rows the query
     // face merges in. A page-free probe keeps the assertion on the obs leg:
     // the query matches only observation summaries.

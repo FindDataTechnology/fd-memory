@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RootDb } from "../db.js";
 import { DatabaseSync } from "node:sqlite";
+import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 function tmpDb(): { dir: string; path: string } {
   const dir = mkdtempSync(join(tmpdir(), "fdm-fts-"));
@@ -21,7 +22,7 @@ function tmpDb(): { dir: string; path: string } {
 test("fresh DB: pages_fts is external content over pages and rowids align", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     const sql = (db.db.prepare("SELECT sql FROM sqlite_master WHERE name='pages_fts' AND type='table'").get() as { sql: string }).sql;
     assert.match(sql, /content\s*=\s*'pages'/, "content table declared");
     assert.match(sql, /content_rowid\s*=\s*'rowid'/, "content rowid declared");
@@ -42,7 +43,7 @@ test("fresh DB: pages_fts is external content over pages and rowids align", () =
 test("rewriting a page point-deletes the old index entry (no stale FTS rows)", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "旧标题", "旧正文内容 zzz");
     assert.ok(db.searchPages("旧正文内容").length > 0, "old tokens were indexed");
 
@@ -59,7 +60,7 @@ test("rewriting a page point-deletes the old index entry (no stale FTS rows)", (
 test("deleting a page removes its index row (row counts stay equal)", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     db.indexPage("default", "default/notes/a.md", "note", "甲", "甲正文");
     db.indexPage("default", "default/notes/b.md", "note", "乙", "乙正文");
     db.deletePageIndex("default/notes/a.md");
@@ -74,7 +75,7 @@ test("deleting a page removes its index row (row counts stay equal)", () => {
 test("Fix B: an empty external-content pages_fts (crash between CREATE and INSERT) self-heals on reopen", () => {
   const { dir, path } = tmpDb();
   try {
-    const db = new RootDb(path);
+    const db = rootDbFor(path);
     for (let i = 0; i < 5; i++) db.indexPage("default", `default/notes/h${i}.md`, "note", `标题${i}`, `正文内容${i}`);
     db.db.close();
 
@@ -87,7 +88,7 @@ test("Fix B: an empty external-content pages_fts (crash between CREATE and INSER
     raw.close();
     assert.equal(empty, 0, "precondition: the index is empty");
 
-    const healed = new RootDb(path); // ensureFtsIntegrity rebuilds from pages
+    const healed = rootDbFor(path); // ensureFtsIntegrity rebuilds from pages
     assert.deepEqual(healed.ftsRowidAligned(), { pages: 5, aligned: 5, ok: true }, "reopen repaired the index");
     assert.ok(healed.searchPages("正文内容3").length > 0, "search works again after self-heal");
     healed.db.close();

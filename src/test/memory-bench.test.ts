@@ -15,6 +15,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBench, scoreResults, type BenchAsked, type BenchQuestion } from "../bench/memory-bench.js";
 import { RootDb } from "../db.js";
+import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 const SMALL = { entities: 10, versions: 5, recall: 4, temporal: 4 };
 const CLI = fileURLToPath(new URL("../bench/memory-bench.js", import.meta.url));
@@ -104,7 +105,7 @@ test("all four phases acted on the corpus", () => {
     }
 
     // 落库证据：superseded_edges 应有每个实体一条。
-    const db = new RootDb(join(dir, "owners", "u-bench", "db", "memory.sqlite"));
+    const db = rootDbFor(join(dir, "owners", "u-bench", "db", "memory.sqlite"));
     try {
       const n = Number((db.db.prepare("SELECT COUNT(*) AS n FROM superseded_edges").get() as { n: number }).n);
       assert.ok(n >= SMALL.entities, `expected >= ${SMALL.entities} supersede edges, got ${n}`);

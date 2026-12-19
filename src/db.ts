@@ -1689,13 +1689,17 @@ export class RootDb {
                 -- first version compared j.value = page_id and the answer was 0
                 -- for every page while 891 pages actually carry citations. Strip
                 -- the prefix and match on path.
+                -- Postgres 版：sources 是 TEXT 存 JSON 数组。json_valid 无对应物，
+                -- 这里直接 jsonb_array_elements_text（解析失败会抛，调用方本就
+                -- 假定 sources 是合法 JSON 数组）。
+                -- json_each → jsonb_array_elements_text。
                 (SELECT COUNT(*) FROM pages src
-                  WHERE src.sources IS NOT NULL AND json_valid(src.sources)
-                    AND EXISTS (SELECT 1 FROM json_each(src.sources) j
-                                 WHERE j.value = 'session:' || pg.path
-                                    OR j.value = pg.path
-                                    OR j.value = 'session:' || pg.page_id
-                                    OR j.value = pg.page_id)) AS cited_by,
+                  WHERE src.sources IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM jsonb_array_elements_text((src.sources)::jsonb) AS j
+                                 WHERE j = 'session:' || pg.path
+                                    OR j = pg.path
+                                    OR j = 'session:' || pg.page_id
+                                    OR j = pg.page_id)) AS cited_by,
                 CASE WHEN EXISTS (SELECT 1 FROM superseded_edges e
                                    WHERE e.superseded_id = pg.page_id) THEN 1 ELSE 0 END AS superseded
          FROM tier_proposals p JOIN pages pg ON pg.path = p.page_rel

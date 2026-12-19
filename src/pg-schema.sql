@@ -191,3 +191,23 @@ CREATE TABLE IF NOT EXISTS memory_policy (
   doc        TEXT NOT NULL DEFAULT '{}',
   updated_at TEXT
 );
+
+-- ── 幂等补列（已存在的 schema 也能升级）────────────────────────────────────
+-- `CREATE TABLE IF NOT EXISTS` 不补列：一个在本次变更之前建好的 schema 会永远
+-- 缺这些列。PG 的 `ADD COLUMN IF NOT EXISTS` 让「schema 文件 = 完整定义」这条
+-- 契约对老库也成立（实测：to_agent 缺列让 core 7 项红）。
+ALTER TABLE handoffs ADD COLUMN IF NOT EXISTS to_agent TEXT;
+ALTER TABLE handoffs ADD COLUMN IF NOT EXISTS accepted_by TEXT;
+ALTER TABLE handoffs ADD COLUMN IF NOT EXISTS accepted_at TEXT;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS tags TEXT NOT NULL DEFAULT '[]';
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'draft';
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS source_ref TEXT;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS retrieved_n INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS injected_n INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS injected_seen_n INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS shared_at TEXT;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS metadata TEXT;
+ALTER TABLE pages ADD COLUMN IF NOT EXISTS page_id TEXT;
+ALTER TABLE distill_state ADD COLUMN IF NOT EXISTS note_cursor TEXT NOT NULL DEFAULT '';
+ALTER TABLE distill_state ADD COLUMN IF NOT EXISTS tag_cursor TEXT NOT NULL DEFAULT '';
+ALTER TABLE distill_state ADD COLUMN IF NOT EXISTS promotion_cursor TEXT NOT NULL DEFAULT '';
