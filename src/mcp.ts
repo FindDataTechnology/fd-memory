@@ -767,7 +767,9 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         for (const m of matches) {
           const args: unknown[] = [];
           if (r.projects) args.push(JSON.stringify(r.projects));
-          args.push(`$."${m.key}"`, value, ...(extra.args as unknown[]), cap);
+          // PG 的 ->> 吃的是裸 key 名（'instrument'）；SQLite 的 json_extract 才要
+          // `$."instrument"` 路径串。原样传路径串会让 ->> 永远得到 NULL（实测 0 命中）。
+          args.push(m.key, value, ...(extra.args as unknown[]), cap);
           const rows = root.db.db
             .prepare(`SELECT path, project, type, title, updated_at FROM pages WHERE 1=1 ${projectClause} AND ((metadata)::jsonb ->> ?) = ?${extra.clause} ORDER BY updated_at DESC LIMIT ?`)
             .all(...(args as never[])) as Array<{ path: string; project: string; type: string; title: string; updated_at: string }>;

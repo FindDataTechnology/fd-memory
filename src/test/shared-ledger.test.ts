@@ -21,7 +21,7 @@ import { StoreRoot } from "../store.js";
 import { deliverAndRecord } from "../connect/import/deliver.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "fdm-ledger-"));
-test.after(() => rmSync(tmp, { recursive: true, force: true }));
+test.after(() => rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }));
 
 // Walk up from the repo looking for a paas checkout: CI may lay the repos out
 // differently, and a hardcoded sibling path turns "not here" into a red.

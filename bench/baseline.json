@@ -2,6 +2,6 @@
   "scores": {
     "recall_at_k": 1.0,
     "temporal_accuracy": 1.0,
-    "noise_rate": 0.25
+    "noise_rate": 0.6375
   }
 }

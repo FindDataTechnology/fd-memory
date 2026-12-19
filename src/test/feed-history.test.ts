@@ -65,7 +65,7 @@ test("使用证据：读取后计数 +1、last_used_at 更新，且证据不含�
     assert.ok(!JSON.stringify(row).includes("secret body"), "evidence must not carry page bodies");
   } finally {
     (service as any).server?.close?.();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -88,6 +88,6 @@ test("使用证据：noteRead 写失败不阻塞读取", async () => {
     }
   } finally {
     (service as any).server?.close?.();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -24,7 +24,7 @@ const dirs: string[] = [];
 afterEach(() => {
   __resetObserveRateLimiter();
   __resetObserveCoalesce();
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 function tmpData(prefix = "fdm-observe-"): string {

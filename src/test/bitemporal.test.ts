@@ -13,7 +13,6 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { RootDb } from "../db.js";
 import { StoreRoot } from "../store.js";
 import { TokenStore, namespaceParts } from "../auth.js";
@@ -60,7 +59,7 @@ test("write B supersedes A: edge carries superseded_at >= B's write time and bac
       `superseded_at ${edge.superseded_at} must fall within [${beforeWrite}, ${afterWrite}]`);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -80,7 +79,7 @@ test("negative: a page with no supersedes creates no edge, and the target is unt
     assert.equal(edgesOf(db).length, 0, "rewriting B without supersedes removes the edge");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -103,47 +102,43 @@ test("rewriting the same superseding page keeps the original superseded_at", () 
     assert.equal(edge!.backfilled, 0);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
-test("legacy database (v9, edges without columns): migrate adds columns and backfills existing edges with backfilled=1", () => {
+test("legacy edge row (superseded_at NULL): reopen backfills from the superseding page's updated_at with backfilled=1", () => {
+  // PG-only 之后没有「v9 的 ALTER TABLE 加列」可测——schema 文件一次到位，
+  // superseded_at / backfilled 两列恒在。仍可复现并钉住的是旧行的形态：
+  // 一条没有记录时间的边（SQLite 9→10 迁移前 / 旧 SQLite 导入）。打开 root
+  // 时应从 superseding page 的 updated_at 回填，并标 backfilled=1。
   const { dir, path } = tmpDb();
   try {
-    // Build a current DB first so pages/fts exist, then regress only the edge
-    // table + version marker to the pre-change shape.
     const first = rootDbFor(path);
     first.indexPage("default", "default/notes/a.md", "note", "结论 A", "A 的正文内容");
     first.indexPage("default", "default/notes/b.md", "note", "结论 B", "B 的正文内容", { supersedes: ["a"] });
     first.db.close();
 
     const legacyWhen = "2026-03-04T05:06:07.890Z";
-    const raw = new DatabaseSync(path);
-    raw.prepare("UPDATE pages SET updated_at=? WHERE path='default/notes/b.md'").run(legacyWhen);
-    raw.exec("DROP TABLE superseded_edges");
-    raw.exec(`CREATE TABLE superseded_edges (
-      superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
-      PRIMARY KEY (superseded_id, project)
-    )`);
-    raw.prepare("INSERT INTO superseded_edges (superseded_id, by_path, project) VALUES (?,?,?)")
-      .run("a", "default/notes/b.md", "default");
-    raw.prepare("UPDATE schema_meta SET value='9' WHERE key='version'").run();
-    raw.close();
+    const legacy = rootDbFor(path);
+    legacy.db.prepare("UPDATE pages SET updated_at=? WHERE path='default/notes/b.md'").run(legacyWhen);
+    // 模拟旧库：边在，只是没有时间（backfilled 也是旧默认 0）
+    legacy.db.prepare("UPDATE superseded_edges SET superseded_at=NULL, backfilled=0 WHERE superseded_id='a'").run();
+    legacy.db.close();
 
-    const reopened = rootDbFor(path); // migrate() runs because 9 < SCHEMA_VERSION
-    const cols = (reopened.db.prepare("PRAGMA table_info(superseded_edges)").all() as Array<{ name: string }>).map((c) => c.name);
-    assert.ok(cols.includes("superseded_at"), "superseded_at column added by migration");
-    assert.ok(cols.includes("backfilled"), "backfilled column added by migration");
+    const reopened = rootDbFor(path); // 构造路径上的 backfillSupersedeEdgeTimes 回填
+    const cols = (reopened.db.prepare("SELECT column_name AS name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name='superseded_edges'").all() as Array<{ name: string }>).map((c) => c.name);
+    assert.ok(cols.includes("superseded_at"), "superseded_at column present");
+    assert.ok(cols.includes("backfilled"), "backfilled column present");
 
     const edge = edgesOf(reopened).find((r) => r.superseded_id === "a");
-    assert.ok(edge, "the legacy edge row survives migration");
+    assert.ok(edge, "the legacy edge row survives");
     assert.equal(edge!.superseded_at, legacyWhen, "backfilled from the superseding page's updated_at");
-    assert.equal(edge!.backfilled, 1, "legacy rows are marked backfilled=1");
+    assert.equal(Number(edge!.backfilled), 1, "legacy rows are marked backfilled=1");
     const v = reopened.db.prepare("SELECT value FROM schema_meta WHERE key='version'").get() as { value?: string };
-    assert.equal(v?.value, String(RootDb.SCHEMA_VERSION), "version marker advanced");
+    assert.equal(v?.value, String(RootDb.SCHEMA_VERSION), "version marker current");
     reopened.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -163,7 +158,7 @@ test("rebuildSupersedeEdges reconstructs edges from pages.updated_at and marks b
     assert.equal(edge!.backfilled, 1, "a reconstructed edge is marked backfilled=1");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -213,7 +208,7 @@ test("as_of: A@t1 superseded by B@t2 — as_of=t1 returns A with forward superse
     assert.equal(plain[0].superseded_by, undefined, "no as_of → no forward annotation, byte-identical shape");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -236,7 +231,7 @@ test("as_of: searchPages honours the instant and forward-marks later-retired hit
     assert.equal(now[0].superseded_by, undefined);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -271,7 +266,7 @@ test("readPageNeighbors: one hop via shared entity; superseded neighbour resolve
     assert.deepEqual(asOfBefore[0].via, []);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -292,7 +287,7 @@ test("readPageNeighbors: a longer supersede chain resolves to the newest live pa
     assert.deepEqual(fromC[0].via, ["default/notes/b1.md", "default/notes/b2.md"], "via lists each hop in order");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -317,7 +312,7 @@ test("readPageNeighbors: a cyclic supersede chain terminates (visited guard) ins
     assert.ok(fromC[0].via.length <= 1, `the visited guard stops after the first repeat, got via=${JSON.stringify(fromC[0].via)}`);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -341,7 +336,7 @@ test("as_of cuts the observation leg of search too: an observation recorded afte
     assert.equal(plain.length, 2, "no as_of → both observations visible");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -411,7 +406,7 @@ test("memory_read_page with_links: one-hop neighbour, supersede chain resolves w
     assert.equal(bad.body.error, "invalid_as_of");
     root.db.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -459,6 +454,6 @@ test("memory_query / memory_recent as_of: the tool boundary honours the instant 
     assert.ok(!obs.includes("zebronics late"), `the late observation is invisible at Feb, got ${JSON.stringify(obs)}`);
     root.db.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -39,8 +39,8 @@ test("plan writes nothing and reports what it would do", () => {
     assert.equal(root.db.observationsForSession("s1").length, 0);
     assert.ok(!existsSync(join(root.rootDir, "import", "claude-code.cursor.json")));
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -61,8 +61,8 @@ test("import lands memories with provenance and a cursor", async () => {
 
     assert.ok(existsSync(join(root.rootDir, "import", "claude-code.cursor.json")));
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -87,8 +87,8 @@ test("re-import is idempotent (second run writes nothing)", async () => {
     );
     assert.equal(root.db.observationsForSession("s1").length, 2, "no duplicates");
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -106,8 +106,8 @@ test("growing source is imported incrementally", async () => {
     assert.equal(second.written, 1, "only the new turn");
     assert.equal(root.db.observationsForSession("s1").length, 2);
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -124,8 +124,8 @@ test("writes are batched and the cursor survives each batch", async () => {
     const cursor = JSON.parse(readFileSync(join(root.rootDir, "import", "claude-code.cursor.json"), "utf8"));
     assert.equal(cursor.keys.length, 7, "every written key is recorded");
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -145,8 +145,8 @@ test("index failure degrades but does not lose the import", async () => {
     const out = root.db.replayObservationsFromLog(root.wikiDir);
     assert.equal(out.rows, 1);
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -163,8 +163,8 @@ test("corrupt cursor fails loudly instead of silently re-importing", async () =>
       /cursor is unreadable/,
     );
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -191,8 +191,8 @@ test("unchanged source file is skipped on re-import (living documents)", async (
     const third = await runClaudeImport(root, "default", { projectsDir: src, batchPauseMs: 0 });
     assert.equal(third.written, 1, "changed file is picked up again");
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -209,7 +209,7 @@ test("corrupt source ledger fails loudly instead of silent re-import", async () 
       /ledger is unreadable/,
     );
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

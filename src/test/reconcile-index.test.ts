@@ -21,7 +21,9 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, existsSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { DatabaseSync } from "node:sqlite";
+import { RootDb } from "../db.js";
+import { rootSchemaName } from "../store.js";
+import { pgUrl } from "./pg-helpers.js";
 
 const SCRIPT = join(process.cwd(), "scripts", "reconcile-index.mjs");
 
@@ -72,8 +74,10 @@ test("reconcile-index fills gaps without moving an existing row's timestamp", ()
     assert.equal(applied.code, 0, "apply succeeds");
     assert.match(applied.out, /已补 2 条/);
 
-    const db = new DatabaseSync(join(owner, "db", "memory.sqlite"));
-    const rows = db.prepare("SELECT path, updated_at FROM pages ORDER BY updated_at").all();
+    // PG-only：脚本也是经 RootDb(pgUrlFor(root), {schema: rootSchemaName(data, root)})
+    // 打开的同一个 schema，这里用同一套派生直接查。
+    const db = new RootDb(pgUrl(), { schema: rootSchemaName(data, "u-test") });
+    const rows = db.db.prepare("SELECT path, updated_at FROM pages ORDER BY updated_at").all();
     assert.deepEqual(
       rows.map((r) => r.updated_at),
       ["2026-11-10T01:00:00.000Z", "2026-11-11T02:00:00.000Z"],
@@ -86,7 +90,7 @@ test("reconcile-index fills gaps without moving an existing row's timestamp", ()
     assert.equal(again.code, 0);
     assert.match(again.out, /已补 1 条/);
 
-    const after = db.prepare("SELECT path, updated_at FROM pages ORDER BY updated_at").all();
+    const after = db.db.prepare("SELECT path, updated_at FROM pages ORDER BY updated_at").all();
     assert.deepEqual(
       after.map((r) => r.updated_at),
       ["2026-11-10T01:00:00.000Z", "2026-11-11T02:00:00.000Z", "2026-11-12T03:00:00.000Z"],
@@ -99,6 +103,6 @@ test("reconcile-index fills gaps without moving an existing row's timestamp", ()
     assert.match(converged.out, /待补\s+0/);
     db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

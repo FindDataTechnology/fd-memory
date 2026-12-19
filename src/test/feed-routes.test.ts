@@ -73,7 +73,7 @@ test("feed scope: /digest 返回 feed 自证字段", async () => {
     assert.equal(body.feed.id, feed.id);
   } finally {
     closeService(service);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -101,7 +101,7 @@ test("feed scope: /memory 返回 feed 自证字段", async () => {
     assert.equal(body.feed.id, feed.id);
   } finally {
     closeService(service);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -123,7 +123,7 @@ test("feed scope: 写面 /pages/write 被拒 403", async () => {
     assert.equal(body.error, "feed_read_only");
   } finally {
     closeService(service);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -143,7 +143,7 @@ test("feed scope: 禁用后 403", async () => {
     assert.equal(body.error, "feed_not_found_or_disabled");
   } finally {
     closeService(service);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -170,7 +170,7 @@ test("feed scope: 轮换后旧钥 401 新钥可用", async () => {
     assert.equal(body.feed.id, feed.id);
   } finally {
     closeService(service);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 test("GET /feeds 返回 owner_ns（Portal 建入口下拉唯一合法源，缺它只能给占位被 403）", async () => {
@@ -195,6 +195,6 @@ test("GET /feeds 返回 owner_ns（Portal 建入口下拉唯一合法源，缺�
     assert.equal((bad.body as any).error, "forbidden_source_root");
   } finally {
     closeService(service);
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

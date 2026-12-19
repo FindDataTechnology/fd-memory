@@ -22,7 +22,7 @@ import { StoreRoot } from "../store.js";
 import { newPage } from "../okf.js";
 
 const dirs: string[] = [];
-afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
+afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
 function root(): StoreRoot {
   const d = mkdtempSync(join(tmpdir(), "fdm-cjk-"));

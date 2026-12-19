@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { TokenStore, Scope, namespaceParts } from "./auth.js";
-import { StoreRoot, normalizeMetadata } from "./store.js";
+import { StoreRoot, normalizeMetadata, rootSchemaName, pgUrlFor } from "./store.js";
 import { PgLocalStoragePlugin } from "./plugins/storage.js";
 import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { PageFilter, RootDb } from "./db.js";
@@ -117,7 +117,7 @@ export class Service {
   constructor(readonly opts: ServiceOptions) {
     this.storagePlugin = new PgLocalStoragePlugin({
       presetId: process.env.FD_MEMORY_MODE ?? "agent-work",
-      pluginId: "storage:sqlite-local",
+      pluginId: "storage:pg-local",
       options: {},
       dataDir: opts.dataDir,
       rootKey: "service",
@@ -2085,7 +2085,11 @@ export class Service {
       // Page content is never touched from another root's reader.
       let targetDb: import("./db.js").RootDb;
       try {
-        targetDb = new (await import("./db.js")).RootDb(join(this.opts.dataDir, "owners", target, "db", "memory.sqlite"));
+        // PG-only：按 StoreRoot 的同一套 schema 派生规则直接开目标 root，不走
+        // rootForKey 缓存（那条缓存假设调用方拥有它打开的 root）；这里只读
+        // shared 面，写路径只有 migrate/audit 行。
+        const { RootDb } = await import("./db.js");
+        targetDb = new RootDb(pgUrlFor(target), { schema: rootSchemaName(this.opts.dataDir, target) });
       } catch {
         res.writeHead(404, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "root_not_found", root: target }));

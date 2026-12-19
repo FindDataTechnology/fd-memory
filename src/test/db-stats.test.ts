@@ -61,7 +61,7 @@ test("db-stats counts recent pages against an ISO cutoff, not a space-separated 
     // The freelist line must be present: it is the "is VACUUM worth it" answer.
     assert.match(out, /空闲 \d+/, `freelist line missing:\n${out}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -97,7 +97,7 @@ test("a SPACE-separated cutoff would be caught (the format is load-bearing)", ()
     assert.match(out, /最近 1 天合计新增 0 页/, `a 25h-old row must be outside the 1-day window:\n${out}`);
     assert.match(out, /observation\s+1\s+0\s+\(0%\)/, `per-type recent count must be 0:\n${out}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -108,6 +108,6 @@ test("db-stats reports '判不出' rather than throwing when the database is abs
       "--data", dir, "--root", "u-missing"], { encoding: "utf8" });
     assert.match(out, /判不出/, `a missing database must say so, got:\n${out}`);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

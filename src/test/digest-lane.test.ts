@@ -81,7 +81,7 @@ test("/digest: permission matrix, degradation, clamps, assembly", async () => {
     assert.equal((await fetch(base + "/digest?q=x", { headers: H })).status, 400);
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -114,7 +114,7 @@ test("/digest L1: no-L2 project's recent notes ride with 〔L1·note〕 annotati
     assert.equal(d.truncated, false);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -141,7 +141,7 @@ test("/digest L1: budget squeeze drops notes before L2 items; truncated honest",
     assert.equal(d.items, 1);
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -173,7 +173,7 @@ test("/digest: open-handoff pile caps at 3 so notes survive the budget (chat-lan
     assert.ok(d.digest.includes("#ops"));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -216,7 +216,7 @@ test("/digest: slow embed degrades at the internal deadline — keyword block in
     if (prevDl === undefined) delete process.env.FD_MEMORY_DIGEST_EMBED_DEADLINE_MS; else process.env.FD_MEMORY_DIGEST_EMBED_DEADLINE_MS = prevDl;
     await new Promise<void>((r) => server.close(() => r()));
     lane.close();
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -254,7 +254,7 @@ test("/digest: fast embed keeps the vector rung (no model_note)", async () => {
     if (prevTok === undefined) delete process.env.DISTILLER_SHARED_TOKEN; else process.env.DISTILLER_SHARED_TOKEN = prevTok;
     await new Promise<void>((r) => server.close(() => r()));
     lane.close();
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -275,7 +275,7 @@ test("/digest L1: a forgotten note never re-enters the block", async () => {
     assert.ok(!d.digest.includes("被遗忘的回合"));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -299,7 +299,7 @@ test("/digest L1: segment caps at 5 and the rank-4 note is visible (recall-depth
     assert.ok(!d.digest.includes("填充 1"), "the 6th-newest note stays out (cap) — recentPages orders newest-first");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -324,7 +324,7 @@ test("/digest L1: note recall is window-independent — fresh L2 churn above old
     assert.ok(d.digest.includes("宏观研究员验收结论"));
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -346,7 +346,7 @@ test("/digest: handoffs past the 48h recency gate leave the block (stale-claim p
     assert.ok(!d.digest.includes("stale1"), "3-day-old open handoff is drifted state, not a notification");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -375,7 +375,7 @@ test("/digest L1: query-matched notes ride first regardless of recency slot; emp
     assert.ok(!d2.digest.includes("苦瓜溯源批次口径"), "empty query = recency-only, the old note drops below rank-5");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -418,7 +418,7 @@ test("/digest: vector lane reaches pages the keyword path misses (recall-cap reg
       __resetEmbedGate();
       await new Promise<void>((r) => server.close(() => r()));
       lane.close();
-      rmSync(data, { recursive: true, force: true });
+      rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   } finally {
     __resetEmbedGate();
@@ -461,7 +461,7 @@ test("/digest: the vector lane respects supersede — retired pages do not resur
       __resetEmbedGate();
       await new Promise<void>((r) => server.close(() => r()));
       lane.close();
-      rmSync(data, { recursive: true, force: true });
+      rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   } finally {
     __resetEmbedGate();
@@ -496,7 +496,7 @@ test("/digest L1: harness metadata renders the source badge; pages without harne
     assert.ok(!d2.digest.includes("（来自"), "no phantom badge without harness metadata");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -526,7 +526,7 @@ test("/digest: a shared-partition candidate carries its date and confidence (4.2
     assert.ok(/\｜\d{4}-\d{2}-\d{2}/.test(d.digest), "and its date");
   } finally {
     if (server) await new Promise<void>((r) => server!.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -584,7 +584,7 @@ test("/digest: several partitions in one request, one budget, every entry labell
     assert.equal(((await denied.json()) as { error: string }).error, "forbidden_project");
   } finally {
     if (server) await new Promise<void>((r) => server!.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -632,7 +632,7 @@ test("/digest: own-partition entries keep confidence/date in a merged read, and 
     assert.deepEqual(ann(filtered.digest, "｜alpha"), singleAnn, "the surviving own entry still carries its annotation");
   } finally {
     if (server) await new Promise<void>((r) => server!.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -686,6 +686,6 @@ test("/digest: 平台回合记账不占 L1 车道；agent 写的 note 仍然回�
     if (prev === undefined) delete process.env.FD_MEMORY_DIGEST_KEEP_TURN_PAGES;
     else process.env.FD_MEMORY_DIGEST_KEEP_TURN_PAGES = prev;
     if (server) await new Promise<void>((r) => server!.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

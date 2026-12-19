@@ -11,6 +11,7 @@
  *   · schema 名由「传入的 path」派生，保证每个用例一个独立 schema
  *     （也就是原来「每个用例一个 sqlite 文件」的隔离强度）
  */
+import { createHash } from "node:crypto";
 import { RootDb } from "../db.js";
 import { safeSchemaName } from "../pg-sync.js";
 
@@ -30,9 +31,22 @@ export function hasPg(): boolean {
  * 与 SQLite 时代 `new RootDb(path)` 的调用形态一一对应。
  */
 export function rootDbFor(pseudoPath: string): RootDb {
-  // 用完整路径派生（同目录不同用例 = 不同 schema），并加随机尾段避免重跑撞车。
-  const schema = safeSchemaName(
-    `${pseudoPath.replace(/[^a-zA-Z0-9]+/g, "_")}_${Math.random().toString(36).slice(2, 8)}`,
-  );
+  // schema 名 = 「路径 + 随机」的 sha256 前 12 hex。
+  //
+  // 不能直接把 sanitize 过的路径拼进 schema 名：safeSchemaName 会把长名截到
+  // 48 字符，而 mkdtemp 前缀（/var/folders/...）本身就超过 48 字符 → 随机尾段
+  // 被截掉，所有用例落到同一个 schema（实测：read-index 的 fill-rate 用例撞
+  // pages_pkey、读到上个用例的行）。哈希既短又唯一。
+  //
+  // 同一个 pseudoPath 重复调用必须命中同一个 schema（「重新打开同一个库」的
+  // 用例靠它），所以内存里记一张 path → schema 表，而不是每次重新随机。
+  let schema = schemaByPath.get(pseudoPath);
+  if (!schema) {
+    const h = createHash("sha256").update(`${pseudoPath}:${Math.random()}`).digest("hex").slice(0, 12);
+    schema = safeSchemaName(`t_${h}`);
+    schemaByPath.set(pseudoPath, schema);
+  }
   return new RootDb(pgUrl(), { schema });
 }
+
+const schemaByPath = new Map<string, string>();

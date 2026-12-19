@@ -21,7 +21,7 @@ import { planProjectRetention, pruneObservations, retentionConfig } from "../ret
 const DAY = 86_400_000;
 const PG_URL = process.env.FD_MEMORY_PG_URL;
 const dirs: string[] = [];
-afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
+afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
 function seed(): { root: StoreRoot; rootKey: string; archive: string } {
   const data = mkdtempSync(join(tmpdir(), "fdm-e2e-ret-"));

@@ -52,6 +52,16 @@ CREATE INDEX IF NOT EXISTS pages_page_id ON pages(page_id);
 CREATE INDEX IF NOT EXISTS pages_touched ON pages(retrieved_n, injected_n) WHERE retrieved_n > 0 OR injected_n > 0;
 CREATE INDEX IF NOT EXISTS pages_meta_kind ON pages ((metadata::jsonb ->> 'kind'));
 CREATE INDEX IF NOT EXISTS pages_meta_member ON pages ((metadata::jsonb ->> 'memberId'));
+-- 领域键的表达式索引（等价 SQLite 的 pages_domain_*；add-domain-memory-schema）。
+-- 漏了它们的话，按领域键 recall 要在 project 内逐行算 jsonb ->> 再过滤——SQLite 实测
+-- 31.3ms vs 0.00ms（三个数量级），domainIndexAudit 也会报缺。
+CREATE INDEX IF NOT EXISTS pages_domain_instrument ON pages (project, ((metadata::jsonb) ->> 'instrument'));
+CREATE INDEX IF NOT EXISTS pages_domain_party ON pages (project, ((metadata::jsonb) ->> 'party'));
+CREATE INDEX IF NOT EXISTS pages_domain_case_no ON pages (project, ((metadata::jsonb) ->> 'case_no'));
+CREATE INDEX IF NOT EXISTS pages_domain_supplier ON pages (project, ((metadata::jsonb) ->> 'supplier'));
+CREATE INDEX IF NOT EXISTS pages_domain_sku ON pages (project, ((metadata::jsonb) ->> 'sku'));
+CREATE INDEX IF NOT EXISTS pages_domain_wave ON pages (project, ((metadata::jsonb) ->> 'wave'));
+CREATE INDEX IF NOT EXISTS pages_domain_change ON pages (project, ((metadata::jsonb) ->> 'change'));
 -- 复用 SQLite 侧 fts5 trigram 的角色：pg_trgm 的 GIN 让 ILIKE '%词%' 走索引。
 CREATE INDEX IF NOT EXISTS pages_title_trgm ON pages USING gin (title gin_trgm_ops);
 CREATE INDEX IF NOT EXISTS pages_body_trgm  ON pages USING gin (body  gin_trgm_ops);

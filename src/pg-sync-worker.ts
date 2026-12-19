@@ -6,7 +6,14 @@
  * JSON 让主线程不必知道列类型，且与 paas 版的协议同形。32MB 上限由父侧检查。
  */
 import { parentPort, workerData } from "node:worker_threads";
-import { Client } from "pg";
+import { Client, types } from "pg";
+
+// SQLite 时代 COUNT(*) / rowid / 游标读出来都是 JS number；pg 默认把 int8（OID 20）
+// 当**字符串**返回（防 2^53 溢出）。全仓大量地方直接与数字比较或相加：`'0' === 0`
+// 为 false（实测 classifyPendingProposals 把无信号页错分到 conflict）、`'1' + 1 === '11'`
+// （实测 FTS 行数断言假红）。这里的 int8 全是计数/rowid/游标，远低于 2^53，按 number
+// 解析才恢复与 SQLite 相同的语义。
+types.setTypeParser(20, (v: string) => Number(v));
 
 const CTRL_REQ = 0;
 const CTRL_LEN = 1;
@@ -35,8 +42,34 @@ async function connect(): Promise<Client> {
   return c;
 }
 
+// BYTEA 在 JSON 里走不通：Buffer 的 toJSON 会变成 {type:"Buffer",data:[…]}，
+// 到主线程就不再是 Buffer（实测 allPageVectors 的 new DataView 直接抛
+// "First argument to DataView constructor must be an ArrayBuffer"）。这里把
+// 这类值统一折成 base64 单键对象，主线程按同一个 tag 还原成 Buffer。
+export const BYTEA_TAG = "__pgByteaB64";
+function byteaReplacer(_key: string, value: unknown): unknown {
+  if (value && typeof value === "object") {
+    const v = value as { type?: unknown; data?: unknown };
+    if (v.type === "Buffer" && Array.isArray(v.data)) {
+      return { [BYTEA_TAG]: Buffer.from(v.data as number[]).toString("base64") };
+    }
+  }
+  return value;
+}
+
+// 主线程发来的 Buffer 参数同样被 JSON 成了 {type:"Buffer",data:[…]}，这里还原。
+function reviveParams(params: unknown[]): unknown[] {
+  return params.map((p) => {
+    if (p && typeof p === "object") {
+      const v = p as { type?: unknown; data?: unknown };
+      if (v.type === "Buffer" && Array.isArray(v.data)) return Buffer.from(v.data as number[]);
+    }
+    return p;
+  });
+}
+
 function writeResp(payload: unknown): void {
-  const bytes = ENC.encode(JSON.stringify(payload));
+  const bytes = ENC.encode(JSON.stringify(payload, byteaReplacer));
   const n = Math.min(bytes.length, respBuf.length);
   respBuf.set(bytes.subarray(0, n));
   ctrl[CTRL_LEN] = n;
@@ -55,10 +88,10 @@ async function handle(sql: string, params: unknown[], mode: "get" | "all" | "run
   const c = await connect();
   if (mode === "run") {
     // 需要 lastInsertRowid 时，调用方 SQL 会自带 RETURNING；没有就返回 changes 即可。
-    const res = await c.query(sql, params as never[]);
+    const res = await c.query(sql, reviveParams(params) as never[]);
     return runShape({ rowCount: res.rowCount, rows: res.rows as Record<string, unknown>[] });
   }
-  const res = await c.query(sql, params as never[]);
+  const res = await c.query(sql, reviveParams(params) as never[]);
   return res.rows;
 }
 

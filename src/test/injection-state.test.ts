@@ -35,7 +35,7 @@ test("record then read round-trips", () => {
     const got = readInjectionState(home);
     assert.deepEqual(got, rec);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -45,7 +45,7 @@ test("no record means no claim — first run says nothing", () => {
     assert.equal(readInjectionState(home), null);
     assert.equal(stalenessNote(null), null, "with no history there is nothing to warn about");
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -80,7 +80,7 @@ test("a corrupt record is treated as unknown, never as 'very old'", () => {
     assert.equal(readInjectionState(home), null);
     assert.equal(stalenessNote(readInjectionState(home)), null);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -109,7 +109,7 @@ test("each record appends to a bounded history (frequency must be answerable)", 
     // The single-record path still works.
     assert.equal(readInjectionState(home)?.entries, 28);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -123,7 +123,7 @@ test("history is bounded — a diagnostic trail must not fill the disk", () => {
     assert.ok(lines.length <= 500, `history must stay bounded, saw ${lines.length}`);
     assert.ok(lines.length >= 400, `but must not be truncated to nothing, saw ${lines.length}`);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -160,6 +160,6 @@ test("the fallback layer always accepts an explicit home, so tests never need th
     // ...and the path helper agrees.
     assert.equal(statePath(home), join(home, "injection-state.json"));
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

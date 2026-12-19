@@ -56,7 +56,7 @@ function runCli(args: { dataset?: string; dataDir?: string; extra?: string[] }):
   } catch {
     report = null;
   }
-  rmSync(cwd, { recursive: true, force: true });
+  rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   return { status, stdout, stderr, report };
 }
 
@@ -158,7 +158,7 @@ test("real CLI on tiny haystack dataset finds the answer sessions", () => {
     assert.equal(report.aggregate.recall_at_5, 1, "both questions' answers are findable");
     assert.equal(report.questions_with_any_returned_page ?? report.diagnostics.questions_with_any_returned_page, 2);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -177,7 +177,7 @@ test("hollow dataset (haystack fields missing) exits non-zero and writes no gree
     assert.notEqual(status, 0, "a run with zero evidence sessions must fail, not report zeros");
     assert.match(stderr, /wrote 0 sessions/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -197,6 +197,6 @@ test("missing dataset file exits non-zero with a download hint", () => {
     assert.notEqual(status, 0);
     assert.match(stderr, /Dataset not found|Download/);
   } finally {
-    rmSync(empty, { recursive: true, force: true });
+    rmSync(empty, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

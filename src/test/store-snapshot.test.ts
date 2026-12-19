@@ -59,7 +59,7 @@ test("snapshot work does not block the event loop", async () => {
     assert.ok(ticks > 50, `event loop was starved: only ${ticks} timer ticks in ~1.2s`);
     root.db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -77,7 +77,7 @@ test("writes are batched into far fewer commits than pages", async () => {
     assert.ok(commits < 10, `30 writes produced ${commits} commits — throttling is not working`);
     root.db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -113,6 +113,6 @@ test("the last write before a quiet period is still captured", async () => {
     );
     root.db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

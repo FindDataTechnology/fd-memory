@@ -29,8 +29,12 @@ test("reindexFromWiki keeps pages and pages_fts rowid-aligned (regression: 18,16
     const count = db.reindexFromWiki(wiki);
     assert.equal(count, N, "every markdown page was indexed");
 
-    const joined = Number((db.db.prepare("SELECT COUNT(*) AS n FROM pages_fts f JOIN pages p ON p.rowid = f.rowid").get() as { n: number }).n);
-    assert.equal(joined, N, "every page is reachable through the rowid join");
+    // PG 没有 pages_fts 虚表可 join：检查同一件事的 PG 形态——每个页都能经
+    // 检索面查到（pg_trgm GIN 随 pages 行维护，不存在「有行没进索引」）。
+    for (let i = 0; i < N; i++) {
+      const hits = db.searchPages(`正文内容 ${i} 号`);
+      assert.ok(hits.some((h) => h.path.endsWith(`p${i}.md`)), `page p${i}.md unreachable through search`);
+    }
     assert.deepEqual(db.ftsRowidAligned(), { pages: N, aligned: N, ok: true });
 
     // Repeatable: a second rebuild must not drift.
@@ -38,6 +42,6 @@ test("reindexFromWiki keeps pages and pages_fts rowid-aligned (regression: 18,16
     assert.deepEqual(db.ftsRowidAligned(), { pages: N, aligned: N, ok: true }, "rebuild is idempotent");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

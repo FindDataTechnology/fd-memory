@@ -65,7 +65,7 @@ test("eval v0: site-heal cluster handoff recall", () => {
     }
     console.log(`[eval-v0] cluster handoff recall: ${hit}/${total}`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -102,6 +102,6 @@ test("eval v0: serving turn — shared page recall + member isolation", () => {
     }
     console.log("[eval-v0] serving isolation: PASS (no cross-member leakage)");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

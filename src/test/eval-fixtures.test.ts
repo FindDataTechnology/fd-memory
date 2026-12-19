@@ -57,7 +57,7 @@ test("own and shared material land in two partitions of the same root", () => {
     assert.ok(!sharedPages.some((p) => p.includes("own_exp")), "own material leaked into shared");
     assert.ok(!ownPages.some((p) => p.includes("sh_exp")), "shared material leaked into own");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -71,6 +71,6 @@ test("a scene with no shared material still seeds cleanly (own-only stays valid)
     seedSceneHistory(root, s);
     assert.deepEqual(root.db.distinctProjects(), ["agentEval"]);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

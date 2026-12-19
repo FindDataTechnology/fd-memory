@@ -344,15 +344,16 @@ export interface ObserveRateVerdict {
 
 export function observeRateGuard(tokenId: string, now = Date.now()): ObserveRateVerdict {
   const limit = Math.max(1, Number(process.env.FD_MEMORY_OBSERVE_RATE_LIMIT ?? DEFAULT_RATE_PER_WINDOW) || DEFAULT_RATE_PER_WINDOW);
-  const start = Math.floor(now / RATE_WINDOW_MS) * RATE_WINDOW_MS;
-  // Bounded memory: stale windows are droppable — a guard must never become a
-  // leak, even under a wide token population.
+  // 窗口从该 token 的第一次命中起算，而不是对齐整分钟。对齐墙钟的固定窗口
+  // 有两个问题：(1) 跨分钟边界的连发会重置计数——实测全量套件里第三条请求
+  // 恰好落在边界后，本该 429 却 202，用例随机红；(2) 边界两侧各打满一窗 =
+  // 瞬时放行 2×limit。从首条起算后，连发必然落在同一窗内。
   if (rateWindows.size > 10_000) {
-    for (const [k, w] of rateWindows) if (w.start < start) rateWindows.delete(k);
+    for (const [k, w] of rateWindows) if (now - w.start >= RATE_WINDOW_MS) rateWindows.delete(k);
   }
   const w = rateWindows.get(tokenId);
-  if (!w || w.start !== start) {
-    rateWindows.set(tokenId, { start, count: 1 });
+  if (!w || now - w.start >= RATE_WINDOW_MS) {
+    rateWindows.set(tokenId, { start: now, count: 1 });
     return { ok: true, retryAfterMs: 0, limit };
   }
   w.count += 1;

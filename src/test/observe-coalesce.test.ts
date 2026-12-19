@@ -15,7 +15,7 @@ import { landObserveEvent, __resetObserveCoalesce, flushObserve, type Normalized
 const dirs: string[] = [];
 afterEach(() => {
   __resetObserveCoalesce();
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 function root(): StoreRoot {

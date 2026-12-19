@@ -24,45 +24,57 @@ import { join } from "node:path";
 import { RootDb } from "../db.js";
 import { rootDbFor, hasPg } from "./pg-helpers.js";
 
-function plan(db: RootDb, sql: string, ...params: unknown[]): string {
-  return (db.db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(params as never[])) as Array<{ detail: string }>)
-    .map((r) => r.detail)
-    .join("\n");
+// PG 版计划探针：EXPLAIN (FORMAT TEXT) 不接受 $n 占位符，调用方把字面量
+// 直接写进 SQL（SQLite 时代的 params 形参因此删掉）。
+function plan(db: RootDb, sql: string): string {
+  const rows = db.db.prepare(`EXPLAIN (FORMAT TEXT) ${sql}`).all() as Array<Record<string, unknown>>;
+  return rows.map((r) => String(Object.values(r)[0] ?? "")).join("\n");
 }
 
-function expectIndexed(db: RootDb, sql: string, ...params: unknown[]): string {
-  const p = plan(db, sql, ...params);
-  // A scan is the defect; a temp B-tree for ORDER BY means the sort fell
-  // outside the index, so the window was materialised before the LIMIT.
-  assert.ok(!/SCAN pages/.test(p), `read face still scans pages:\n${p}`);
-  assert.ok(!/TEMP B-TREE FOR ORDER BY/i.test(p), `read face still sorts into a temp B-tree:\n${p}`);
-  assert.ok(/USING INDEX pages_proj_type_updated/.test(p), `read face is not on the covering index:\n${p}`);
+// PG 计划里读面必须落在 pages_proj_type_updated（Index Scan 或 Bitmap Index
+// Scan 都算，LIMIT 大于命中数时 PG 会走 bitmap + Sort，实测 500 行/50 条
+// note 即如此，不是退化）；不能出现的是对 pages 的 Seq Scan。
+function expectIndexed(db: RootDb, sql: string): string {
+  const p = plan(db, sql);
+  assert.ok(!/Seq Scan on pages\b/.test(p), `read face still scans pages:\n${p}`);
+  assert.ok(/pages_proj_type_updated/.test(p), `read face is not on the covering index:\n${p}`);
   return p;
+}
+
+// PG 规划器在空表上看不出索引价值（Seq Scan 成本 0），先灌数据再 ANALYZE，
+// 计划才有可比性。500 行里 50 条 note，对应 SQLite 时代线上「note 少、
+// observation 多」的形态。
+function seedPagesForPlan(db: RootDb): void {
+  db.db.exec(
+    "INSERT INTO pages(path, project, type, title, body, updated_at, metadata) " +
+      "SELECT 'default/notes/s' || i || '.md', 'default', " +
+      "CASE WHEN i % 10 = 0 THEN 'note' ELSE 'observation' END, 't' || i, repeat('b', 200), " +
+      "to_char(now() - (i || ' seconds')::interval, 'YYYY-MM-DD\"T\"HH24:MI:SS'), '{}'::jsonb " +
+      "FROM generate_series(1, 500) i",
+  );
+  db.db.exec("ANALYZE pages");
 }
 
 test("every project+type read face is served by the covering index", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-idx-"));
   try {
     const db = rootDbFor(join(dir, "m.sqlite"));
+    seedPagesForPlan(db);
     // recentNotes
     expectIndexed(db,
-      "SELECT path, title, body, updated_at FROM pages WHERE project=? AND type='note' ORDER BY updated_at DESC LIMIT ?",
-      "default", 5);
+      "SELECT path, title, body, updated_at FROM pages WHERE project='default' AND type='note' ORDER BY updated_at DESC LIMIT 5");
     // queryNotes — the heaviest one: 200 rows WITH body
     expectIndexed(db,
-      "SELECT path, title, body, updated_at FROM pages WHERE project=? AND type='note' ORDER BY updated_at DESC LIMIT 200",
-      "default");
+      "SELECT path, title, body, updated_at FROM pages WHERE project='default' AND type='note' ORDER BY updated_at DESC LIMIT 200");
     // notesAfter — a range on the sort key
     expectIndexed(db,
-      "SELECT path, title, body, updated_at FROM pages WHERE project=? AND type='note' AND updated_at>? ORDER BY updated_at LIMIT ?",
-      "default", "2026-01-01", 120);
+      "SELECT path, title, body, updated_at FROM pages WHERE project='default' AND type='note' AND updated_at>'2026-01-01' ORDER BY updated_at LIMIT 120");
     // referenceFor
     expectIndexed(db,
-      "SELECT path, title, body, updated_at, tags, tier, source_ref FROM pages WHERE project=? AND type='reference' ORDER BY updated_at DESC LIMIT 200",
-      "default");
+      "SELECT path, title, body, updated_at, tags, tier, source_ref FROM pages WHERE project='default' AND type='reference' ORDER BY updated_at DESC LIMIT 200");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -81,17 +93,17 @@ test("an already-migrated database picks the index up (version must be bumped)",
 
     const reopened = rootDbFor(path);
     const idx = reopened.db
-      .prepare("SELECT name FROM sqlite_master WHERE type='index' AND name='pages_proj_type_updated'")
+      .prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'pages_proj_type_updated'")
       .get();
     assert.ok(idx, "reopening an old-version database did not recreate the index");
     const v = reopened.db.prepare("SELECT value FROM schema_meta WHERE key='version'").get() as { value?: string };
     assert.equal(v?.value, String(RootDb.SCHEMA_VERSION));
+    seedPagesForPlan(reopened);
     expectIndexed(reopened,
-      "SELECT path, title, body, updated_at FROM pages WHERE project=? AND type='note' ORDER BY updated_at DESC LIMIT 20",
-      "default");
+      "SELECT path, title, body, updated_at FROM pages WHERE project='default' AND type='note' ORDER BY updated_at DESC LIMIT 20");
     reopened.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -121,10 +133,11 @@ test("every domain key has an index, and recall plans onto it", () => {
       const meta = i % 3 === 0 ? JSON.stringify({ instrument: "I" + (i % 20) }) : JSON.stringify({ harness: "h" });
       ins.run(`default/notes/s${i}.md`, "default", "note", `t${i}`, "b", new Date().toISOString(), meta);
     }
+    db.db.exec("ANALYZE pages");
     for (const { key } of RootDb.DOMAIN_KEYS) {
       const name = db.domainIndexName(key);
       const idx = db.db
-        .prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?")
+        .prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?")
         .get(name);
       assert.ok(idx, `domain key "${key}" has no index — recall would scan the project`);
 
@@ -140,14 +153,17 @@ test("every domain key has an index, and recall plans onto it", () => {
       // So this test pins what it can actually promise: the index EXISTS and it
       // CAN serve the recall shape. Whether the planner prefers it is a costing
       // question that depends on real data distribution — see design D1.
-      const p = plan(db, `SELECT path FROM pages INDEXED BY ${name} WHERE project=? AND json_extract(metadata,'$.${key}')=?`, "default", "x");
-      assert.ok(new RegExp(`USING INDEX ${name}`).test(p),
+      // PG 没有 INDEXED BY，也不能强制单个索引；但灌了数据 + ANALYZE 后
+      // 规划器实测直接选中 pages_domain_instrument（Index Scan，见
+      // scratch 实测 300 行）。这里断言计划落在该域索引上、且不扫 pages。
+      const p = plan(db, `SELECT path FROM pages WHERE project='default' AND ((metadata)::jsonb ->> '${key}') = 'x'`);
+      assert.ok(new RegExp(`pages_domain_${key}`).test(p),
         `recall by "${key}" cannot be served by ${name}:\n${p}`);
-      assert.ok(!/SCAN pages/.test(p), `recall by "${key}" still scans pages:\n${p}`);
+      assert.ok(!/Seq Scan on pages\b/.test(p), `recall by "${key}" still scans pages:\n${p}`);
     }
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -186,12 +202,14 @@ test("reopening a current-version database still ensures the domain indexes", ()
     assert.equal(v?.value, String(RootDb.SCHEMA_VERSION), "version should already be current on the second open");
     for (const { key } of RootDb.DOMAIN_KEYS) {
       const name = reopened.domainIndexName(key);
-      const idx = reopened.db.prepare("SELECT name FROM sqlite_master WHERE type='index' AND name=?").get(name);
+      const idx = reopened.db
+        .prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = ?")
+        .get(name);
       assert.ok(idx, `domain index ${name} went missing on reopen`);
     }
     reopened.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -236,7 +254,7 @@ test("domain hint: attributes by vocabulary order and lists only same-domain gap
 
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -278,7 +296,7 @@ test("domain fill rates are per-domain, and zero shows as zero", () => {
 
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -305,7 +323,7 @@ test("domain index audit detects a dropped index and names it", () => {
     assert.deepEqual(bad.missing, [victim], `audit must name the missing index, got ${JSON.stringify(bad.missing)}`);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -343,6 +361,6 @@ test("domain fill rates: a project with zero adoption reports 0, not absence", (
     assert.equal(betaInst.total, 2);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

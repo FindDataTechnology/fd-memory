@@ -126,7 +126,7 @@ test("promotion lane: lands a proposal, NEVER touches the page tier; human slots
   await sched.distillNow("u-tester", "default");
   assert.equal(root.db.pendingTierProposals("default", 50).length, 0);
 
-  rmSync(data, { recursive: true, force: true });
+  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 test("promotion lane: FD_MEMORY_PROMOTION_ENABLED=0 means zero sidecar calls (rollback lever)", async () => {
@@ -144,7 +144,7 @@ test("promotion lane: FD_MEMORY_PROMOTION_ENABLED=0 means zero sidecar calls (ro
   });
   await sched.distillNow("u-tester", "default");
   assert.equal(calls.filter((c) => c.endsWith("/promote")).length, 0);
-  rmSync(data, { recursive: true, force: true });
+  rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 test("promotion face: read, accept flips tier with origin=human, ignore counts; metrics visible", async () => {
@@ -199,7 +199,7 @@ test("promotion face: read, accept flips tier with origin=human, ignore counts; 
     assert.equal(String(root.readPageByRel(rel2)?.frontmatter?.tier ?? ""), "draft");
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -234,6 +234,6 @@ test("promotion face: the review queue has a TOTAL cap across partitions (2.5)",
     assert.equal(body.truncated, true, "a capped page says so");
   } finally {
     if (server) await new Promise<void>((r) => server!.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

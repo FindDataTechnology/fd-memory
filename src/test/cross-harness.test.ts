@@ -19,7 +19,7 @@ import { __resetObserveRateLimiter } from "../observe.js";
 const dirs: string[] = [];
 afterEach(() => {
   __resetObserveRateLimiter();
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 async function boot() {

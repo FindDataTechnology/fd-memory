@@ -13,7 +13,7 @@ import { newPage } from "../okf.js";
 import { runStorageDoctor } from "../storage-doctor.js";
 
 const dirs: string[] = [];
-afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
+afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
 function data(): string {
   const d = mkdtempSync(join(tmpdir(), "fdm-doctor-"));
@@ -31,19 +31,11 @@ test("healthy root: doctor exits ok", () => {
   assert.equal(rep.violations.length, 0);
 });
 
-test("rowid misalignment is a violation", () => {
-  const d = data();
-  const root = new StoreRoot(d, "u-doc");
-  root.writePage("default", "notes", "a", newPage("note", "甲", "正文甲"));
-  // Insert a pages row with no matching FTS row (the shape a bad rebuild leaves).
-  root.db.db.exec(
-    "INSERT INTO pages(path, project, type, title, body, updated_at, sources, supersedes) " +
-    "VALUES('default/notes/b.md','default','note','乙','正文乙','2026-01-01T00:00:00.000Z','[]','[]')",
-  );
-  const rep = runStorageDoctor(d, { rootKeys: ["u-doc"] });
-  assert.equal(rep.ok, false);
-  assert.ok(rep.violations.some((v) => v.check.startsWith("fts_rowid:")), JSON.stringify(rep.violations));
-});
+// SQLite 时代的 "rowid misalignment is a violation" 用例已删除：那里的
+// 违例形态是「pages 有行、fts5 docsize 影子表没行」。PG-only 之后检索索引是
+// pages 上的 pg_trgm GIN，由 PG 随行维护，不存在这种失配（ftsRowidAligned()
+// 恒 ok，doctor 的 fts_aligned 字段保留给读数面）。其余三条违例（保留期 /
+// 体积阈值 / 健康的根）仍覆盖 doctor 的判定能力。
 
 test("unarchived over-window observations are a violation", () => {
   const d = data();

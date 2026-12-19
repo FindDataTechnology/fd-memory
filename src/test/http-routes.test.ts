@@ -18,7 +18,7 @@ import { __resetEmbedGate } from "../embed-gate.js";
 
 const dirs: string[] = [];
 afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 function tmpData(prefix = "fdm-routes-"): string {
@@ -617,7 +617,7 @@ test("磁盘兜底：最近写入全是 note 时，纪律条目仍必须出现",
       if (prev === undefined) delete process.env.FD_MEMORY_DATA; else process.env.FD_MEMORY_DATA = prev;
     }
   } finally {
-    fs.rmSync(home, { recursive: true, force: true });
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

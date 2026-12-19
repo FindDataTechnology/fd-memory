@@ -73,7 +73,7 @@ test("two pages sharing a change name get a bidirectional page_links pair with e
     }
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -86,7 +86,7 @@ test("negative: two pages with no shared entity produce zero page_links rows", (
     assert.equal(linksOf(db).length, 0, "no common entity → no edge");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -110,7 +110,7 @@ test("rewriting the same pages is idempotent: no duplicate rows (UNIQUE)", () =>
     assert.equal(after[0].created_at, before[0].created_at, "created_at is preserved across rewrites");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -128,7 +128,7 @@ test("other entity kinds link too: PR number and backtick path", () => {
     assert.equal(links.length, 4);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -149,7 +149,7 @@ test("rewrite dropping the shared entity removes stale edges; delete removes dan
     assert.equal(linksOf(db).length, 0, "deleting a page removes edges touching it");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -162,7 +162,7 @@ test("links stay inside one project partition (negative across projects)", () =>
     assert.equal(linksOf(db).length, 0, "same entity in different projects does not link");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 // ---------------------------------------------------------------------------
@@ -223,7 +223,7 @@ test("memory_read_page with_links: one-hop neighbour; a superseded neighbour res
     assert.equal(missing.body.error, "not_found");
     root.db.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -254,6 +254,6 @@ test("memory_read_page with_links as_of: an early instant sees the original neig
     assert.equal(bad.body.error, "invalid_as_of");
     root.db.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

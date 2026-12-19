@@ -18,7 +18,7 @@ test("acquire/release round-trip succeeds", () => {
     const again = acquireInstanceLock(dir, 49375);
     again.release();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -37,7 +37,7 @@ test("a lock held by another live process is refused with its pid", () => {
       },
     );
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -48,6 +48,6 @@ test("a stale lock (dead pid) is taken over", () => {
     const lock = acquireInstanceLock(dir);
     lock.release();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -495,6 +495,11 @@ export class RootDb {
     // 也就是说：原来那几行 PRAGMA 在 PG 上没有对应物，删掉不是妥协。
     this.applySchema();
     this.migrate();
+    // 旧库遗留的「没有记录时间的边」（SQLite 9→10 迁移前的行，或迁移导入时
+    // 时间列为空的行）：打开即从 superseding page 的 updated_at 回填并标
+    // backfilled=1。通常 0 行命中，一条 UPDATE 的成本；不放在 migrate() 里
+    // 是因为版本门在已是当前版本时会提前返回。
+    try { this.backfillSupersedeEdgeTimes(); } catch { /* best-effort，不阻断打开 */ }
   }
 
   /**
@@ -539,7 +544,12 @@ export class RootDb {
       .prepare("SELECT value FROM schema_meta WHERE key = 'version'")
       .get() as { value?: string } | undefined;
     if (row?.value && Number(row.value) >= RootDb.SCHEMA_VERSION) return;
-    try { this.db.exec("ANALYZE"); } catch { /* stats are an optimisation */ }
+    // 不在这里 ANALYZE。SQLite 时代（尤其是新 schema 刚建好、表还是空的）跑一句
+    // ANALYZE 是局部小动作；PG 的**无参数** `ANALYZE` 会扫「当前数据库里的所有表」，
+    // 不是当前 search_path 的那几张。一个进程建一个新 schema 就 ANALYZE 全库
+    // （几百 schema × 16 表），且 ShareUpdateExclusiveLock 互相排队——实测套件里
+    // 单个 ANALYZE 15s+、全套卡死在第一条用例。空 schema 也没有可分析的统计；
+    // 数据落进来后 autovacuum 会按需 analyze。
     this.db
       .prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value")
       .run(String(RootDb.SCHEMA_VERSION));
@@ -656,7 +666,7 @@ export class RootDb {
   domainIndexAudit(): { expected: string[]; missing: string[]; ok: boolean } {
     const expected = RootDb.DOMAIN_KEYS.map((d) => this.domainIndexName(d.key));
     const present = new Set(
-      (this.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname='public'").all() as Array<{ name: string }>)
+      (this.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema()").all() as Array<{ name: string }>)
         .map((r) => r.name),
     );
     const missing = expected.filter((n) => !present.has(n));
@@ -977,7 +987,7 @@ export class RootDb {
             // PG：pg_trgm 的 ILIKE 承担「候选」，片段用 position() 定位后取窗口
             // （等价 fts5 的 snippet：围绕命中处取上下文，而不是从头截）。
             `SELECT p.path AS path, p.title AS title, p.project AS project, p.type AS type, p.sources AS sources, p.metadata AS metadata,
-                    substring(p.body from greatest(1, position(? in lower(p.body)) - 40) for 160) AS snippet
+                    substring(p.body from greatest(1, position(lower(?) in lower(p.body)) - 40) for 160) AS snippet
              FROM pages p
              WHERE (p.title ILIKE ? OR p.body ILIKE ?)${mf.clause}${vis.clause} ORDER BY p.updated_at DESC LIMIT ?`,
           )
@@ -1999,8 +2009,13 @@ export class RootDb {
   getPageVector(pageRel: string): { model: string; vector: Float32Array } | undefined {
     const row = this.db.prepare("SELECT model, dim, vector FROM page_vectors WHERE page_rel=?").get(pageRel) as { model: string; dim: number; vector: Buffer } | undefined;
     if (!row) return undefined;
-    const buf = new Float32Array(row.vector.buffer, row.vector.byteOffset, row.dim);
-    return { model: row.model, vector: new Float32Array(buf) };
+    // 不能直接 new Float32Array(row.vector.buffer, byteOffset, dim)：Buffer 来自
+    // 连接池时 byteOffset 不保证 4 对齐（PG 的 BYTEA 回来后是 Buffer，实测会
+    // 抛 RangeError: start offset must be a multiple of 4）。按 DataView 逐元素读。
+    const view = new DataView(row.vector.buffer, row.vector.byteOffset, row.vector.byteLength);
+    const out = new Float32Array(row.dim);
+    for (let i = 0; i < row.dim; i++) out[i] = view.getFloat32(i * 4, true);
+    return { model: row.model, vector: out };
   }
 
   dropPageVector(pageRel: string): void {

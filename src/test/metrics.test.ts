@@ -58,7 +58,7 @@ test("/admin/metrics: service tokens read it; person token refused", async () =>
     assert.equal(no.status, 403);
   } finally {
     await new Promise<void>((r) => srv.close(() => r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -193,6 +193,6 @@ test("distill ledger: run/truncation counters survive a restart (change 1.2, cro
     assert.equal(row.truncated_runs, 2, "so does the truncation count");
     assert.equal(row.tokens, 0, "unrelated columns untouched");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

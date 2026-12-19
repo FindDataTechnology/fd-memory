@@ -25,7 +25,7 @@ test("schema version is recorded after the first migration", () => {
     assert.equal(row?.value, String(RootDb.SCHEMA_VERSION));
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -47,19 +47,23 @@ test("reopening an already-migrated database skips the write path", () => {
     db2.db.close();
     assert.ok(before.length > 0);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
 test("busy_timeout is set on open (multi-process prerequisite)", () => {
+  // PG 没有 SQLITE_BUSY：并发写由 MVCC + 行锁队列承担，等锁默认不设上限。
+  // SQLite 的 busy_timeout（等锁而不是立刻报 BUSY）在 PG 上的对应物是
+  // lock_timeout=0 与 statement_timeout=0——两者任一非 0，正常等锁会被误杀。
   const dir = mkdtempSync(join(tmpdir(), "fd-db-"));
   try {
     const db = rootDbFor(join(dir, "m.sqlite"));
-    const row = db.db.prepare("PRAGMA busy_timeout").get() as Record<string, number>;
-    const v = Object.values(row)[0];
-    assert.ok(Number(v) >= 5000, `busy_timeout should be generous, got ${v}`);
+    const lt = String(Object.values(db.db.prepare("SHOW lock_timeout").get() as Record<string, string>)[0]);
+    assert.equal(lt, "0", `lock_timeout should be 0 (wait, don't fail), got ${lt}`);
+    const st = String(Object.values(db.db.prepare("SHOW statement_timeout").get() as Record<string, string>)[0]);
+    assert.equal(st, "0", `statement_timeout should be 0, got ${st}`);
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

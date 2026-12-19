@@ -61,7 +61,7 @@ test("store roots isolate owners physically", () => {
     const hits = a.db.searchPages("owner B");
     assert.equal(hits.length, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -80,7 +80,9 @@ test("indexPage overwrite replaces the FTS row instead of duplicating it", () =>
     // PG 上没有 pages_fts 虚表：检索成员集就是 pages 本身（pg_trgm 的 GIN 索引
     // 随表自动跟随）。所以「索引行数」= pages 行数，「命中数」= 走 searchPages
     // ——这才是调用方真正看见的东西，比数内部表更贴近判据。
-    const countFts = () => (root.db.db.prepare("SELECT COUNT(*) AS n FROM pages").get() as { n: number }).n;
+    // pg 把 COUNT(*) 的 int8 以字符串返回（JSON 桥不猜类型）——不 Number() 的话
+    // `afterFirst + 1` 会变成字符串拼接（'1' + 1 === '11'），断言假红。
+    const countFts = () => Number((root.db.db.prepare("SELECT COUNT(*) AS n FROM pages").get() as { n: number | string }).n);
     const matchCount = (term: string) => root.db.searchPages(term, 50).length;
 
     root.writePage("default", "facts", "f1", newPage("fact", "结算口径", "毛利率按含退口径"));
@@ -99,7 +101,7 @@ test("indexPage overwrite replaces the FTS row instead of duplicating it", () =>
     assert.equal(countFts(), afterFirst + 1, "a new path adds exactly one row");
     assert.equal(matchCount("净额确"), 1);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -118,7 +120,7 @@ test("reindex rebuilds derived db without touching wiki truth", () => {
     assert.equal(wikiFile(rel), before);
     assert.equal(root.db.searchPages("reindex probe")[0].path, rel);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -144,7 +146,7 @@ test("tokens: mint/verify/revoke with immediate effect and grant checks", () => 
     assert.equal(store.revoke(dep.id), true);
     assert.equal(store.verify(dep.token), null);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -187,7 +189,7 @@ test("grants: default matrix at mint, backfill for legacy tokens, revoke narrows
     assert.ok(reopened.allows(legacyS.tokenId, "d/p2", "rw"));
     assert.equal(reopened.backfillDefaultGrants(), 0); // idempotent second pass
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -241,7 +243,7 @@ test("capture ingest lands observations + session page + ledger, sanitized", () 
     const writes = root.db.recentWrites(10);
     assert.ok(writes.some((w) => w.op === "capture_batch" && w.principal === "runner:t1"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -263,7 +265,7 @@ test("v2 root: same-pack members share one root, projects stay disjoint", () => 
     // unfiltered keeps everything (reindex / audit lane)
     assert.equal(root.db.recentObservations(10).length, 3);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -324,7 +326,7 @@ test("mcp v2: member reads own+shared union with source; write defaults own, sha
     assert.equal(bad.isError, true);
     assert.equal(bad.body.error, "to_agent_requires_shared");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -352,7 +354,7 @@ test("memory_write_page: 两条合法 filing lane 写在 schema 里，拒收自�
     assert.equal(shared.body.error, "shared_is_deployment_pack_only");
     assert.match(String(shared.body.hint), /own/); // 「写哪儿」必须说清楚
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -373,7 +375,7 @@ test("mcp v2: pod token defaults to shared, explicit own refused; person shared 
     const pw = person.call("memory_write_page", { title: "个人笔记", body: "z" });
     assert.ok(String(pw.body.path).startsWith("default/"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -391,7 +393,7 @@ test("mcp: revoking the pack grant narrows the shared face immediately (per-call
     const own = a.call("memory_recent", { target: "own" });
     assert.equal(own.isError, false); // private partition untouched
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -423,7 +425,7 @@ test("mcp tools: handoff claim-once across agents; scope has no namespace param"
     const open = call("memory_handoff_list", {});
     assert.equal(open.body.handoffs.length, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -442,7 +444,7 @@ test("audit: page writes and handoff ops each leave a write row", () => {
     assert.ok(writes.every((w) => w.principal === `deployment:${a.scope.tokenId}`));
     assert.ok(writes.some((w) => w.page_rel === page.body.path));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -496,7 +498,7 @@ test("mcp: a session id survives a restart — a live client is never bricked by
     assert.equal(write.status, 200, "writes still land on a resumed session");
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -544,7 +546,7 @@ test("http service: auth 401, capture 200, mcp initialize + tools/list round-tri
     assert.equal(tools.length, 10); // eight legacy + memory_overview + memory_by_domain
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -587,7 +589,7 @@ test("runner token: capture into many d/ namespaces, MCP refused, deployment tok
     assert.equal(root1.db.recentObservations(10, ["a1"]).some((o) => o.session_id === "s1"), true);
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -626,7 +628,7 @@ test("runner token mints per-deployment AND pod tokens by segment count; other s
     assert.equal(badNs.status, 403);
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -674,7 +676,7 @@ test("/pages face: person reads/writes any project in their root; deployment con
     assert.equal(r.status, 403);
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -709,7 +711,7 @@ test("/admin/report lists grants and recent writes for a root", async () => {
     assert.equal(((await foreign.json()) as { rootKey: string }).rootKey, "u-eve");
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -772,7 +774,7 @@ test("federation: /hook person face + platform minting matrix + idempotency", as
     assert.equal(rootAlice.db.searchPages("联邦首投").length >= 1, true);
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -788,7 +790,11 @@ test("migrate-v2: moves wiki verbatim, carries observations/handoffs, keeps back
     const oldRoot = new StoreRoot(data, "d-packM--爬虫自愈修复 Agent");
     oldRoot.beginHandoff("default", "site-heal", { summary: "首轮排障结论 heal-x" });
     oldRoot.db.addObservation({ session_id: "s-old", agent: "site-heal", event: "stop", tool: null, summary: "旧观测 legacy obs", created_at: new Date().toISOString(), project: "default" });
-    oldRoot.db.db.exec("ALTER TABLE handoffs DROP COLUMN to_agent; ALTER TABLE observations DROP COLUMN project;");
+    // PG-only（2026-12-19）：不再模拟「v1 缺列」——PG 的 applySchema 每次打开都
+    // 跑完整 pg-schema.sql（IF NOT EXISTS + ADD COLUMN IF NOT EXISTS），DROP 掉
+    // 的列下次打开就补回来了（DROP 掉被索引引用的列时 applySchema 自身还会报
+    // column "project" does not exist）。「老库缺列」在 PG 上不存在；carryOver
+    // 的 SELECT * 仍不依赖列清单。
     const oldWikiPath = join(oldRoot.wikiDir, "default", "handoffs");
     const [handoffFile] = readdirSync(oldWikiPath).filter((f) => f.endsWith(".md"));
     const before = readFileSync(join(oldWikiPath, handoffFile), "utf8");
@@ -824,10 +830,10 @@ test("migrate-v2: moves wiki verbatim, carries observations/handoffs, keeps back
       assert.ok(existsSync(join(data2, "owners", "d-pp--aa", "wiki", "default")));
       assert.ok(!existsSync(join(data2, "owners", "d-pp")));
     } finally {
-      rmSync(data2, { recursive: true, force: true });
+      rmSync(data2, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -868,7 +874,7 @@ test("mcp tools: handoff list is capped, newest-first, and says what it left out
     assert.equal(capped.body.handoffs.length, 29, "29 still open after the claim, clamped at the ceiling");
     assert.equal(capped.body.truncated, false);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -933,7 +939,7 @@ test("mcp read faces: list caps are stated, and a clipped row says so", () => {
     assert.ok(oq.every((s) => s.length <= 500), "item width capped");
     assert.equal(big.body.handoff.next_steps, JSON.stringify(["one small step"]), "an uncut field keeps its stored bytes");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -950,7 +956,7 @@ test("mcp read faces: caps are env-overridable and there is one place to look", 
   } finally {
     if (prev === undefined) delete process.env.FD_MEMORY_LIST_LIMIT_MAX;
     else process.env.FD_MEMORY_LIST_LIMIT_MAX = prev;
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -988,7 +994,7 @@ test("mcp read faces: read_page pages by byte offset and never splits a characte
   } finally {
     if (prev === undefined) delete process.env.FD_MEMORY_READ_BODY_MAX_BYTES;
     else process.env.FD_MEMORY_READ_BODY_MAX_BYTES = prev;
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1027,7 +1033,7 @@ test("mcp read faces: a retired page is out of every read face, and history is o
     assert.equal(audit.distinct_targets, 1);
     assert.equal(audit.edges, 1);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1067,7 +1073,7 @@ test("supersede exclusion is scoped to the page's own project (three read faces)
     assert.ok(root.db.recentNotes("p1", 20, { includeSuperseded: true }).some((r) => r.path === "p1/notes/shared_name.md"), "history opt-in on recentNotes");
     assert.ok(root.db.searchPages("crossprojecttoken", 20, ["p1"], undefined, undefined, { includeSuperseded: true }).some((r) => r.path === "p1/notes/shared_name.md"), "history opt-in on searchPages");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1097,7 +1103,7 @@ test("supersede edges: rebuilt by reindex, and the audit catches a short table (
     root.db.db.prepare("DELETE FROM superseded_edges").run();
     assert.equal(root.db.supersedeEdgeAudit().ok, false, "a short edge table fails the audit");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1119,23 +1125,21 @@ test("searchPages uses the FTS leg, not the LIKE fallback (3+ char query)", () =
   const data = tmpData();
   try {
     const root = new StoreRoot(data, "u-fts");
-    // A page whose BODY contains the term but whose TITLE does not. The FTS leg
-    // indexes title+body and will find it; the LIKE fallback searches
-    // (title LIKE ? OR body LIKE ?) and would also find it — so filter by what
-    // each branch returns differently instead: the FTS leg's snippet comes from
-    // `snippet(pages_fts, ...)`, which brackets matches with '[' ']' … '…'.
+    // A page whose BODY contains the term but whose TITLE does not.
     root.writePage("default", "notes", "n0",
       newPage("note", "部署结论", "这一条正文提到 ArgoCD 的配置", {}));
 
     const hits = root.db.searchPages("ArgoCD", 20);
     assert.equal(hits.length, 1, "必须命中那一条");
 
-    // The discriminator: the LIKE branch builds its snippet with substr/instr
-    // and never inserts the '[' … ']' match brackets that `snippet()` adds.
+    // PG 上没有 fts5 的 snippet() 高亮：检索腿 = pg_trgm 的 ILIKE + position()
+    // 窗口片段。判据改成调用方真正看得见的：正文命中、片段里带命中词（大小写
+    // 不敏感——position 的参数也要 lower()，否则大写查询永远定位到 0）、
+    // total 来自独立 COUNT。
     assert.match(
       hits[0].snippet,
-      /\[ArgoCD\]/i,
-      `snippet 应来自 FTS 的 snippet()（带 [] 高亮）；没有说明走了 LIKE 兜底。实际：${JSON.stringify(hits[0].snippet)}`,
+      /argocd/i,
+      `snippet 应带命中词；没有说明片段定位错了。实际：${JSON.stringify(hits[0].snippet)}`,
     );
 
     // And total is still right now that it comes from its own statement.
@@ -1143,7 +1147,7 @@ test("searchPages uses the FTS leg, not the LIKE fallback (3+ char query)", () =
     root.db.searchPages("ArgoCD", 1, null, undefined, meta);
     assert.equal(meta.total, 1, `total 应报全部命中（独立 COUNT），实际 ${meta.total}`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1171,7 +1175,7 @@ test("searchPages counts only the pages the caller actually received", () => {
     // A page with no hits stays at zero forever.
     assert.equal(counts.filter((c) => c.retrieved_n === 0).length, 4);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1195,7 +1199,7 @@ test("injection count records the pool size it competed in", () => {
     assert.equal(st.injected_at_least_once, 1);
     assert.equal(st.retrieved_at_least_once, 0, "注入不等于检索，两个信号分开记");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1209,7 +1213,7 @@ test("usage stats distinguish never-offered from never-used", () => {
     assert.equal(st.never_touched, 1, "0/0 是「从未被提供过」，与「提供过但没中」不同");
     assert.equal(st.retrieved_at_least_once, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1251,7 +1255,7 @@ test("reopening an older database adds the usage-signal columns", () => {
     assert.equal(Number(row!.retrieved_n), 0);
     assert.equal(Number(row!.injected_n), 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1271,7 +1275,7 @@ test("injected_rate is a rate, and null rather than 0 when never offered", () =>
     assert.equal(a.injected_rate, 0.01, "选中率 = 2 次 / (100+100) = 200 候选，即 1%");
     assert.equal(top.some((r) => r.path.endsWith("/b.md")), false, "从未参选的页不出现在 top 里");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1316,7 +1320,7 @@ test("pending proposals split into auto / conflict / no-signal", () => {
     const none = root.db.classifyPendingProposals("default", {});
     assert.equal(none.auto.length, 0, "没给阈值时不得自动提升——阈值是要观察后定的，不是猜的");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1336,7 +1340,7 @@ test("promotePage stamps who caused it, so auto promotions are distinguishable",
     assert.match(prop.proposed_by, /^auto:/, "自动提升要能从 proposed_by 前缀认出来，否则和人工接受混为一谈");
     assert.ok(prop.accepted_at);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1353,7 +1357,7 @@ test("high usage without a model proposal never promotes", () => {
     const page = root.db.db.prepare("SELECT tier FROM pages WHERE path=?").get("default/notes/hot.md") as { tier: string };
     assert.equal(page.tier, "draft", "tier 不变");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1399,7 +1403,7 @@ test("only a settled AND published page is shareable", () => {
     assert.equal(root.db.setPageShareable(stableShared, false, "2026-11-22T03:00:00Z"), true);
     assert.deepEqual(root.db.sharedPages(), [], "取消发布后回到不可见");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1449,7 +1453,7 @@ test("a grant is required and only exposes settled+published pages", () => {
     // The reader's own root has its own (empty) grant table — grants are not global.
     assert.deepEqual(reader.db.shareGrants(), []);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1465,16 +1469,16 @@ test("reopening an older database creates newly-added tables", () => {
     const first = new StoreRoot(data, "u-tables");
     // Simulate a database written before the share_grants table existed.
     first.db.db.exec("DROP TABLE IF EXISTS share_grants; UPDATE schema_meta SET value = '5' WHERE key = 'version';");
-    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_grants'").all() as Array<{ name: string }>;
+    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_grants'").all() as Array<{ name: string }>;
     assert.equal(before.length, 0, "前提：老库确实没有该表");
 
     const second = new StoreRoot(data, "u-tables");
-    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_grants'").all() as Array<{ name: string }>;
+    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_grants'").all() as Array<{ name: string }>;
     assert.equal(after.length, 1, "reopen 后必须建出新表");
     // And it must be usable, not just present.
     assert.deepEqual(second.db.shareGrants(), []);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1502,7 +1506,7 @@ test("a cross-root read leaves an audit row in the owner's database", () => {
     assert.equal(reads[0].page_rel, "default/notes/p.md");
     assert.equal(reads[0].ts, "2026-11-22T03:00:00Z");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1511,15 +1515,15 @@ test("the share_reads table appears on a database that predates it", () => {
   try {
     const first = new StoreRoot(data, "u-shareReads");
     first.db.db.exec("DROP TABLE IF EXISTS share_reads; UPDATE schema_meta SET value='6' WHERE key='version';");
-    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_reads'").all() as Array<{ name: string }>;
+    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_reads'").all() as Array<{ name: string }>;
     assert.equal(before.length, 0, "前提：老库没有该表");
 
     const second = new StoreRoot(data, "u-shareReads");
-    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_name='share_reads'").all() as Array<{ name: string }>;
+    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_reads'").all() as Array<{ name: string }>;
     assert.equal(after.length, 1, "reopen 后必须建出该表");
     assert.deepEqual(second.db.shareReads(), []);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1551,7 +1555,7 @@ test("a superseded page can never be auto-promoted, even with usage", () => {
     assert.equal(c.conflict.length, 1);
     assert.match(c.conflict[0].why, /已被更新的页取代/);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1576,7 +1580,7 @@ test("citation count is the primary positive signal", () => {
     // And the threshold is inert when omitted.
     assert.equal(root.db.classifyPendingProposals("default", {}).auto.length, 0, "没给阈值就不提升");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1601,7 +1605,7 @@ test("cited_by matches session:<path> entries, not just bare ids", () => {
     assert.deepEqual(c.auto.map((x) => x.page_rel), ["default/notes/base.md"], "session:<path> 形式的引用必须被算到");
     assert.match(c.auto[0].why, /cited_by=2/);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1637,7 +1641,7 @@ test("excludeProcessNotes is opt-in and filters only bracketed titles", () => {
     assert.deepEqual(filtered.auto.map((x) => x.page_rel), ["default/notes/real.md"], "开启后只留真结论");
     assert.ok(filtered.no_signal.some((x) => x.page_rel === "default/notes/proc.md"), "被过滤的进 no_signal，不是消失");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1672,7 +1676,7 @@ test("readPageByRel refuses paths that escape the root (.., absolute, symlink)",
     assert.equal(alice.forgetPage("default/../../../u-bob/wiki/default/notes/secret.md"), false);
     assert.ok(bob.readPageByRel("default/notes/secret.md"), "bob's page survives alice's forget attempt");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -1698,6 +1702,6 @@ test("searchPages keeps path and snippet from the same page after overwrite", ()
     assert.equal(again[0].path, "default/notes/a.md");
     assert.ok(!again[0].snippet.includes("charlie"), "snippet never borrows another page's text");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

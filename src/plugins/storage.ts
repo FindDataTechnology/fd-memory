@@ -25,7 +25,7 @@ export interface StoragePlugin extends MemoryPlugin {
 }
 
 export class PgLocalStoragePlugin implements StoragePlugin {
-  readonly name = pluginKey("storage", "sqlite-local");
+  readonly name = pluginKey("storage", "pg-local");
   readonly version = "1.0.0";
   readonly type = "storage" as const;
 

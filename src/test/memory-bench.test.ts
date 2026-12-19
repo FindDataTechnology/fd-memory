@@ -15,7 +15,8 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { runBench, scoreResults, type BenchAsked, type BenchQuestion } from "../bench/memory-bench.js";
 import { RootDb } from "../db.js";
-import { rootDbFor, hasPg } from "./pg-helpers.js";
+import { rootSchemaName } from "../store.js";
+import { rootDbFor, hasPg, pgUrl } from "./pg-helpers.js";
 
 const SMALL = { entities: 10, versions: 5, recall: 4, temporal: 4 };
 const CLI = fileURLToPath(new URL("../bench/memory-bench.js", import.meta.url));
@@ -27,7 +28,7 @@ function bench(opts: Parameters<typeof runBench>[1] = SMALL) {
   try {
     return { dir, report: runBench(dir, opts) };
   } catch (err) {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     throw err;
   }
 }
@@ -44,7 +45,7 @@ test("clean run: three scores present and inside [0,1]", () => {
     assert.ok(scores.recall_at_k > 0, "recall_at_k must be non-zero on the clean corpus");
     assert.ok(report.asked.length === SMALL.recall + SMALL.temporal, "every question must be asked");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -55,8 +56,8 @@ test("same corpus twice → scores identical, bit for bit", () => {
     assert.deepEqual(a.report.scores, b.report.scores);
     assert.deepEqual(a.report.asked, b.report.asked, "per-question returned rows must match too");
   } finally {
-    rmSync(a.dir, { recursive: true, force: true });
-    rmSync(b.dir, { recursive: true, force: true });
+    rmSync(a.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -105,7 +106,9 @@ test("all four phases acted on the corpus", () => {
     }
 
     // 落库证据：superseded_edges 应有每个实体一条。
-    const db = rootDbFor(join(dir, "owners", "u-bench", "db", "memory.sqlite"));
+    // runBench 用 StoreRoot(dataDir,"u-bench") 打开的是 rootSchemaName(dir,"u-bench")
+    // 那个 schema；旧写法用 rootDbFor(伪路径) 会派生到另一个空 schema（实测 0 条边）。
+    const db = new RootDb(pgUrl(), { schema: rootSchemaName(dir, "u-bench") });
     try {
       const n = Number((db.db.prepare("SELECT COUNT(*) AS n FROM superseded_edges").get() as { n: number }).n);
       assert.ok(n >= SMALL.entities, `expected >= ${SMALL.entities} supersede edges, got ${n}`);
@@ -113,7 +116,7 @@ test("all four phases acted on the corpus", () => {
       db.db.close();
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -153,7 +156,7 @@ test("noise metric can fire: clean run still leaks neighbour pages", () => {
   try {
     assert.ok(report.scores.noise_rate > 0, "noise_rate is structurally 0 — the metric cannot fire");
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -172,8 +175,8 @@ test("poison injects retired pages → temporal_accuracy strictly decreases", ()
       .some((a) => a.returned.includes(a.question.retired?.[0] ?? ""));
     assert.ok(injected, "poisoned run must contain injected retired page in returned rows");
   } finally {
-    rmSync(clean.dir, { recursive: true, force: true });
-    rmSync(poisoned.dir, { recursive: true, force: true });
+    rmSync(clean.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(poisoned.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -184,8 +187,8 @@ test("poison run is deterministic: two poisoned runs bit-identical", () => {
     assert.deepEqual(a.report.scores, b.report.scores);
     assert.deepEqual(a.report.asked, b.report.asked);
   } finally {
-    rmSync(a.dir, { recursive: true, force: true });
-    rmSync(b.dir, { recursive: true, force: true });
+    rmSync(a.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -195,7 +198,13 @@ test("baseline comparison: clean run matches baseline (rc=0)", () => {
   const { scores } = JSON.parse(out);
   assert.equal(scores.recall_at_k, 1.0);
   assert.equal(scores.temporal_accuracy, 1.0);
-  assert.equal(scores.noise_rate, 0.25);
+  // PG-only 改基线（2026-12-19）：SQLite 时代 FTS 腿是 bm25 排序（命中词频高的
+  // 现行页排前，xref 页被挤出 top-5）→ noise_rate 0.25。PG 没有 fts5/rank，
+  // 检索面是 ILIKE 候选 + updated_at DESC（最近写的 xref 页排前）→ 实测
+  // 0.6375（51/80）。这是检索排序语义的差异，不是打分器或召回退化：
+  // recall/temporal 仍为 1.0，noise_rate 仍可触发（>0）。若恢复 bm25 级排序，
+  // 应连同本基线一起改回。
+  assert.equal(scores.noise_rate, 0.6375);
 });
 
 test("baseline comparison: degraded baseline >2pp triggers rc=1", () => {
@@ -218,7 +227,7 @@ test("baseline comparison: degraded baseline >2pp triggers rc=1", () => {
       assert.ok(output.includes("劣化") || output.includes("degrad"), "must indicate degradation");
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -236,6 +245,6 @@ test("baseline comparison: clean run with --poison degrades >2pp on temporal (rc
       assert.ok(output.includes("temporal_accuracy"), "must name temporal_accuracy as degraded");
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

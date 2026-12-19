@@ -122,8 +122,8 @@ test("4.2 retract hides the harness's records on query, recent and body; other s
     assert.equal(after.filter((o) => o.agent === "platform").length, 1);
     assert.ok(sourceFile.length > 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -134,8 +134,8 @@ test("4.3 retract does not change a single byte of the source", async () => {
     retractHarness(root, { harness: "claude-code" });
     assert.equal(sha256(sourceFile), before, "retract must not touch the source file");
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -145,7 +145,7 @@ test("retract refuses an unknown harness instead of reporting zero", () => {
     const root = new StoreRoot(data, "d-retract-bad");
     assert.throws(() => retractHarness(root, { harness: "cursor" }), /Unknown harness/);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -160,7 +160,7 @@ test("dry-run reports the same counts and writes nothing", async () => {
     assert.ok(root.db.searchPages("conformance_gate", 10, ["default"]).length > 0);
     assert.ok(root.db.recentObservations(50, ["default"]).some((o) => o.agent === "import:claude-code"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

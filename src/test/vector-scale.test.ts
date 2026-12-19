@@ -20,7 +20,7 @@ function tmpData(prefix = "fdm-vscale-"): string {
   return d;
 }
 afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   delete process.env.FD_MEMORY_VECTOR_WARN_MAX_PER_ROOT;
   delete process.env.FD_MEMORY_VECTOR_WARN_TOTAL;
 });

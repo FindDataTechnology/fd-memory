@@ -107,14 +107,34 @@ function syncCall(connectionString: string, sql: string, params: unknown[], mode
   const len = ctrl[CTRL_LEN];
   if (len > respBuf.length) throw new Error(`pg-sync response too large: ${len}`);
   let resp: { ok: boolean; value?: unknown; error?: string };
+  let raw = "";
   try {
-    resp = JSON.parse(DEC.decode(new Uint8Array(respBuf.buffer, respBuf.byteOffset, len)));
+    raw = DEC.decode(new Uint8Array(respBuf.buffer, respBuf.byteOffset, len));
+    resp = JSON.parse(raw);
   } finally {
     Atomics.store(ctrl, CTRL_REQ, CTRL_IDLE);
     Atomics.notify(ctrl, CTRL_REQ);
   }
   if (!resp.ok) throw new Error(resp.error ?? "pg-sync failed");
-  return resp.value;
+  // 只有响应里真的带 BYTEA（page_vectors.vector）才走递归还原——大结果集
+  //（几千行 pages）不该为不存在的字段付出一次全树遍历。
+  return raw.includes(BYTEA_TAG) ? reviveBytea(resp.value) : resp.value;
+}
+
+// 与 pg-sync-worker.ts 的 BYTEA_TAG 必须一致：worker 把 BYTEA 折成
+// { [BYTEA_TAG]: base64 }，这里还原成 Buffer（root 侧再按 Float32Array 解）。
+const BYTEA_TAG = "__pgByteaB64";
+function reviveBytea(v: unknown): unknown {
+  if (Array.isArray(v)) return v.map(reviveBytea);
+  if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (typeof o[BYTEA_TAG] === "string" && Object.keys(o).length === 1) {
+      return Buffer.from(o[BYTEA_TAG] as string, "base64");
+    }
+    for (const k of Object.keys(o)) o[k] = reviveBytea(o[k]);
+    return o;
+  }
+  return v;
 }
 
 // 剥掉行注释（两个减号）与块注释（斜杠星号 … 星号斜杠），字符串字面量里的不动，

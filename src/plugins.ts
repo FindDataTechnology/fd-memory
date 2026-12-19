@@ -37,7 +37,7 @@ export interface PluginConfig {
 }
 
 export interface MemoryPlugin {
-  /** Full id, e.g. `storage:sqlite-local`. */
+  /** Full id, e.g. `storage:pg-local`. */
   readonly name: string;
   readonly version: string;
   readonly type: MemoryPluginType;

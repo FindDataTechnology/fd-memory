@@ -96,6 +96,18 @@ export function rootKeyForNamespace(ns: string): string {
   return namespaceParts(ns).rootKey;
 }
 
+/**
+ * 某个 root 的 PG schema 名：rootKey + dataDir 尾段哈希。
+ *
+ * 抽成函数是因为除了 StoreRoot 自己，还有「不经过 roots 缓存直接开目标 root」
+ * 的只读路径（/memory/shared?from=…）需要同一个名字——两处各算一遍迟早分叉。
+ */
+export function rootSchemaName(dataDir: string, rootKey: string): string {
+  const rootDir = join(dataDir, "owners", rootKey);
+  const dirTag = createHash("sha256").update(rootDir).digest("hex").slice(0, 8);
+  return safeSchemaName(`${rootKey}_${dirTag}`);
+}
+
 export class StoreRoot {
   readonly rootDir: string;
   readonly wikiDir: string;
@@ -125,8 +137,7 @@ export class StoreRoot {
     //
     // 生产上 dataDir 固定、rootKey 唯一，尾段恒定——所以这不改变生产语义，
     // 只是把「隔离」补成两个维度都唯一。
-    const dirTag = createHash("sha256").update(this.rootDir).digest("hex").slice(0, 8);
-    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, schema: safeSchemaName(`${rootKey}_${dirTag}`) });
+    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, schema: rootSchemaName(dataDir, rootKey) });
     this.ensureGit();
   }
 

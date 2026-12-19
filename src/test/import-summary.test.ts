@@ -45,7 +45,7 @@ test("parses frontmatter and keeps the body verbatim", () => {
     assert.ok(m.body.includes("[[other-lesson]]"), "links survive");
     assert.equal(stats.withFrontmatter, 1);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -60,7 +60,7 @@ test("index files are skipped — they are pointers, not memories", () => {
     assert.equal(memories.length, 1);
     assert.equal(stats.skippedIndex, 2);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -73,7 +73,7 @@ test("a file without frontmatter is counted, not silently dropped", () => {
     // Visible in stats so the report can say "4 files had no frontmatter".
     assert.equal(stats.files, 2);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -82,7 +82,7 @@ test("format drift fails loudly instead of returning empty", () => {
   try {
     assert.throws(() => extractSummaryLayer(dir, "p"), /frontmatter format changed/);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -94,7 +94,7 @@ test("description bytes are reported (the embedding budget)", () => {
     // Budget must reflect description only, never the body.
     assert.ok(stats.descriptionBytes < Buffer.byteLength(SAMPLE));
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -110,7 +110,7 @@ test("turns carry the type prefix and a stable source key", () => {
     const again = summaryAsTurns(extractSummaryLayer(dir, "proj").memories);
     assert.equal(again[0].sourceKey, turns[0].sourceKey);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -124,6 +124,6 @@ test("types are preserved and counted", () => {
     assert.equal(stats.byType["project"], 1);
     assert.equal(stats.byType["reference"], 1);
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

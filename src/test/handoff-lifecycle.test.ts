@@ -68,7 +68,7 @@ test("handoff_list: old open row carries stale + age_hours; a fresh one carries 
     assert.equal(freshRow.stale, undefined, "a fresh handoff must not carry stale");
     assert.ok(freshRow.age_hours < 1, `fresh age_hours ~0, got ${freshRow.age_hours}`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -94,6 +94,6 @@ test("overview handoffs: counts follow state transitions, not a snapshot", () =>
     o = a.call("memory_overview", {});
     assert.deepEqual(o.body.handoffs, { open: 0, stale: 0, claimed: 2, cancelled: 1 });
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

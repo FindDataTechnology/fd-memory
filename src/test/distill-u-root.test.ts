@@ -101,7 +101,7 @@ test("u-root: fallback scan discovers the project, notes ride as observation ite
     assert.equal(req2.items.filter((i) => i.tool === "memory_write_page").length, 1, "only the uncursored note re-enters");
     assert.ok(req2.items[0].session_id.includes("n5"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -127,7 +127,7 @@ test("u-root kill switch: FD_MEMORY_DISTILL_U=0 → no scan, no calls (byte-iden
     await fx.sched.distillNow("d-pkU", "agentA");
     assert.equal(distillCalls().length, 1, "d-root unaffected by the u switch");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -147,7 +147,7 @@ test("u-root: scan discovers projects from the pages index (no observations need
     assert.equal(distillCalls().length, 1);
     assert.equal((distillCalls()[0].body as { scope: string }).scope, "u-carol@test/prefs");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -175,7 +175,7 @@ test("mcp write face: successful note/handoff writes notify the scheduler; failu
     assert.deepEqual(calls, [["u-alice", "default"], ["u-alice", "default"]], "two successful writes notified, refused one not");
     root.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -205,7 +205,7 @@ test("u-root debounce: write-triggered distill ready in 60s, d-root keeps the 5m
     await fx.sched.drain();
     assert.equal(sidecar.calls.filter((c) => String(c.url).endsWith("/distill")).filter((c) => String((c.body as { scope?: string })?.scope ?? "").startsWith("d-pkD")).length, 0, "d-root still inside its 5min debounce");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -240,7 +240,7 @@ test("disk discovery: a root never touched since boot still distills (lazy-roots
     assert.ok(sidecar.calls.some((c) => String(c.url).endsWith("/distill")), "discovered root distilled despite empty live map");
     root.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -288,7 +288,7 @@ test("patrol-echo dedup: a new L2 with the same 16-char title prefix supersedes 
     assert.ok(cAll.some((x) => x.id === "exp_other"), "unrelated page still reachable by its own terms");
     root.db.close();
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -324,7 +324,7 @@ test("u-root: one engine call per request — a long backlog drains across runs 
     const afterSecond = root.db.getDistillState("default")!.note_cursor;
     assert.ok(afterSecond > afterFirst, "and advances again");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -361,7 +361,7 @@ test("u-root: the daily budget binds DURING the run, not once before it (7.3)", 
     assert.ok((st.gaps ?? 0) >= 1);
     assert.ok(st.note_cursor, "the cursor keeps the work that did land");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -394,7 +394,7 @@ test("u-root: two projects of one owner never both pass the budget gate (7.3 con
     const distillCalls = sidecar.calls.filter((c) => String(c.url).endsWith("/distill"));
     assert.equal(distillCalls.length, 1, `only one project's chunk reached the engine (${distillCalls.length})`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -459,7 +459,7 @@ test("u-root: a truncated extract now holds the cursor and retries instead of si
     assert.equal(distillCalls.length, expectedCalls,
       `expected ${expectedCalls} engine call(s) for ${chunks} chunk(s) at chunk size ${distillChunk()}, saw ${distillCalls.length}`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -492,7 +492,7 @@ test("u-root: a clean run still advances the cursor and books no gap (change 2.3
     assert.equal(st.gaps ?? 0, 0, "no gap recorded");
     assert.equal(fx.tokens.distillBudgetRows("u-clean@test", 7)[0]?.truncated_runs, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -526,7 +526,7 @@ test("u-root: a batch that never stops truncating is stepped over after the gap 
     assert.equal(st.last_error, "extract_truncated_skipped", "the step-over leaves its own error code");
     assert.equal(st.note_cursor, "", "the cursor still does not jump by itself — it is the gap count that bounds the retries");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -563,6 +563,6 @@ test("u-root: a completed chunked run clears a previous failure", async () => {
     assert.equal(st.last_error, null, "跑完一轮就该把旧失败清掉，否则读面永远显示陈旧的故障");
     assert.equal(st.next_attempt_at, 0, "也不该留着 backoff");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

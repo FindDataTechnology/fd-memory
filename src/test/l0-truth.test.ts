@@ -54,7 +54,7 @@ test("capture writes append-only truth and the log is the only source needed", (
     assert.equal(log[1].project, "default");
     assert.ok(typeof log[1].created_at === "string");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -81,7 +81,7 @@ test("index failure does NOT lose the event (truth written first)", () => {
     // Restore and confirm the index can be caught up from the log later.
     root.db.addObservation = realAdd;
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -101,7 +101,7 @@ test("append-only means never rewriting existing lines", () => {
     assert.ok(after[0].startsWith(first[0]), "previous bytes are a prefix — nothing rewritten");
     assert.equal(readLog(root, "default").length, 2);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -121,7 +121,7 @@ test("log is partitioned by month so one file stays bounded", () => {
     const names = logFiles(root, "default").map((f) => f.split("/").pop()).sort();
     assert.deepEqual(names, ["2026-10.jsonl", "2026-11.jsonl"]);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -156,7 +156,7 @@ test("index is rebuildable from the log alone (tasks 0.4)", () => {
       before.map((o) => [o.event, o.summary]),
     );
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -172,6 +172,6 @@ test("replay is idempotent (twice yields the same rows, not double)", () => {
     assert.equal(b.rows, 1);
     assert.equal(root.db.observationsForSession("s-i").length, 1, "not duplicated by replay");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -41,7 +41,7 @@ test("distill pages: kinds round-trip, reindex keeps frontmatter, supersede neve
     const beforeOld = readFileSync(join(root.wikiDir, old), "utf8");
     const beforeFact = readFileSync(join(root.wikiDir, fact), "utf8");
 
-    root.db.db.exec("DELETE FROM pages; DELETE FROM pages_fts;");
+    root.db.db.exec("DELETE FROM pages;"); // PG: pg_trgm GIN 随 pages 行自动维护，没有独立的 pages_fts
     const count = root.db.reindexFromWiki(root.wikiDir);
     assert.ok(count >= 3);
     assert.equal(readFileSync(join(root.wikiDir, old), "utf8"), beforeOld, "superseded page byte-identical");
@@ -56,7 +56,7 @@ test("distill pages: kinds round-trip, reindex keeps frontmatter, supersede neve
     const ops = root.db.recentWrites(10).map((w) => w.op);
     assert.ok(ops.includes("page_write"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -90,7 +90,7 @@ test("mcp reads: mixed-layer project yields layer + sources on L2 rows", async (
     assert.ok(rec.observations.every((o: { layer: string }) => o.layer === "L0"));
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -113,7 +113,7 @@ test("candidates: a page retired in one project must stay visible in another", (
     assert.ok(betaHits.map((c) => c.id).includes("exp_x"),
       `beta 的 exp_x 没有被接替，必须仍是候选；实际 ${JSON.stringify(betaHits.map((c) => c.id))}`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -134,7 +134,7 @@ test("candidates: keyword-ranked top-k, superseded and forgotten never offered",
     assert.ok(!ids.includes("exp_gone"), "forgotten page is not a candidate");
     assert.ok(!ids.includes("exp_billing") || ids.indexOf("exp_billing") > ids.indexOf("exp_dns2"), "billing ranks below dns for a dns query");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -148,7 +148,7 @@ test("budget table: per-root aggregation, daily window, report rows", () => {
     assert.deepEqual(store.distillBudgetUsed("d-packB", "2026-10-23"), { tokens: 0, llm_calls: 0 });
     assert.equal(store.distillBudgetRows("d-packB")[0].tokens, 150);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -224,7 +224,7 @@ test("scheduler: success writes pages, advances cursor, bills budget; second run
     assert.equal(distillCalls().length, 1, "idempotent cursor: no new items, no call");
     assert.equal(embedCalls().length, 1);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -254,7 +254,7 @@ test("scheduler: sidecar failure keeps cursor and backs off; budget exhaustion r
     assert.equal(distillCalls().length, before, "no call when budget exhausted");
     assert.ok((root.db.getDistillState("agentA")?.gaps ?? 0) >= 1, "gap recorded");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -305,7 +305,7 @@ test("d-root: a budget stop is persisted in the ledger, not only logged (11-13 c
     // A different day's row must not inherit it.
     assert.equal(fx.tokens.distillBudgetRows("d-pkPersist").filter((r) => r.day !== day).length, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -365,7 +365,7 @@ test("d-root: the sidecar request budget is configurable and the default does no
     assert.ok(stOk.obs_cursor > 0, "the same slow answer lands under the default budget");
     assert.equal(stOk.last_error, null);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -407,7 +407,7 @@ test("d-root: a truncating batch is held for the next round, not split mid-reque
     assert.match(String(st.last_error), /extract_truncated/, `the hold is named (got ${st.last_error})`);
     assert.equal(st.obs_cursor, 0, "cursor held: the material returns next round");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -479,7 +479,7 @@ test("d-root: the batch is bounded per call and the run resumes from the cursor 
     assert.equal(sidecar.calls.filter((c) => String(c.url).endsWith("/distill")).length, before + 1);
     assert.equal(sent, 30, `a non-positive value falls back to the default, not to 0 (sent ${sent})`);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -528,7 +528,7 @@ test("d-root: the budget binds BETWEEN calls, not once per run (11-12 production
     assert.equal(st.obs_cursor, 0, "cursors are kept: the material comes back after the cap resets");
     assert.ok((st.gaps ?? 0) >= 1);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -558,7 +558,7 @@ test("scheduler: gates — no URL or not enabled means notify/drain are inert", 
     fxOff.sched.notifyCapture("u-alice", "cell", [{ event: "session-end" }]);
     assert.equal(fxOff.sched.pendingCount(), 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -608,7 +608,7 @@ test("visibility: GET /memory filters by scope/layer for persons only; forget is
     assert.equal(distillCandidates(root, ["cluster-42"], "集群排障").length, 0);
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -640,7 +640,7 @@ test("scheduler tuning (day-1 production): fallback needs budget headroom — ex
     assert.ok(fx2.sched.pendingCount() >= 0); // drain ran without calling sidecar (debounce guards)
     assert.equal(sidecar.calls.length, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -688,7 +688,7 @@ test("platform-seam lane: platform token reads/forgets a named rootKey; agents r
     assert.ok(root.db.recentWrites(10).some((w) => w.op === "forget" && w.principal.startsWith("platform:")));
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -719,7 +719,7 @@ test("candidate scoring: search_keys carries its x2 weight, and legacy pages sti
     assert.ok(legacy, "legacy page is a candidate");
     assert.deepEqual(legacy!.search_keys, ["旧词"], "body-line fallback feeds the x2 tier");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -765,7 +765,7 @@ test("d-root: a truncated single-batch run holds the cursor instead of advancing
     assert.ok(calls.slice(1).every((c) => c.items < 6), "the retry halves are smaller than the original batch");
     assert.equal(tokens.distillBudgetRows("d-big", 7)[0]?.truncated_runs, 1, "booked as truncated");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -816,7 +816,7 @@ test("d-root: a held batch is attempted again within 30 minutes (hold must not s
     await sched.drain();
     assert.equal(calls.length, 2, "扣住后 30 分钟内必须有二次尝试，否则材料永久滞留");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -858,6 +858,6 @@ test("Fix D: a 200-with-engine-errors run accumulates breaker failures (never re
     assert.equal(snap.fail_count, 3);
     assert.equal(snap.open, true, "the breaker opened after the threshold");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

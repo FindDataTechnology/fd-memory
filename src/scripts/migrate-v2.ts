@@ -19,9 +19,8 @@
 // usage: node dist/scripts/migrate-v2.js [--data <dir>] [--dry-run]
 
 import { existsSync, renameSync, readdirSync, mkdirSync } from "node:fs";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { DatabaseSync } from "node:sqlite";
 import { TokenStore } from "../auth.js";
 import { StoreRoot } from "../store.js";
 
@@ -38,10 +37,13 @@ function v1RootKey(ns: string): string {
   return "d-" + parts[0] + "--" + (parts[1] ?? "default");
 }
 
-function carryOver(oldDbPath: string, root: StoreRoot, project: string): { obs: number; handoffs: number } {
-  if (!existsSync(oldDbPath)) return { obs: 0, handoffs: 0 };
-  const old = new DatabaseSync(oldDbPath, { readOnly: true });
-  try {
+function carryOver(dataDir: string, oldRootKey: string, root: StoreRoot, project: string): { obs: number; handoffs: number } {
+  // PG-only（2026-12-19）：老的「v1 root」不再是一个 memory.sqlite 文件——它是
+  // 旧 rootKey 自己的 PG schema。所以 carryOver 从旧 root 的 StoreRoot 上读
+  // （旧 root 目录存在才继续；否则当作没有可搬的数据，与旧行为一致）。
+  if (!existsSync(join(dataDir, "owners", oldRootKey))) return { obs: 0, handoffs: 0 };
+  const old = new StoreRoot(dataDir, oldRootKey).db.db;
+  {
     const obs = old
       .prepare("SELECT session_id, agent, event, tool, summary, created_at FROM observations ORDER BY id")
       .all() as Array<{ session_id: string; agent: string; event: string; tool: string | null; summary: string; created_at: string }>;
@@ -75,8 +77,6 @@ function carryOver(oldDbPath: string, root: StoreRoot, project: string): { obs: 
       root.db.claimHookEvent(String(d.ingest_key), String(d.session_id), String(d.event), String(d.seen_at));
     }
     return { obs: obs.length, handoffs: handoffs.length };
-  } finally {
-    old.close();
   }
 }
 
@@ -112,7 +112,7 @@ function migrateNamespace(dataDir: string, dryRun: boolean, plan: Plan): void {
   if (dryRun) return;
   const root = new StoreRoot(dataDir, plan.rootKey);
   const count = root.db.reindexFromWiki(root.wikiDir);
-  const carried = carryOver(join(plan.oldRoot, "db", "memory.sqlite"), root, plan.project);
+  const carried = carryOver(dataDir, basename(plan.oldRoot), root, plan.project);
   console.log(`  reindexed ${count} pages; carried ${carried.obs} observations, ${carried.handoffs} handoffs`);
   const backup = plan.oldRoot + ".v1-backup";
   if (!existsSync(backup)) renameSync(plan.oldRoot, backup);

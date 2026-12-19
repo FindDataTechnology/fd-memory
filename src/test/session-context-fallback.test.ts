@@ -62,7 +62,7 @@ test("reads index pages from disk and renders the documented line format", () =>
     assert.match(out, /- 〔feedback·zcode〕纪律乙/);
   } finally {
     if (saved === undefined) delete process.env.FD_MEMORY_DATA; else process.env.FD_MEMORY_DATA = saved;
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -76,7 +76,7 @@ test("says it is degraded, so a thin injection never looks like a healthy one", 
     assert.match(out, /服务恢复后本行消失/, "must explain that the marker is temporary");
   } finally {
     if (saved === undefined) delete process.env.FD_MEMORY_DATA; else process.env.FD_MEMORY_DATA = saved;
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -93,7 +93,7 @@ test("honours the character budget (this text rides every system prompt)", () =>
     assert.ok(out.length > 200, `budget so tight nothing came through: ${out.length}`);
   } finally {
     if (saved === undefined) delete process.env.FD_MEMORY_DATA; else process.env.FD_MEMORY_DATA = saved;
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -141,7 +141,7 @@ test("a diagnostic call does not record an injection (probes must not mutate)", 
   } finally {
     if (savedData === undefined) delete process.env.FD_MEMORY_DATA; else process.env.FD_MEMORY_DATA = savedData;
     if (savedHome === undefined) delete process.env.YONGYI_HOME; else process.env.YONGYI_HOME = savedHome;
-    rmSync(data, { recursive: true, force: true });
-    rmSync(home, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

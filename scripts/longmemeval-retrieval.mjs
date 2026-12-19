@@ -30,7 +30,7 @@ import { join } from "node:path";
 import { createHash } from "node:crypto";
 import { StoreRoot } from "../dist/store.js";
 import { newPage } from "../dist/okf.js";
-import { normalizeQuestion, ftsOrExpression } from "../dist/longmemeval.js";
+import { normalizeQuestion, ftsOrExpression, queryTerms } from "../dist/longmemeval.js";
 
 const HF_DATASET = "xiaowu0162/longmemeval-cleaned";
 const DATASET_FILES = {
@@ -111,18 +111,22 @@ function writeHaystack(root, project, q) {
   return { qid, pathById };
 }
 
-// Query one question's own store. `searchPages` quotes the sentence, so we go
-// through the FTS index directly with a token-OR expression.
+// Query one question's own store. SQLite 时代走 pages_fts MATCH（token-OR +
+// bm25 rank）；PG 没有 fts5 / rank：等价形态是「任一 term 出现在 title 或
+// body」的 ILIKE OR，先按命中 term 数降序（bm25 的粗等价），再按 updated_at
+// 降序截 k。`searchPages` 仍不用，因为它把整句当一个短语。
 function retrieveWithin(root, project, question, k) {
-  const expr = ftsOrExpression(question);
-  if (!expr) return [];
+  const terms = queryTerms(question);
+  if (!terms.length) return [];
+  const pats = terms.map((t) => `%${t}%`);
+  const orClause = pats.map(() => "(title ILIKE ? OR body ILIKE ?)").join(" OR ");
+  const hitScore = pats.map(() => "(CASE WHEN title ILIKE ? OR body ILIKE ? THEN 1 ELSE 0 END)").join(" + ");
   try {
     return root.db.db
       .prepare(
-        `SELECT f.path AS path FROM pages_fts f JOIN pages p ON p.path = f.path
-         WHERE pages_fts MATCH ? AND p.project = ? ORDER BY rank LIMIT ?`,
+        `SELECT path FROM pages WHERE project = ? AND (${orClause}) ORDER BY (${hitScore}) DESC, updated_at DESC LIMIT ?`,
       )
-      .all(expr, project, k)
+      .all(project, ...pats.flatMap((p) => [p, p]), ...pats.flatMap((p) => [p, p]), k)
       .map((r) => r.path);
   } catch {
     return [];

@@ -11,7 +11,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { RootDb } from "../db.js";
-import { DatabaseSync } from "node:sqlite";
 import { rootDbFor, hasPg } from "./pg-helpers.js";
 
 function tmpDb(): { dir: string; path: string } {
@@ -19,13 +18,16 @@ function tmpDb(): { dir: string; path: string } {
   return { dir, path: join(dir, "m.sqlite") };
 }
 
-test("fresh DB: pages_fts is external content over pages and rowids align", () => {
+test("fresh DB: pg_trgm GIN indexes over pages serve recall and page count is consistent", () => {
   const { dir, path } = tmpDb();
   try {
     const db = rootDbFor(path);
-    const sql = (db.db.prepare("SELECT sql FROM sqlite_master WHERE name='pages_fts' AND type='table'").get() as { sql: string }).sql;
-    assert.match(sql, /content\s*=\s*'pages'/, "content table declared");
-    assert.match(sql, /content_rowid\s*=\s*'rowid'/, "content rowid declared");
+    // PG 上检索索引不是 fts5 虚表：pg_trgm 的 GIN 索引挂在 pages 自己的
+    // title/body 上（见 src/pg-schema.sql 的 pages_title_trgm / pages_body_trgm）。
+    const idx = (db.db
+      .prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname IN ('pages_title_trgm','pages_body_trgm')")
+      .all() as Array<{ name: string }>).map((r) => r.name).sort();
+    assert.deepEqual(idx, ["pages_body_trgm", "pages_title_trgm"], "trigram GIN indexes declared");
 
     for (let i = 0; i < 25; i++) {
       db.indexPage("default", `default/notes/n${i}.md`, "note", `标题${i}`, `正文第${i}号 alpha${i}`);
@@ -33,10 +35,10 @@ test("fresh DB: pages_fts is external content over pages and rowids align", () =
     assert.deepEqual(db.ftsRowidAligned(), { pages: 25, aligned: 25, ok: true });
 
     const hits = db.searchPages("正文第7号");
-    assert.ok(hits.some((h) => h.path.endsWith("n7.md")), "trigram substring recall intact after external-content migration");
+    assert.ok(hits.some((h) => h.path.endsWith("n7.md")), "trigram substring recall intact (ILIKE over pg_trgm)");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -53,7 +55,7 @@ test("rewriting a page point-deletes the old index entry (no stale FTS rows)", (
     assert.deepEqual(db.ftsRowidAligned(), { pages: 1, aligned: 1, ok: true }, "page count and FTS rows stay consistent");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -68,31 +70,30 @@ test("deleting a page removes its index row (row counts stay equal)", () => {
     assert.equal(db.searchPages("甲正文").length, 0, "deleted page's tokens are gone");
     db.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
-test("Fix B: an empty external-content pages_fts (crash between CREATE and INSERT) self-heals on reopen", () => {
+test("Fix B (PG 形态): a dropped trgm index self-heals on reopen", () => {
+  // SQLite 的 Fix B 治的是「空的外部内容 fts 表」；PG 没有这张表，对应的
+  // 「检索索引丢了」形态是 pages_body_trgm 被删。applySchema 每次打开都按
+  // pg-schema.sql 全量 IF NOT EXISTS 应用，所以重开即自愈。
   const { dir, path } = tmpDb();
   try {
     const db = rootDbFor(path);
     for (let i = 0; i < 5; i++) db.indexPage("default", `default/notes/h${i}.md`, "note", `标题${i}`, `正文内容${i}`);
+    db.db.exec("DROP INDEX pages_body_trgm");
+    const gone = db.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'pages_body_trgm'").get();
+    assert.equal(gone, undefined, "precondition: the trigram index is gone");
     db.db.close();
 
-    // Simulate the half-finished migration: external-content table exists but
-    // the row population never ran.
-    const raw = new DatabaseSync(path);
-    raw.exec("DROP TABLE pages_fts");
-    raw.exec("CREATE VIRTUAL TABLE pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid')");
-    const empty = Number((raw.prepare("SELECT COUNT(*) AS n FROM pages_fts_docsize").get() as { n: number }).n);
-    raw.close();
-    assert.equal(empty, 0, "precondition: the index is empty");
-
-    const healed = rootDbFor(path); // ensureFtsIntegrity rebuilds from pages
-    assert.deepEqual(healed.ftsRowidAligned(), { pages: 5, aligned: 5, ok: true }, "reopen repaired the index");
+    const healed = rootDbFor(path); // applySchema 重建
+    const back = healed.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'pages_body_trgm'").get();
+    assert.ok(back, "reopen recreated the trigram index");
+    assert.deepEqual(healed.ftsRowidAligned(), { pages: 5, aligned: 5, ok: true }, "page count consistent after reopen");
     assert.ok(healed.searchPages("正文内容3").length > 0, "search works again after self-heal");
     healed.db.close();
   } finally {
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

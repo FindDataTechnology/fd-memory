@@ -84,6 +84,6 @@ test("MCP feed face: read tools only, and the visible set is the slice", async (
     assert.ok(write.body?.error || write.body?.result?.isError, "write tool must be unknown/error on the feed face");
   } finally {
     (service as any).server?.close?.();
-    rmSync(dataDir, { recursive: true, force: true });
+    rmSync(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

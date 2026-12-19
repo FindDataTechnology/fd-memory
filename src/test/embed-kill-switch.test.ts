@@ -66,7 +66,7 @@ test("hybridCandidates never calls embed when the lane is disabled", async () =>
       if (saved === undefined) delete process.env.FD_MEMORY_EMBED; else process.env.FD_MEMORY_EMBED = saved;
     }
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -89,7 +89,7 @@ test("…and the same seam DOES call embed when the lane is enabled", async () =
       if (saved !== undefined) process.env.FD_MEMORY_EMBED = saved;
     }
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -118,6 +118,6 @@ test("the scheduler honours the same switch through its own opts.env", async () 
       assert.equal(calls, 0, "scheduler embed must be inert under FD_MEMORY_EMBED=off");
     }
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

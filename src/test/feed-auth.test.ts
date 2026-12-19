@@ -22,7 +22,7 @@ test("feed key 的 allows 恒 false", () => {
     assert.equal(store.allows(scope.tokenId, "d/pack1/agent1", "r"), false);
     assert.equal(store.allows(scope.tokenId, "d/pack1", "r"), false);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -35,7 +35,7 @@ test("mint feed 不写 grant 行", () => {
     const grants = store.grantsFor(scope.tokenId);
     assert.equal(grants.length, 0);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -50,7 +50,7 @@ test("feed id 不复用", () => {
     assert.notEqual(f1.token, f2.token);
     assert.notEqual(f1.tokenId, f2.tokenId);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -73,7 +73,7 @@ test("rotate 换 token_id 但 id/slice 不变", () => {
     const newScope = store.verify(rotated.token)!;
     assert.equal(newScope.kind, "feed");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -90,7 +90,7 @@ test("noteRead 累加计数", () => {
     assert.equal(after.read_count, 1);
     assert.ok(after.last_used_at !== null);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -108,7 +108,7 @@ test("createFeed: 无权使用源 root 被拒", () => {
       assert.ok(e.message.includes("无权使用"));
     }
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -123,7 +123,7 @@ test("createFeed: 绑定的 d/ root 可建", () => {
     assert.ok(feed.id);
     assert.ok(feed.token);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -137,7 +137,7 @@ test("createFeed: 记录里归一化的 source_root 可直接复用", () => {
     assert.equal(stored, "u-testuser", "stored root key is the safeSegment form");
     assert.equal(store.canUseRoot("u/testuser", stored), true, "the stored form must still validate");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -156,7 +156,7 @@ test("listFeeds: 仅列本人根族的所有入口，不含 key", () => {
       assert.ok("token_id" in f);
     }
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -174,7 +174,7 @@ test("updateFeed: 改 label 和 slice", () => {
     assert.ok(updated.slice_json.includes("L1"));
     assert.ok(updated.slice_json.includes("200"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -193,7 +193,7 @@ test("deleteFeed: 删除 feed 并清理 token", () => {
     const scope = store.verify(feed.token);
     assert.equal(scope, null);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -212,6 +212,6 @@ test("disableFeed/enableFeed: 禁用/启用", () => {
     f = store.getFeed(feed.id, "u/testuser")!;
     assert.equal(f.disabled_at, null);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

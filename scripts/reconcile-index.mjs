@@ -41,7 +41,10 @@ const require = createRequire(import.meta.url);
 // disagree with production about a schema detail.
 const { RootDb } = require("../dist/db.js");
 const { readPageFile } = require("../dist/okf.js");
-const { DatabaseSync } = require("node:sqlite");
+// PG-only（2026-12-19）：索引在 Postgres 里，schema 名与连接串必须与
+// StoreRoot 同一套派生规则（rootSchemaName / pgUrlFor），否则脚本读的是
+// 另一个空 schema。
+const { rootSchemaName, pgUrlFor } = require("../dist/store.js");
 
 const { values } = parseArgs({
   options: {
@@ -56,7 +59,6 @@ const { values } = parseArgs({
 const dataDir = values.data ?? join(homedir(), "Library", "Application Support", "fd-memory");
 const ownerDir = join(dataDir, "owners", values.root);
 const wikiDir = join(ownerDir, "wiki");
-const dbPath = join(ownerDir, "db", "memory.sqlite");
 
 // Must track reindexFromWiki's walk exactly, or this and a real reindex would
 // disagree about what "the wiki" means.
@@ -118,8 +120,7 @@ if (!wikiIsDir) {
   process.exit(2);
 }
 
-const db = new RootDb(dbPath);
-db.db.exec("PRAGMA busy_timeout = 30000");
+const db = new RootDb(pgUrlFor(values.root), { schema: rootSchemaName(dataDir, values.root) });
 const files = walk(wikiDir, []);
 const indexed = new Set(db.db.prepare("SELECT path FROM pages").all().map((r) => r.path));
 

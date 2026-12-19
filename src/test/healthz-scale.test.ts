@@ -34,6 +34,6 @@ test("/healthz exposes storage-scale and write-health fields", async () => {
     assert.equal(typeof body.event_loop_max_ms, "number");
   } finally {
     await new Promise<void>((r) => server.close(() => r()));
-    rmSync(dir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

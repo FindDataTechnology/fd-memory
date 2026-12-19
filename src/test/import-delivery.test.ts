@@ -51,7 +51,7 @@ test("delivery appends a block and leaves user prose byte-identical", () => {
     assert.ok(after.includes(DELIVER_BEGIN));
     assert.ok(after.includes("以后都用 PG"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -73,7 +73,7 @@ test("repeated delivery is idempotent (no duplicate entries)", () => {
     assert.equal(readFileSync(file, "utf8"), bytes1);
     assert.equal(bytes1.split("记忆一").length - 1, 1, "exactly one occurrence");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -92,7 +92,7 @@ test("only the requested project's memories are delivered", () => {
     assert.ok(body.includes("p1 的秘密"));
     assert.ok(!body.includes("p2 的秘密"), "other projects never leak across");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -112,7 +112,7 @@ test("capacity limit is stated in the block, not silently dropped", () => {
     assert.ok(res.omitted > 0, `some entries were omitted (got omitted=${res.omitted})`);
     assert.ok(readFileSync(file, "utf8").includes(`已省略 ${res.omitted} 条`));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -139,7 +139,7 @@ test("delivery never touches the harness conversation store", () => {
     assert.equal(sha(transcript), tHash, "transcript untouched");
     assert.equal(sha(dbFile), dHash, "store untouched");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -161,7 +161,7 @@ test("turn-off restores the file and keeps memories", () => {
     // Memories survive a disconnect.
     assert.ok(root.db.recentObservations(10, ["default"]).some((o) => o.summary.includes("留下的记忆")));
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -176,7 +176,7 @@ test("missing target file fails loudly instead of inventing one", () => {
     );
     assert.ok(!existsSync(file), "no file was created");
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -204,7 +204,7 @@ test("empty selection removes a previously written block", () => {
     assert.equal(res.action, "noop");
     assert.equal(readFileSync(file, "utf8"), USER_PROSE);
   } finally {
-    rmSync(data, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 

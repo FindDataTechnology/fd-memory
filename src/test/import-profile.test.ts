@@ -80,8 +80,8 @@ test("estimate plans without stamping the ledger (refusal leaves no state)", () 
     planClaudeImport(root, { projectsDir: src, stamp: true });
     assert.ok(existsSync(join(root.rootDir, "import", "claude-code.sources.json")));
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -97,8 +97,8 @@ test("a plan-only stamp does not suppress the real run (dry-run poison regressio
     const res = await runClaudeImport(root, "default", { projectsDir: src, batchPauseMs: 0 });
     assert.equal(res.written, 3, "light rules still write their 3 hits after a plan-only stamp");
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -111,8 +111,8 @@ test("full profile confirmed in-process writes every turn", async () => {
     assert.equal(res.written, 4, "plain chatter lands too");
     assert.equal(root.db.observationsForSession("s1").length, 4);
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -132,8 +132,8 @@ test("CLI: --profile full without --yes refuses with an estimate and writes noth
     assert.equal(root.db.observationsForSession("s1").length, 0, "nothing written");
     assert.ok(!existsSync(join(root.rootDir, "import", "claude-code.cursor.json")));
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -153,8 +153,8 @@ test("CLI: --profile full --yes executes", () => {
     const cursor = JSON.parse(readFileSync(join(root.rootDir, "import", "claude-code.cursor.json"), "utf8"));
     assert.equal(cursor.keys.length, 4);
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -170,7 +170,7 @@ test("CLI: invalid profile is a usage error, not a run", () => {
     assert.equal(r.status, 2);
     assert.ok((r.stderr ?? "").includes("--profile must be light"));
   } finally {
-    rmSync(data, { recursive: true, force: true });
-    rmSync(src, { recursive: true, force: true });
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(src, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

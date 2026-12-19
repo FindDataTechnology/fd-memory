@@ -34,7 +34,7 @@ test("append then read round-trips, in order", () => {
     assert.equal(got.length, 3);
     assert.deepEqual(got.map((g) => (g.event as { title: string }).title), ["e0", "e1", "e2"]);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -50,7 +50,7 @@ test("a torn final line is skipped, not fatal", () => {
     const got = spoolRead(home);
     assert.equal(got.length, 2, `torn line must be skipped, saw ${got.length}`);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -66,7 +66,7 @@ test("rewrite keeps only the survivors", () => {
     assert.equal(after.length, 3);
     assert.deepEqual(after.map((a) => (a.event as { title: string }).title), ["e1", "e3", "e4"]);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -77,7 +77,7 @@ test("rewrite to an empty survivor list empties the spool", () => {
     spoolRewrite(home, []);
     assert.equal(spoolRead(home).length, 0, "everything delivered ⇒ spool is empty, not stale");
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -100,7 +100,7 @@ test("the spool is bounded — it compacts instead of growing forever", () => {
     const size = readFileSync(file, "utf8").split("\n").filter(Boolean).length;
     assert.ok(size <= 5000, `spool should be bounded, saw ${size} lines`);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -133,7 +133,7 @@ test("replay treats 429 as 'wait', not as 'undeliverable'", async () => {
   } finally {
     if (savedHome === undefined) delete process.env.YONGYI_HOME; else process.env.YONGYI_HOME = savedHome;
     if (savedPace === undefined) delete process.env.YONGYI_REPLAY_PACE_MS; else process.env.YONGYI_REPLAY_PACE_MS = savedPace;
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -162,7 +162,7 @@ test("compaction keeps turn_outcome and evicts tool_call first", () => {
     assert.ok(kept.length <= 5000, `must stay bounded, saw ${kept.length}`);
     assert.equal((signals[0].event as { title: string }).title, "stop · session");
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -185,7 +185,7 @@ test("spoolCapacity reports the budget that will trip first", () => {
     assert.ok(some.pct > 0 && some.pct < 100, `partial fill must read as partial, saw ${some.pct}`);
     assert.match(some.summary, /100 entries/, `summary must name the count:\n${some.summary}`);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
 
@@ -210,6 +210,6 @@ test("bash tool_calls are not spooled; everything else is", () => {
     assert.equal(spoolAppend(home, mk("turn_outcome", "stop · x") as never), true);
     assert.equal(spoolRead(home).length, 1);
   } finally {
-    rmSync(home, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

@@ -37,11 +37,13 @@ function tmp() { return mkdtempSync(join(tmpdir(), "fdm-variants-")); }
 test("storage variants are distinguishable backends", async () => {
   const data = tmp();
   try {
-    // pg-shared: 与 pg-local 同一后端（PG 的并发由 MVCC 负责，无额外 pragma）
+    // pg-shared: 与 pg-local 同一后端（PG 的并发由 MVCC 负责，无额外 pragma）。
+    // SQLite 时代这里断言 PRAGMA journal_mode=wal；PG 没有 journal_mode，
+    // 对应的「后端确实是 Postgres」证明是连上了一个真 PG server。
     const shared = new PgSharedStoragePlugin(cfg(data));
     await shared.initialize(cfg(data));
-    const mode = shared.root().db.db.prepare("PRAGMA journal_mode").get() as {journal_mode: string};
-    assert.equal(String(mode.journal_mode).toLowerCase(), "wal");
+    const ver = shared.root().db.db.prepare("SHOW server_version_num").get() as Record<string, string>;
+    assert.ok(Number(Object.values(ver)[0]) >= 140000, `pg-shared must be a real Postgres, got ${JSON.stringify(ver)}`);
 
     // append-only-log: writes go to JSONL, not into StoreRoot markdown
     const append = new AppendOnlyLogStoragePlugin(cfg(data));

@@ -19,7 +19,7 @@ function makeRoot(): StoreRoot {
 
 test.after(() => {
   // tmpdirs are per-test; node cleans /tmp — nothing to do, kept for symmetry.
-  rmSync(join(tmpdir(), "fdm-vec-"), { recursive: true, force: true });
+  rmSync(join(tmpdir(), "fdm-vec-"), { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 test("setPageVector refuses an unnamed model (it could never match a query)", () => {

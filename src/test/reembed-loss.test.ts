@@ -18,7 +18,7 @@ import { __resetEmbedGate } from "../embed-gate.js";
 
 const dirs: string[] = [];
 afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true });
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 });
 
 // A fake embed lane: batch N (0-based) fails, later batches succeed.

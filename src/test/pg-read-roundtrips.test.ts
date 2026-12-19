@@ -24,7 +24,7 @@ const PG_URL = process.env.FD_MEMORY_PG_URL;
 const skip = PG_URL ? false : "FD_MEMORY_PG_URL 未设置（判不出，不当作通过）";
 
 const dirs: string[] = [];
-afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true }); });
+afterEach(() => { while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); });
 
 function rootWithPages(n: number): StoreRoot {
   const d = mkdtempSync(join(tmpdir(), "fdm-rtt-"));
