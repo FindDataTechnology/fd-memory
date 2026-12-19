@@ -35,8 +35,8 @@ export interface StoragePlugin extends MemoryPlugin {
 }
 
 /** Base: wraps StoreRoot. Subclasses that change persistence override write/read. */
-export class SqliteLocalStoragePlugin implements StoragePlugin {
-  readonly name = pluginKey("storage", "sqlite-local");
+export class PgLocalStoragePlugin implements StoragePlugin {
+  readonly name = pluginKey("storage", "pg-local");
   readonly version = "1.0.0";
   readonly type = "storage" as const;
 
@@ -99,15 +99,16 @@ export class SqliteLocalStoragePlugin implements StoragePlugin {
   }
 }
 
-/** Multi-process deployment: WAL + longer busy timeout, same truth format. */
-export class SqliteSharedStoragePlugin extends SqliteLocalStoragePlugin {
-  override readonly name = pluginKey("storage", "sqlite-shared");
-
-  protected override openRoot(key: string): StoreRoot {
-    const root = new StoreRoot(this.config!.dataDir, key);
-    root.db.db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=10000;");
-    return root;
-  }
+/**
+ * 多进程部署。
+ *
+ * SQLite 时代这个变体的全部差别是「WAL + 更长的 busy_timeout」——因为 SQLite
+ * 是单写者，多进程必须靠这两个 pragma 才不打架。Postgres 的并发由 MVCC 与行锁
+ * 负责，**没有对应的 pragma 要设**，所以这个变体现在只是「同一个 PG 后端」的
+ * 显式名字：保留 preset 里的 id（它是公开契约），但不再假装有额外开关。
+ */
+export class PgSharedStoragePlugin extends PgLocalStoragePlugin {
+  override readonly name = pluginKey("storage", "pg-shared");
 }
 
 /**
@@ -116,7 +117,7 @@ export class SqliteSharedStoragePlugin extends SqliteLocalStoragePlugin {
  * SQLite index is dropped entirely — this backend exists for episodic trace
  * where immutability matters more than query speed.
  */
-export class AppendOnlyLogStoragePlugin extends SqliteLocalStoragePlugin {
+export class AppendOnlyLogStoragePlugin extends PgLocalStoragePlugin {
   override readonly name = pluginKey("storage", "append-only-log");
 
   private logPath(): string {
@@ -175,7 +176,7 @@ export class AppendOnlyLogStoragePlugin extends SqliteLocalStoragePlugin {
  * so the write refuses when no embedder is configured rather than silently
  * producing unreachable rows).
  */
-export class VectorAnnStoragePlugin extends SqliteLocalStoragePlugin {
+export class VectorAnnStoragePlugin extends PgLocalStoragePlugin {
   override readonly name = pluginKey("storage", "vector-ann");
   private embed: EmbedRt | null = null;
 
@@ -203,7 +204,7 @@ export class VectorAnnStoragePlugin extends SqliteLocalStoragePlugin {
  * through the existing page_links machinery, and exposes neighbors/subgraph as
  * the storage's own read face (the graph is the product, not a by-product).
  */
-export class GraphDbStoragePlugin extends SqliteLocalStoragePlugin {
+export class GraphDbStoragePlugin extends PgLocalStoragePlugin {
   override readonly name = pluginKey("storage", "graph-db");
 
   neighbors(rel: string): ReturnType<StoreRoot["db"]["readPageNeighbors"]> {

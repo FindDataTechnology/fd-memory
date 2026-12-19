@@ -8,8 +8,8 @@ import type { PluginConfig } from "../plugins.js";
 import {
   AppendOnlyLogStoragePlugin,
   GraphDbStoragePlugin,
-  SqliteLocalStoragePlugin,
-  SqliteSharedStoragePlugin,
+  PgLocalStoragePlugin,
+  PgSharedStoragePlugin,
   VectorAnnStoragePlugin,
 } from "../plugins/storage-variants.js";
 import {
@@ -37,8 +37,8 @@ function tmp() { return mkdtempSync(join(tmpdir(), "fdm-variants-")); }
 test("storage variants are distinguishable backends", async () => {
   const data = tmp();
   try {
-    // sqlite-shared: WAL actually enabled
-    const shared = new SqliteSharedStoragePlugin(cfg(data));
+    // pg-shared: 与 pg-local 同一后端（PG 的并发由 MVCC 负责，无额外 pragma）
+    const shared = new PgSharedStoragePlugin(cfg(data));
     await shared.initialize(cfg(data));
     const mode = shared.root().db.db.prepare("PRAGMA journal_mode").get() as {journal_mode: string};
     assert.equal(String(mode.journal_mode).toLowerCase(), "wal");
@@ -83,7 +83,7 @@ test("storage variants are distinguishable backends", async () => {
     assert.ok(graph.subgraph("default/notes/entity-a.md", 1).length >= 1);
 
     // sqlite-local baseline still separate from append-only truth
-    const plain = new SqliteLocalStoragePlugin(cfg(data));
+    const plain = new PgLocalStoragePlugin(cfg(data));
     await plain.initialize(cfg(data));
     assert.equal(plain.readByRel(rel), undefined); // JSONL pages don't leak into markdown store
   } finally {

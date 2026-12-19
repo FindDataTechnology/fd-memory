@@ -39,23 +39,23 @@ test("plugin types are the seven closed capability classes", () => {
 });
 
 test("pluginKey accepts short or full ids", () => {
-  assert.equal(pluginKey("storage", "sqlite-local"), "storage:sqlite-local");
-  assert.equal(pluginKey("storage", "storage:sqlite-local"), "storage:sqlite-local");
+  assert.equal(pluginKey("storage", "pg-local"), "storage:pg-local");
+  assert.equal(pluginKey("storage", "storage:pg-local"), "storage:pg-local");
 });
 
 test("registry registers, filters and rejects duplicates", () => {
   const registry = new PluginRegistry();
-  const storage = new FakePlugin("storage:sqlite-local", "storage");
+  const storage = new FakePlugin("storage:pg-local", "storage");
   const retrieval = new FakePlugin("retrieval:hybrid-fts-vector", "retrieval");
   registry.register(storage);
   registry.register(retrieval);
   registry.register(storage); // idempotent same instance
 
-  assert.equal(registry.get("storage", "sqlite-local"), storage);
-  assert.equal(registry.get("storage", "storage:sqlite-local"), storage);
+  assert.equal(registry.get("storage", "pg-local"), storage);
+  assert.equal(registry.get("storage", "storage:pg-local"), storage);
   assert.deepEqual(registry.list("storage"), [storage]);
   assert.equal(registry.list().length, 2);
-  assert.throws(() => registry.register(new FakePlugin("sqlite-local", "storage")), /duplicate plugin/);
+  assert.throws(() => registry.register(new FakePlugin("pg-local", "storage")), /duplicate plugin/);
 });
 
 test("registry rejects unknown plugin type", () => {

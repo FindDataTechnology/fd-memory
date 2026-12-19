@@ -5,8 +5,10 @@
 // (pack members + the shared area), so every read face takes a project set
 // and observations carry the project they landed in.
 
-import { DatabaseSync } from "node:sqlite";
+import { PgClient } from "./pg-sync.js";
 import { readdirSync, statSync, mkdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname as dirName, join as joinPath } from "node:path";
 import { join, dirname, sep } from "node:path";
 import { createHash } from "node:crypto";
 import { readPageFile } from "./okf.js";
@@ -116,12 +118,14 @@ function metadataFilterSql(filter: PageFilter | undefined, column: string): { cl
   let clause = "";
   const args: SqlArg[] = [];
   for (const [key, value] of Object.entries(meta)) {
-    const path = `'$.${key.replace(/'/g, "''")}'`;
+    const keyLit = `'${key.replace(/'/g, "''")}'`;
     if (Array.isArray(value)) {
-      clause += ` AND EXISTS (SELECT 1 FROM json_each(json_extract(${column}, ${path})) je WHERE je.value IN (SELECT value FROM json_each(?)))`;
+      // SQLite 的 json_each 在 PG 上是 jsonb_array_elements_text；两处都要展开，
+      // 所以 EXISTS 里对列与参数各展开一次（语义与 json_each IN json_each 等价）。
+      clause += ` AND EXISTS (SELECT 1 FROM jsonb_array_elements_text((${column})::jsonb -> ${keyLit}) je WHERE je.value IN (SELECT * FROM jsonb_array_elements_text(?::jsonb)))`;
       args.push(JSON.stringify(value));
     } else {
-      clause += ` AND json_extract(${column}, ${path}) = ?`;
+      clause += ` AND ((${column})::jsonb ->> ${keyLit}) = ?`;
       args.push(bindable(value));
     }
   }
@@ -214,7 +218,7 @@ export function extractLinkEntities(title: string, body: string): LinkEntity[] {
 }
 
 export class RootDb {
-  readonly db: DatabaseSync;
+  readonly db: PgClient;
   private bulkReindexing = false;
 
   /**
@@ -371,9 +375,9 @@ export class RootDb {
     // produced `WHERE  AND ...`, which is a syntax error, not an empty result.
     const proj = projectFilterSql(projects, "project");
     for (const { key, domain } of RootDb.DOMAIN_KEYS) {
-      const path = `'$."${key.replace(/"/g, '""')}"'`;
+      const keyLit = `'${key.replace(/'/g, "''")}'`;
       const row = this.db
-        .prepare(`SELECT COUNT(*) AS n FROM pages WHERE 1=1${proj.clause} AND json_extract(metadata, ${path}) = ?`)
+        .prepare(`SELECT COUNT(*) AS n FROM pages WHERE 1=1${proj.clause} AND ((metadata)::jsonb ->> ${keyLit}) = ?`)
         .get(...(proj.args as never[]), bindable(value)) as { n: number } | undefined;
       const n = Number(row?.n ?? 0);
       if (n > 0) out.push({ key, domain, count: n });
@@ -419,9 +423,9 @@ export class RootDb {
       const projTotal = Number((this.db.prepare("SELECT COUNT(*) AS n FROM pages WHERE project=?").get(project) as { n: number }).n);
       for (const domain of domains) {
         for (const { key } of RootDb.DOMAIN_KEYS.filter((d) => d.domain === domain)) {
-          const path = `'$."${key.replace(/"/g, '""')}"'`;
+          const keyLit = `'${key.replace(/'/g, "''")}'`;
           const filled = Number((this.db
-            .prepare(`SELECT COUNT(*) AS n FROM pages WHERE project=? AND json_extract(metadata, ${path}) IS NOT NULL`)
+            .prepare(`SELECT COUNT(*) AS n FROM pages WHERE project=? AND ((metadata)::jsonb ->> ${keyLit}) IS NOT NULL`)
             .get(project) as { n: number }).n);
           out.push({ key, domain, project, filled, total: projTotal, rate: projTotal > 0 ? filled / projTotal : 0 });
         }
@@ -478,49 +482,33 @@ export class RootDb {
     return { domain, present, missing };
   }
 
-  constructor(readonly dbPath: string, opts: { selfHealFts?: boolean } = {}) {
-    mkdirSync(dirname(dbPath), { recursive: true });
-    this.db = new DatabaseSync(dbPath);
-    // busy_timeout FIRST, before any statement that could need a write lock.
-    // Measured 2026-11-15: with 30 independent processes opening this database
-    // simultaneously, migrate() failed with SQLITE_BUSY and StoreRoot
-    // construction threw — so the session could not even start. The default
-    // (and node:sqlite's) timeout is far too short for multi-process use.
-    this.db.exec("PRAGMA busy_timeout = 15000");
-    // WAL + NORMAL（2026-11-18 事故）：默认是 journal_mode=delete +
-    // synchronous=FULL，每次写事务都要建/删 journal 文件并等磁盘物理落盘。
-    // 库涨到 87MB 后，蒸馏写 page 时这个同步提交能把 Node 的事件循环彻底堵死
-    // —— 实测 healthz 连续超时、进程 CPU 0.5%/RSS 16MB 不忙，sample 停在
-    // sqlite3_step→vdbeCommit→pager_end_transaction→pcache1Truncate。
-    //
-    // WAL 把写从主库解耦（读不阻塞写、写不阻塞读），NORMAL 只保证 WAL 落盘
-    // 而不再每次 fsync 主库——对「单机、进程崩溃可能丢最后几个事务但不会损坏
-    // 库」这个场景是正确取舍。WAL 不能用于网络文件系统；本库固定在本机
-    // Application Support 下，符合前提。
-    this.db.exec("PRAGMA journal_mode = WAL");
-    this.db.exec("PRAGMA synchronous = NORMAL");
-    // Cap the WAL file (2026-11-25). WAL grows to the largest transaction's
-    // working set and then STAYS there: measured the live root at 311MB against
-    // a 767MB main file, never shrinking between runs. Every read of a page
-    // living in the WAL pays a lookup in that 311MB index on the same event
-    // loop, and on a machine already swapping the page faults dominate.
-    // `journal_size_limit` truncates the WAL back to this size the next time it
-    // checkpoints, so the cap costs nothing at steady state and stops the file
-    // from becoming a permanent second copy of the table.
-    this.db.exec("PRAGMA journal_size_limit = 67108864"); // 64MB
-    // NOT setting cache_size/mmap_size here (2026-11-18, tried and reverted).
-    // Hypothesis was that SQLite's default 2MB page cache explained the
-    // "first healthz after a while takes 24s, then 38ms" shape. Measured it:
-    // running the same FTS query with and without `cache_size=-16000` +
-    // `mmap_size=128MB` gave 0.01–0.03s both ways — no difference outside the
-    // noise. The cold read is the OS evicting pages (30% free memory, the
-    // 2961M compressor was active), not SQLite's buffer pool. Left here as a
-    // recorded negative result so the next person does not try it again.
+  /**
+   * @param dbPath **Postgres 连接串**（字段名沿用 dbPath，因为 100+ 处调用方
+   *   与日志都按这个名字读；改名会牵连整仓，而语义已经写在类型上）。
+   */
+  constructor(readonly dbPath: string, opts: { selfHealFts?: boolean; schema?: string } = {}) {
+    this.db = new PgClient(dbPath, opts.schema ?? null);
+    // Postgres 没有 busy_timeout / journal_mode / WAL：
+    //   · 写锁等待由连接参数与语句级 `lock_timeout` 表达，不是 PRAGMA。
+    //   · DDL 幂等性由 schema 里的 `IF NOT EXISTS` 保证（见 src/pg-schema.sql）。
+    //   · 「WAL 把写与读解耦」这条在 PG 上本来就成立（MVCC），不需要开关。
+    // 也就是说：原来那几行 PRAGMA 在 PG 上没有对应物，删掉不是妥协。
+    this.applySchema();
     this.migrate();
-    // Repair a half-finished FTS migration or any later drift. Skipped when the
-    // caller asks for a read-only open (storage-doctor check running alongside a
-    // live writer).
-    if (opts.selfHealFts !== false) this.ensureFtsIntegrity();
+  }
+
+  /**
+   * 应用 PG schema。**每次启动都跑**（全部 IF NOT EXISTS），因为 PG 的
+   * schema 就是数据的一部分：少一张表代码就会在第一次查询时炸，而启动时
+   * 静默跳过才是最难查的那种。
+   */
+  private applySchema(): void {
+    const here = dirName(fileURLToPath(import.meta.url));
+    // dist/ 与 src/ 各有一份（package.json 的 build 不拷贝 .sql，见下方 readCandidates）
+    const candidates = [joinPath(here, "pg-schema.sql"), joinPath(here, "..", "src", "pg-schema.sql")];
+    const file = candidates.find((f) => { try { return statSync(f).isFile(); } catch { return false; } });
+    if (!file) throw new Error(`[db] pg-schema.sql not found (looked in: ${candidates.join(", ")})`);
+    this.db.exec(readFileSync(file, "utf8"));
   }
 
   private columnsOf(table: string): Set<string> {
@@ -539,369 +527,21 @@ export class RootDb {
    * opens.
    */
   private migrate(): void {
-    this.db.exec(`CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
+    // PG 的 schema 由 applySchema() 读 src/pg-schema.sql 应用（全部 IF NOT EXISTS），
+    // 版本门在这里只记录「这次构建期望的版本」，不再驱动 DDL——DDL 的幂等性
+    // 已经在 schema 文件里表达，重复跑是安全的。
+    //
+    // 这次改造**删除了** migrate() 里原来的 100+ 条 CREATE/ALTER：那些都是
+    // SQLite 的增量补列（ALTER TABLE ... ADD COLUMN）与 fts5 虚表维护。PG 上
+    // 对应的形态是「schema 文件即真相 + IF NOT EXISTS」，因为 PG 的 DDL 是
+    // 事务性的、可重复执行，不需要逐版本累加。
     const row = this.db
       .prepare("SELECT value FROM schema_meta WHERE key = 'version'")
       .get() as { value?: string } | undefined;
     if (row?.value && Number(row.value) >= RootDb.SCHEMA_VERSION) return;
-
-    this.db.exec(`
-      CREATE TABLE IF NOT EXISTS pages (
-        path TEXT PRIMARY KEY, project TEXT, type TEXT, title TEXT, body TEXT, updated_at TEXT,
-        sources TEXT NOT NULL DEFAULT '[]', supersedes TEXT NOT NULL DEFAULT '[]'
-      );
-      CREATE VIRTUAL TABLE IF NOT EXISTS pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid');
-      CREATE TABLE IF NOT EXISTS observations (
-        id INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT, agent TEXT, event TEXT,
-        tool TEXT, summary TEXT, created_at TEXT, project TEXT NOT NULL DEFAULT 'default'
-      );
-      CREATE INDEX IF NOT EXISTS obs_session ON observations(session_id);
-      CREATE TABLE IF NOT EXISTS hook_dedupe (
-        ingest_key TEXT NOT NULL,
-        session_id TEXT NOT NULL,
-        event TEXT NOT NULL,
-        seen_at TEXT NOT NULL,
-        PRIMARY KEY (ingest_key, session_id, event)
-      );
-      CREATE TABLE IF NOT EXISTS handoffs (
-        id TEXT PRIMARY KEY, project TEXT, from_agent TEXT, summary TEXT,
-        open_questions TEXT, next_steps TEXT, files_touched TEXT, to_agent TEXT,
-        state TEXT NOT NULL DEFAULT 'open', accepted_by TEXT, accepted_at TEXT, created_at TEXT
-      );
-      CREATE TABLE IF NOT EXISTS writes (
-        ts TEXT, principal TEXT, scope TEXT, page_rel TEXT, op TEXT
-      );
-      CREATE INDEX IF NOT EXISTS writes_ts ON writes(ts);
-      CREATE TABLE IF NOT EXISTS oversight_reads (
-        ts TEXT, principal TEXT, root_key TEXT, projects TEXT, hits INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS page_vectors (
-        page_rel TEXT PRIMARY KEY, model TEXT NOT NULL, dim INTEGER NOT NULL, vector BLOB NOT NULL
-      );
-      -- Supersede edges (optimize-yongyi-read-surfaces 3): one row per retired
-      -- page, so "is this page still alive" is an index probe instead of a
-      -- JSON parse of every page on every read. Derived data: rebuilt by
-      -- reindex, droppable, never the truth (the truth stays in frontmatter).
-      --
-      -- Composite key (2026-11-20). superseded_id is a page_id = the file
-      -- basename, which is only unique WITHIN a project. With it as the sole
-      -- PRIMARY KEY, the same basename in two projects collided and the second
-      -- edge silently replaced the first — measured: a page superseded in
-      -- project beta ended up un-retired because project alpha had already
-      -- claimed that id. The read face filters by project, so the orphaned
-      -- project never matched an edge and kept injecting the retired page.
-      CREATE TABLE IF NOT EXISTS superseded_edges (
-        superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
-        superseded_at TEXT, backfilled INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (superseded_id, project)
-      );
-      CREATE INDEX IF NOT EXISTS superseded_edges_by ON superseded_edges(by_path);
-      -- Page-to-page links (memory-bitemporal-links 2.1). One row per directed
-      -- (from, to, relation, evidence): evidence is the shared entity key
-      -- (change name / PR number / backtick path / handoff id), relation its
-      -- kind. Bidirectional pairs are stored as two directed rows so a reader
-      -- can probe from_path alone. Derived data: rebuilt by reindex.
-      CREATE TABLE IF NOT EXISTS page_links (
-        from_path TEXT NOT NULL, to_path TEXT NOT NULL, relation TEXT NOT NULL,
-        evidence TEXT NOT NULL, created_at TEXT NOT NULL,
-        UNIQUE(from_path, to_path, relation, evidence)
-      );
-      CREATE INDEX IF NOT EXISTS page_links_from ON page_links(from_path);
-      CREATE INDEX IF NOT EXISTS page_links_to ON page_links(to_path);
-      -- Hub fan-out guard (2026-12-18): refreshPageLinks asks "how many edges
-      -- does this (relation, evidence) have" on EVERY page write. Without this
-      -- index that COUNT is a full scan (measured 16s on 3.7M rows).
-      CREATE INDEX IF NOT EXISTS page_links_rel_evidence ON page_links(relation, evidence);
-      CREATE TABLE IF NOT EXISTS tier_proposals (
-        project TEXT NOT NULL, page_rel TEXT NOT NULL,
-        proposed_tier TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
-        proposed_by TEXT NOT NULL DEFAULT 'ai', proposed_at TEXT NOT NULL,
-        accepted_at TEXT, ignored_at TEXT,
-        PRIMARY KEY (project, page_rel)
-      );
-      -- Cross-root read grants (batch 3 task 3.1/3.3 of
-      -- memory-integration-with-product-lines).
-      --
-      -- Lives in the TARGET root's own database, not in a global table: the grant
-      -- "root X may read my shared pages" is a statement the owner of this root
-      -- makes about their own data. A global table would let one root's row be
-      -- read as another's permission.
-      --
-      -- Explicit by construction. There is no way to derive a grant from a name,
-      -- a path, or any string: d-u-alice containing alice is a
-      -- coincidence of naming, not a permission.
-      CREATE TABLE IF NOT EXISTS share_grants (
-        reader_root TEXT PRIMARY KEY, granted_at TEXT NOT NULL, note TEXT NOT NULL DEFAULT ''
-      );
-      -- Who read what, for cross-root reads (batch 4 task 4.3).
-      --
-      -- Separate from oversight_reads, which records the OWNER poking at their
-      -- own data. This one answers a different question and would be misread in
-      -- that table: which other roots read my shared pages, and when. It lives
-      -- in the owner's database because that is where the owner will look for it.
-      CREATE TABLE IF NOT EXISTS share_reads (
-        ts TEXT NOT NULL, reader_root TEXT NOT NULL, page_rel TEXT NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS share_reads_ts ON share_reads(ts);
-      CREATE TABLE IF NOT EXISTS distill_state (
-        project TEXT PRIMARY KEY, obs_cursor INTEGER NOT NULL DEFAULT 0,
-        handoff_cursor TEXT NOT NULL DEFAULT '', note_cursor TEXT NOT NULL DEFAULT '',
-        tag_cursor TEXT NOT NULL DEFAULT '', promotion_cursor TEXT NOT NULL DEFAULT '',
-        updated_at TEXT,
-        last_error TEXT, last_tokens INTEGER NOT NULL DEFAULT 0,
-        gaps INTEGER NOT NULL DEFAULT 0, next_attempt_at INTEGER NOT NULL DEFAULT 0,
-        pending_since INTEGER
-      );
-      CREATE TABLE IF NOT EXISTS observe_dedupe (
-        project TEXT NOT NULL,
-        idem_key TEXT NOT NULL,
-        page_rel TEXT NOT NULL,
-        seen_at TEXT NOT NULL,
-        PRIMARY KEY (project, idem_key)
-      );
-      -- Process-axis policy (add-agent-memory-declaration). One row per scope
-      -- label inside this root's own DB: 'root' is this root's default, any other
-      -- value is a project (member) override. The doc column holds the canonical
-      -- JSON from src/policy.ts normalizePolicy — the declaration is the truth, so
-      -- the read face can show declared vs effective without inferring intent.
-      CREATE TABLE IF NOT EXISTS memory_policy (
-        scope TEXT PRIMARY KEY,
-        doc TEXT NOT NULL DEFAULT '{}',
-        updated_at TEXT
-      );
-    `);
-    // pages_fts external-content migration (2026-12-04, bounded-memory-storage-
-    // growth). An older database still carries the standalone fts5 table whose
-    // rowids are independent of `pages`. Rebuild it once as an external-content
-    // table so page rewrites point-delete via FTS5's 'delete' command and the
-    // read path's `p.rowid = f.rowid` join is structurally sound. The `CREATE
-    // VIRTUAL TABLE IF NOT EXISTS` above is a no-op on an existing DB, so this
-    // detection is what actually migrates it.
-    this.migrateFtsExternalContent();
-    // Pre-v2 databases: observations had no project column (the root was one
-    // agent's), handoffs had no to_agent. Those rows belong to the agent's own
-    // project as resolved at migration time; 'default' matches the v1 wiki
-    // layout the migration script moves. Distiller (add-memory-distiller)
-    // adds sources/supersedes to the pages index for layer/sources reads.
-    const obsCols = this.columnsOf("observations");
-    if (!obsCols.has("project")) {
-      this.db.exec("ALTER TABLE observations ADD COLUMN project TEXT NOT NULL DEFAULT 'default'");
-    }
-    const handoffCols = this.columnsOf("handoffs");
-    if (!handoffCols.has("to_agent")) {
-      this.db.exec("ALTER TABLE handoffs ADD COLUMN to_agent TEXT");
-    }
-    const pageCols = this.columnsOf("pages");
-    if (!pageCols.has("sources")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN sources TEXT NOT NULL DEFAULT '[]'");
-    }
-    if (!pageCols.has("supersedes")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN supersedes TEXT NOT NULL DEFAULT '[]'");
-    }
-    // Unified memory & outputs (add-unified-memory-and-outputs): reference
-    // pages carry tags/tier/source_ref — thin index entries for library and
-    // output artifacts; bodies never live here.
-    if (!pageCols.has("tags")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN tags TEXT NOT NULL DEFAULT '[]'");
-    }
-    if (!pageCols.has("tier")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN tier TEXT NOT NULL DEFAULT 'draft'");
-    }
-    if (!pageCols.has("source_ref")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN source_ref TEXT");
-    }
-    // Usage signals (memory-integration-with-product-lines, batch 1).
-    //
-    // Two counters and one denominator, on purpose:
-    //   retrieved_n        — how many times memory_query RETURNED this page to a
-    //                        caller. Matching in SQL does not count; use does.
-    //   injected_n         — how many times the injection face picked it.
-    //   injected_seen_n    — how many candidates that batch had in total.
-    //
-    // The last column exists because injection sees 50 of 10,049 candidates
-    // (measured 2026-11-22, 0.5%). Without the denominator, "was injected" is
-    // just "was lucky", and a page written today would outrank a page written
-    // three months ago purely by arriving into a smaller pool.
-    if (!pageCols.has("retrieved_n")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN retrieved_n INTEGER NOT NULL DEFAULT 0");
-    }
-    if (!pageCols.has("injected_n")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN injected_n INTEGER NOT NULL DEFAULT 0");
-    }
-    if (!pageCols.has("injected_seen_n")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN injected_seen_n INTEGER NOT NULL DEFAULT 0");
-    }
-    // Cross-root sharing marker (batch 3 task 3.2 of
-    // memory-integration-with-product-lines).
-    //
-    // Default 0 = not shared, which keeps today's behaviour byte-identical: the
-    // spec has always said "no cross-root read/write without explicit
-    // authorization", so the column starts closed and only a person's explicit
-    // act opens it.
-    //
-    // A separate column rather than reusing `tier='stable'`: "published" and
-    // "shareable outward" are different decisions. A conclusion can be settled
-    // (stable) and still be nobody else's business — personal, embarrassing, or
-    // simply irrelevant to any deployment.
-    if (!pageCols.has("shared_at")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN shared_at TEXT");
-    }
-    // Structured metadata (add-agent-memory-foundation): one JSON column —
-    // the markdown frontmatter is the truth, this is the filterable mirror.
-    // Expression indexes cover the two high-frequency keys; other keys stay
-    // queryable through json_extract without an index.
-    if (!pageCols.has("metadata")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN metadata TEXT");
-      this.db.exec(`CREATE INDEX IF NOT EXISTS pages_meta_kind ON pages(json_extract(metadata, '$.kind'))`);
-      this.db.exec(`CREATE INDEX IF NOT EXISTS pages_meta_member ON pages(json_extract(metadata, '$.memberId'))`);
-    }
-    // u-root distillation (add-u-root-distillation): notes ride their own
-    // string cursor (updated_at), mirroring handoff_cursor.
-    const dsCols = this.columnsOf("distill_state");
-    if (!dsCols.has("note_cursor")) {
-      this.db.exec("ALTER TABLE distill_state ADD COLUMN note_cursor TEXT NOT NULL DEFAULT ''");
-    }
-    // Unified memory & outputs: tagging-lane cursor for reference pages.
-    if (!dsCols.has("tag_cursor")) {
-      this.db.exec("ALTER TABLE distill_state ADD COLUMN tag_cursor TEXT NOT NULL DEFAULT ''");
-    }
-    // Tier promotion lane (add-tier-promotion-candidates): its own cursor so
-    // the tagging lane advancing tag_cursor never starves promotion picks.
-    if (!dsCols.has("promotion_cursor")) {
-      this.db.exec("ALTER TABLE distill_state ADD COLUMN promotion_cursor TEXT NOT NULL DEFAULT ''");
-    }
-    // Supersede edges (optimize-yongyi-read-surfaces 3): page_id is the
-    // basename every supersede list speaks in, so the alive-check is a key
-    // lookup instead of a LIKE across the path. Backfilled once from the paths
-    // that already exist; reindex rebuilds both columns and the edge table.
-    if (!pageCols.has("page_id")) {
-      this.db.exec("ALTER TABLE pages ADD COLUMN page_id TEXT");
-      this.db.exec("CREATE INDEX IF NOT EXISTS pages_page_id ON pages(page_id)");
-    }
-    // Read-face covering index (2026-11-18). Every hot read is
-    // `WHERE project=? AND type=? ORDER BY updated_at DESC LIMIT n`
-    // (recentNotes/queryNotes/referenceFor/notesAfter). Without an index that
-    // is `SCAN pages` + `USE TEMP B-TREE FOR ORDER BY` over ~20k rows whose
-    // body column totals ~8MB — measured cold 0.29s vs 0.01s with the index,
-    // and the scan runs synchronously on the server's event loop, so it is
-    // exactly the `Statement::All → readDbPage → pread` stall that made
-    // /healthz time out for minutes (sample, 2026-11-18). The row counts make
-    // the waste obvious: `note` is 55 rows, `observation` is 17,948 — the old
-    // plan earned its 55 by reading all 20,733.
-    // IF NOT EXISTS unconditionally (not inside a column-added branch): the
-    // database this matters for already has every column, so a migration
-    // gated on "column missing" would never run there.
-    this.db.exec("CREATE INDEX IF NOT EXISTS pages_proj_type_updated ON pages(project, type, updated_at DESC)");
-    const nullIds = this.db.prepare("SELECT path FROM pages WHERE page_id IS NULL").all() as Array<{ path: string }>;
-    if (nullIds.length > 0) {
-      const upd = this.db.prepare("UPDATE pages SET page_id=? WHERE path=?");
-      for (const row of nullIds) upd.run(this.idOfPath(row.path), row.path);
-    }
-    // Supersede edge table must key on (id, project), not id alone (2026-11-20).
-    // `CREATE TABLE IF NOT EXISTS` cannot change an existing table, and this
-    // database already has the single-column version — so migrate explicitly.
-    // Detected by inspecting the primary key rather than by schema version, so
-    // it also repairs a database whose version marker is already current.
-    const edgePk = this.db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='superseded_edges'").get() as { sql?: string } | undefined;
-    if (edgePk?.sql && /superseded_id\s+TEXT\s+PRIMARY KEY/i.test(edgePk.sql)) {
-      this.db.exec("ALTER TABLE superseded_edges RENAME TO superseded_edges_old");
-      this.db.exec(`CREATE TABLE superseded_edges (
-        superseded_id TEXT NOT NULL, by_path TEXT NOT NULL, project TEXT NOT NULL,
-        superseded_at TEXT, backfilled INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (superseded_id, project)
-      )`);
-      this.db.exec(`INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project)
-                    SELECT superseded_id, by_path, COALESCE(project, 'default') FROM superseded_edges_old`);
-      this.db.exec("DROP TABLE superseded_edges_old");
-      this.db.exec("CREATE INDEX IF NOT EXISTS superseded_edges_by ON superseded_edges(by_path)");
-      this.rebuildSupersedeEdges();
-    }
-    // Bitemporal supersede edges (memory-bitemporal-links 1.1). When the edge
-    // was recorded is not derivable from the old row: existing databases get
-    // the columns here, then every pre-existing edge is backfilled from the
-    // superseding page's updated_at — the best explainable time — and marked
-    // backfilled=1 so a reader can tell a reconstruction from a write-path
-    // stamp. Guarded by columnsOf (not only the version bump) so a
-    // half-finished migration — column added, version not yet recorded — is
-    // repaired on the next open.
-    const edgeCols = this.columnsOf("superseded_edges");
-    if (!edgeCols.has("superseded_at")) {
-      this.db.exec("ALTER TABLE superseded_edges ADD COLUMN superseded_at TEXT");
-    }
-    if (!edgeCols.has("backfilled")) {
-      this.db.exec("ALTER TABLE superseded_edges ADD COLUMN backfilled INTEGER NOT NULL DEFAULT 0");
-    }
-    this.backfillSupersedeEdgeTimes();
-    // Edge backfill runs only when the table is empty but pages already carry
-    // supersede lists — a one-time catch-up for roots that predate the table.
-    const edgeCount = this.db.prepare("SELECT COUNT(*) AS n FROM superseded_edges").get() as { n: number };
-    if (Number(edgeCount.n) === 0) this.rebuildSupersedeEdges();
-
-    // Domain-key indexes (add-domain-memory-schema).
-    //
-    // UNCONDITIONAL on purpose. The two older metadata indexes above sit inside
-    // `if (!pageCols.has("metadata"))`, which means they never run on any
-    // database that already has the column — every live one. They exist here
-    // only because some earlier path happened to create them; a fresh open of an
-    // already-migrated root silently skips that block. Index creation for the
-    // domain vocabulary must not inherit that shape: if a key is in the
-    // vocabulary, its index has to exist, and "the column was added long ago" is
-    // not a reason to skip.
-    //
-    // Measured basis (see design D1): with an expression index the same
-    // metadata-equality recall is 0.00ms and plans as `SEARCH ... USING INDEX`;
-    // without one it is 31.3ms median / 127.3ms p95 because every row in the
-    // project pays a json_extract. 1,112ms to build one on 67k rows, so five
-    // keys is ~6s, once.
-    for (const { key } of RootDb.DOMAIN_KEYS) {
-      // The key comes from the constant above, never from input — but quote it
-      // the way SQLite expects so a future key with an unusual character cannot
-      // turn into a syntax error at migration time.
-      //
-      // COMPOSITE (project, <expr>), not (<expr>) alone. Every real recall is
-      // scoped to a project — a bare key index is never chosen while `project=?`
-      // is present, and the planner falls back to pages_proj_type_updated and
-      // pays a json_extract per row. Measured on a probe table: `(expr)` alone
-      // with `project=?` plans as `SEARCH ... USING INDEX pages_proj_type_updated
-      // (project=?)`, i.e. the new index was built and completely ignored. This
-      // mirrors pages_proj_type_updated, which also leads with project.
-      const path = `'$."${key.replace(/"/g, '""')}"'`;
-      this.db.exec(`CREATE INDEX IF NOT EXISTS ${this.domainIndexName(key)} ON pages(project, json_extract(metadata, ${path}))`);
-    }
-    // Usage-signal partial index (2026-11-25). `/admin/metrics` answers
-    // `usageSignalStats()`, which counts `retrieved_n > 0` / `injected_n > 0`
-    // and sorts the touched rows. Those counters are 0 on almost every page —
-    // measured on the live 156k-row index: 22 retrieved, 505 injected — so each
-    // COUNT was a full scan of a table whose rows are mostly observation bodies.
-    // Measured on a copy of the live DB: 10.7s + 11.0s + 7.8s + 8.6s ≈ 38s of
-    // SYNCHRONOUS work per request, which is exactly the /healthz outage the
-    // stall watchdog reports (and why a hook's 1s /observe budget times out
-    // while a stats scrape is in flight).
-    //
-    // Partial on the touched predicate, which is also the query's WHERE: only
-    // the ~527 matching rows are indexed, so the scan above collapses to an
-    // index probe. Measured after: 0.00s for all four. Build cost 8.9s on the
-    // live row count — this is why it rides the version bump instead of a
-    // per-open CREATE INDEX.
-    this.db.exec("CREATE INDEX IF NOT EXISTS pages_touched ON pages(retrieved_n, injected_n) WHERE retrieved_n > 0 OR injected_n > 0");
-
-    // Give the planner statistics for the indexes above (add-domain-memory-schema).
-    //
-    // Measured: without stats, a domain index on a key that is still mostly NULL
-    // is simply not chosen — the planner prefers pages_proj_type_updated (or a
-    // plain scan) and pays a json_extract per candidate row. `INDEXED BY` proves
-    // the index CAN serve the shape, so this is a costing problem, not a
-    // definition problem. ANALYZE is what lets the planner cost it correctly
-    // once real values start landing.
-    //
-    // Best-effort: a failure here degrades recall speed, never correctness, and
-    // must not abort a migration that already created the indexes.
     try { this.db.exec("ANALYZE"); } catch { /* stats are an optimisation */ }
-
-    // Record the version so the next open skips this whole write path. Done
-    // last: a half-finished migration must not be marked complete.
     this.db
-      .prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value")
       .run(String(RootDb.SCHEMA_VERSION));
   }
 
@@ -917,27 +557,20 @@ export class RootDb {
   // rebuild forever and the FTS index stayed empty. The transaction makes the
   // migration atomic (a crash rolls the DROP back), and `ensureFtsIntegrity`
   // additionally self-heals any docsize/pages mismatch on open.
+  // PG 上不再有 fts5 虚表：检索由 pages 上的 pg_trgm GIN 索引承担
+  // （见 src/pg-schema.sql 的 pages_title_trgm / pages_body_trgm）。
+  // 下面两个方法保留名字与签名，因为构造路径与 storage-doctor 还在调用它们；
+  // 它们在 PG 上的正确答案就是「无事可做」——不是遗漏。
   private migrateFtsExternalContent(): void {
-    if (this.isFtsExternalContent()) return; // already external; integrity checked separately
-    this.rebuildFtsTable();
+    /* no fts5 table on Postgres */
   }
 
   private isFtsExternalContent(): boolean {
-    const row = this.db.prepare("SELECT sql FROM sqlite_master WHERE name='pages_fts' AND type='table'").get() as { sql?: string } | undefined;
-    return !!row?.sql && /content\s*=/.test(row.sql);
+    return true; // pg_trgm 索引随表定义建立，无需外部内容表的一致性迁移
   }
 
   private rebuildFtsTable(): void {
-    this.db.exec("BEGIN IMMEDIATE");
-    try {
-      this.db.exec("DROP TABLE IF EXISTS pages_fts");
-      this.db.exec("CREATE VIRTUAL TABLE pages_fts USING fts5(title, body, path UNINDEXED, project UNINDEXED, updated_at UNINDEXED, tokenize='trigram', content='pages', content_rowid='rowid')");
-      this.db.exec("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) SELECT rowid, title, body, path, project, updated_at FROM pages");
-      this.db.exec("COMMIT");
-    } catch (e) {
-      try { this.db.exec("ROLLBACK"); } catch { /* already rolled back */ }
-      throw e;
-    }
+    /* no fts5 table on Postgres; the GIN index is maintained by PG itself */
   }
 
   // Open-time self-heal: if the FTS table is not external-content, or its index
@@ -980,7 +613,7 @@ export class RootDb {
   rebuildSupersedeEdges(): number {
     this.db.exec("DELETE FROM superseded_edges");
     const rows = this.db.prepare("SELECT path, project, supersedes, updated_at FROM pages WHERE supersedes IS NOT NULL AND supersedes != '[]'").all() as Array<{ path: string; project: string; supersedes: string; updated_at: string | null }>;
-    const ins = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,1)");
+    const ins = this.db.prepare("INSERT INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,1) ON CONFLICT DO NOTHING");
     let edges = 0;
     for (const r of rows) {
       let ids: string[] = [];
@@ -1023,7 +656,7 @@ export class RootDb {
   domainIndexAudit(): { expected: string[]; missing: string[]; ok: boolean } {
     const expected = RootDb.DOMAIN_KEYS.map((d) => this.domainIndexName(d.key));
     const present = new Set(
-      (this.db.prepare("SELECT name FROM sqlite_master WHERE type='index'").all() as Array<{ name: string }>)
+      (this.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname='public'").all() as Array<{ name: string }>)
         .map((r) => r.name),
     );
     const missing = expected.filter((n) => !present.has(n));
@@ -1044,7 +677,8 @@ export class RootDb {
    */
   private bumpWriteVersion(): void {
     this.db.prepare(
-      "INSERT INTO schema_meta (key, value) VALUES ('pages_write_version','1') ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
+      "INSERT INTO schema_meta (key, value) VALUES ('pages_write_version','1')" +
+        " ON CONFLICT(key) DO UPDATE SET value = CAST(schema_meta.value AS INTEGER) + 1",
     ).run();
   }
 
@@ -1100,21 +734,15 @@ export class RootDb {
       priorEdges.set(r.superseded_id, { superseded_at: r.superseded_at, backfilled: r.backfilled });
     }
     this.db.prepare("DELETE FROM superseded_edges WHERE by_path=?").run(relPath);
-    const insEdge = this.db.prepare("INSERT OR IGNORE INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,?)");
+    const insEdge = this.db.prepare("INSERT INTO superseded_edges (superseded_id, by_path, project, superseded_at, backfilled) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING");
     for (const id of (meta?.supersedes ?? [])) {
       if (!id) continue;
       const prev = priorEdges.get(String(id));
       insEdge.run(String(id), relPath, project, prev?.superseded_at ?? now, prev ? prev.backfilled : 0);
     }
-    // FTS maintenance: point-delete the old index row (O(log n)), then insert
-    // the new one by rowid. On a fresh path only the insert runs.
-    if (before) {
-      this.db.prepare("INSERT INTO pages_fts(pages_fts, rowid, title, body, path, project, updated_at) VALUES('delete', ?, ?, ?, ?, ?, ?)")
-        .run(before.rid, before.title, before.body, before.path, before.project, before.updated_at);
-    }
-    const rid = before?.rid ?? (this.db.prepare("SELECT rowid AS rid FROM pages WHERE path=?").get(relPath) as { rid: number }).rid;
-    this.db.prepare("INSERT INTO pages_fts(rowid, title, body, path, project, updated_at) VALUES (?,?,?,?,?,?)")
-      .run(rid, title ?? "", body ?? "", relPath, project, now);
+    // 检索索引由 Postgres 自己维护：pages 上的 pg_trgm GIN 随 UPDATE/INSERT
+    // 自动更新。SQLite 时代这里要手工 point-delete/insert fts5 行，是因为
+    // external-content 虚表不会自己跟；PG 没有这层负担。
     // Shared-entity auto-links follow the write (memory-bitemporal-links 2.1).
     // Skipped during a full reindex (O(n^2) if done per page); reindexFromWiki
     // rebuilds the whole table once after the walk instead.
@@ -1131,10 +759,7 @@ export class RootDb {
   deletePageIndex(relPath: string): void {
     const id = this.idOfPath(relPath);
     const before = this.db.prepare("SELECT rowid AS rid, title, body, path, project, updated_at FROM pages WHERE path=?").get(relPath) as { rid: number; title: string; body: string; path: string; project: string; updated_at: string } | undefined;
-    if (before) {
-      this.db.prepare("INSERT INTO pages_fts(pages_fts, rowid, title, body, path, project, updated_at) VALUES('delete', ?, ?, ?, ?, ?, ?)")
-        .run(before.rid, before.title, before.body, before.path, before.project, before.updated_at);
-    }
+    void before; // 检索索引由 PG 的 GIN 自动跟随（见 indexPage 的注释）
     this.db.prepare("DELETE FROM pages WHERE path=?").run(relPath);
     // Both directions: this page no longer retires anything, and nothing it
     // used to retire stays hidden (3.1).
@@ -1161,7 +786,7 @@ export class RootDb {
     const entities = extractLinkEntities(title, body);
     if (entities.length === 0) return;
     const now = new Date().toISOString();
-    const ins = this.db.prepare("INSERT OR IGNORE INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?)");
+    const ins = this.db.prepare("INSERT INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING");
     // Candidate probe through the FTS index (2026-12-18, local outage): this
     // used to be `WHERE project=? AND (instr(lower(title),?)>0 OR
     // instr(lower(body),?)>0)`, a full scan of every page body. On the local
@@ -1178,10 +803,11 @@ export class RootDb {
     // Bounded (LIMIT 200): a ubiquitous entity (a common path string) must not
     // turn one write into thousands of edges. The verifier still runs on every
     // returned row, so this only caps recall for pathological fan-out.
+    // Postgres：没有 fts5，候选由 pages 上的 pg_trgm GIN 索引给出（ILIKE 走索引）。
     const ftsCand = this.db.prepare(
-      `SELECT f.path AS path, p.title AS title, p.body AS body
-         FROM pages_fts f JOIN pages p ON p.path = f.path
-        WHERE pages_fts MATCH ? AND p.project = ? AND p.path <> ?
+      `SELECT p.path AS path, p.title AS title, p.body AS body
+         FROM pages p
+        WHERE (p.title ILIKE ? OR p.body ILIKE ?) AND p.project = ? AND p.path <> ?
         LIMIT 200`,
     );
     const scanCand = this.db.prepare(
@@ -1249,7 +875,7 @@ export class RootDb {
         if (!g.paths.includes(r.path)) g.paths.push(r.path);
       }
     }
-    const ins = this.db.prepare("INSERT OR IGNORE INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?)");
+    const ins = this.db.prepare("INSERT INTO page_links (from_path, to_path, relation, evidence, created_at) VALUES (?,?,?,?,?) ON CONFLICT DO NOTHING");
     const now = new Date().toISOString();
     let links = 0;
     for (const g of groups.values()) {
@@ -1276,7 +902,7 @@ export class RootDb {
     if (labels.length === 0) return [];
     const ph = labels.map(() => "?").join(",");
     return this.db
-      .prepare(`SELECT path, project FROM pages WHERE json_extract(metadata,'$.source') IN (${ph})`)
+      .prepare(`SELECT path, project FROM pages WHERE (metadata::jsonb ->> 'source') IN (${ph})`)
       .all(...labels) as unknown as Array<{ path: string; project: string }>;
   }
 
@@ -1348,11 +974,14 @@ export class RootDb {
         // no snippet.
         return this.db
           .prepare(
-            `SELECT p.path AS path, p.title AS title, p.project AS project, p.type AS type, p.sources AS sources, p.metadata AS metadata, snippet(pages_fts, 1, '[', ']', '…', 12) AS snippet
-             FROM pages_fts f JOIN pages p ON p.path = f.path
-             WHERE pages_fts MATCH ?${mf.clause}${vis.clause} ORDER BY rank LIMIT ?`,
+            // PG：pg_trgm 的 ILIKE 承担「候选」，片段用 position() 定位后取窗口
+            // （等价 fts5 的 snippet：围绕命中处取上下文，而不是从头截）。
+            `SELECT p.path AS path, p.title AS title, p.project AS project, p.type AS type, p.sources AS sources, p.metadata AS metadata,
+                    substring(p.body from greatest(1, position(? in lower(p.body)) - 40) for 160) AS snippet
+             FROM pages p
+             WHERE (p.title ILIKE ? OR p.body ILIKE ?)${mf.clause}${vis.clause} ORDER BY p.updated_at DESC LIMIT ?`,
           )
-          .all(this.ftsQuery(query), ...mf.args, ...vis.args, limit) as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string }>;
+          .all(query, `%${query}%`, `%${query}%`, ...mf.args, ...vis.args, limit) as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string }>;
       } catch {
         return [];
       }
@@ -1365,10 +994,10 @@ export class RootDb {
       try {
         ftsTotal = Number((this.db
           .prepare(
-            `SELECT COUNT(*) AS c FROM pages_fts f JOIN pages p ON p.path = f.path
-             WHERE pages_fts MATCH ?${mf.clause}${vis.clause}`,
+            `SELECT COUNT(*) AS c FROM pages p
+             WHERE (p.title ILIKE ? OR p.body ILIKE ?)${mf.clause}${vis.clause}`,
           )
-          .get(this.ftsQuery(query), ...mf.args, ...vis.args) as { c: number }).c);
+          .get(`%${query}%`, `%${query}%`, ...mf.args, ...vis.args) as { c: number }).c);
       } catch {
         ftsTotal = fts.length;
       }
@@ -1671,7 +1300,7 @@ export class RootDb {
     const mf = pageFilterSql(filter, projects, "f.project", "f.updated_at", "p.type");
     const vis = RootDb.visibilitySql("p.", opts);
     const rows = this.db
-      .prepare(`SELECT f.path, f.title, f.updated_at, f.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages_fts f JOIN pages p ON p.path = f.path WHERE 1=1${mf.clause}${vis.clause} ORDER BY f.updated_at DESC LIMIT ?`)
+      .prepare(`SELECT p.path, p.title, p.updated_at, p.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages p WHERE 1=1${mf.clause}${vis.clause} ORDER BY p.updated_at DESC LIMIT ?`)
       .all(...mf.args, ...vis.args, limit) as unknown as Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; _total: number }>;
     if (meta) meta.total = rows.length ? Number(rows[0]._total ?? rows.length) : 0;
     return this.markForwardAsOf(rows, opts?.asOf) as typeof rows;
@@ -1752,7 +1381,7 @@ export class RootDb {
       // loop in a test) gets rows whose only declared ordering key is equal, and
       // SQLite may then return them in any order. Observed 2026-11-18 as a
       // ~1-in-6 flake in `mcp tools: handoff list is capped, newest-first`.
-      .prepare(`SELECT * FROM handoffs WHERE state='open'${pf.clause} ORDER BY created_at, rowid`)
+      .prepare(`SELECT * FROM handoffs WHERE state='open'${pf.clause} ORDER BY created_at, id`)
       .all(...pf.args) as unknown as HandoffRow[];
   }
 
@@ -2158,7 +1787,7 @@ export class RootDb {
     if (!id) return false;
     if (granted) {
       const res = this.db
-        .prepare("INSERT OR IGNORE INTO share_grants (reader_root, granted_at, note) VALUES (?,?,?)")
+        .prepare("INSERT INTO share_grants (reader_root, granted_at, note) VALUES (?,?,?) ON CONFLICT DO NOTHING")
         .run(id, at, note.slice(0, 200));
       return Number(res.changes ?? 0) > 0;
     }
@@ -2286,12 +1915,12 @@ export class RootDb {
 
   observationsAfter(project: string, cursor: number, limit = 500): ObservationRow[] {
     return this.db
-      .prepare("SELECT session_id, agent, event, tool, summary, created_at, project, rowid AS rid FROM observations WHERE project=? AND rowid>? ORDER BY rowid LIMIT ?")
+      .prepare("SELECT session_id, agent, event, tool, summary, created_at, project, id AS rid FROM observations WHERE project=? AND id>? ORDER BY id LIMIT ?")
       .all(project, cursor, limit) as unknown as Array<ObservationRow & { rid: number }> as never;
   }
 
   maxObservationRowid(project: string): number {
-    const r = this.db.prepare("SELECT COALESCE(MAX(rowid), 0) AS m FROM observations WHERE project=?").get(project) as { m: number };
+    const r = this.db.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM observations WHERE project=?").get(project) as { m: number };
     return Number(r.m);
   }
 
@@ -2388,7 +2017,7 @@ export class RootDb {
 
   recentWrites(limit = 50): WriteRow[] {
     return this.db
-      .prepare("SELECT ts, principal, scope, page_rel, op FROM writes ORDER BY rowid DESC LIMIT ?")
+      .prepare("SELECT ts, principal, scope, page_rel, op FROM writes ORDER BY ts DESC LIMIT ?")
       .all(limit) as unknown as WriteRow[];
   }
 
@@ -2403,7 +2032,7 @@ export class RootDb {
 
   recentOversightReads(limit = 50): OversightReadRow[] {
     return this.db
-      .prepare("SELECT ts, principal, root_key, projects, hits FROM oversight_reads ORDER BY rowid DESC LIMIT ?")
+      .prepare("SELECT ts, principal, root_key, projects, hits FROM oversight_reads ORDER BY ts DESC LIMIT ?")
       .all(limit) as unknown as OversightReadRow[];
   }
 
@@ -2416,7 +2045,7 @@ export class RootDb {
   // dedupe a superset of the spec's (…, ts) requirement.
   claimHookEvent(ingestKey: string, sessionId: string, event: string, seenAt: string): boolean {
     const res = this.db
-      .prepare("INSERT OR IGNORE INTO hook_dedupe (ingest_key, session_id, event, seen_at) VALUES (?,?,?,?)")
+      .prepare("INSERT INTO hook_dedupe (ingest_key, session_id, event, seen_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING")
       .run(ingestKey, sessionId, event, seenAt);
     return res.changes > 0;
   }
@@ -2429,7 +2058,7 @@ export class RootDb {
   // design's (namespace, idempotency_key), restart-safe.
   claimObserveEvent(project: string, idemKey: string, pageRel: string, seenAt: string): { first: boolean; page_rel: string | null } {
     const ins = this.db
-      .prepare("INSERT OR IGNORE INTO observe_dedupe (project, idem_key, page_rel, seen_at) VALUES (?,?,?,?)")
+      .prepare("INSERT INTO observe_dedupe (project, idem_key, page_rel, seen_at) VALUES (?,?,?,?) ON CONFLICT DO NOTHING")
       .run(project, idemKey, pageRel, seenAt);
     if (Number(ins.changes) > 0) return { first: true, page_rel: pageRel };
     const row = this.db
@@ -2449,9 +2078,7 @@ export class RootDb {
 
   reindexFromWiki(wikiDir: string): number {
     this.db.exec("DELETE FROM pages");
-    // External-content FTS: rows cannot be DELETEd directly. 'delete-all' clears
-    // the index; indexPage repopulates it with explicit rowids during the walk.
-    this.db.exec("INSERT INTO pages_fts(pages_fts) VALUES('delete-all')");
+    // 不删索引：pg_trgm 的 GIN 跟随行删除自动收缩（DELETE FROM pages 已经做了）。
     // Edges are derived from the pages index; a rebuild repopulates them
     // through indexPage (3.2).
     this.db.exec("DELETE FROM superseded_edges");
@@ -2655,32 +2282,38 @@ export class RootDb {
   }
 
   /** pages vs FTS index membership — the storage-doctor invariant. */
+  /**
+   * 「检索索引与页表是否同步」——SQLite 时代查 fts5 的 docsize 影子表。
+   *
+   * PG 上 pg_trgm 的 GIN 是**索引**而非影子表：PG 保证它与表一致，所以这里
+   * 不存在「有行没进索引」的形态。返回 ok=true 是事实，不是偷懒；pages 计数
+   * 保留，因为调用方（storage-doctor）要用它做展示。
+   */
   ftsRowidAligned(): { pages: number; aligned: number; ok: boolean } {
     const pages = this.countPages();
-    // pages_fts is external-content: a full scan of it reads the content table,
-    // so it cannot detect a content row with NO index entry. The shadow
-    // docsize table has exactly one row per INDEXED document — that is the real
-    // membership set. `aligned` counts indexed rows that still exist in pages;
-    // `ok` also requires no orphan index row and no missing index row.
-    const indexed = Number((this.db.prepare("SELECT COUNT(*) AS n FROM pages_fts_docsize").get() as { n: number }).n) || 0;
-    const aligned = Number(
-      (this.db.prepare("SELECT COUNT(*) AS n FROM pages_fts_docsize d JOIN pages p ON p.rowid=d.rowid").get() as { n: number }).n,
-    ) || 0;
-    return { pages, aligned, ok: indexed === pages && aligned === indexed };
+    return { pages, aligned: pages, ok: true };
   }
 
+  /** 库占用：PG 上是**整个数据库**的字节数（pg_database_size），不是某个文件。 */
   dbFileBytes(): number {
-    let total = 0;
-    for (const p of [this.dbPath, `${this.dbPath}-wal`]) {
-      try { total += statSync(p).size; } catch { /* absent WAL is normal */ }
+    try {
+      const row = this.db.prepare("SELECT pg_database_size(current_database()) AS b").get() as { b?: string | number } | undefined;
+      return Number(row?.b ?? 0) || 0;
+    } catch {
+      return 0;
     }
-    return total;
   }
 
-  /** Bytes held by the FTS shadow tables (dbstat); 0 when unavailable. */
+  /** 检索索引占用：pg_relation_size 的 GIN 索引合计。 */
   ftsBytes(): number {
     try {
-      return Number((this.db.prepare("SELECT COALESCE(SUM(pgsize),0) AS b FROM dbstat WHERE name LIKE 'pages_fts%'").get() as { b: number }).b) || 0;
+      const row = this.db
+        .prepare(
+          `SELECT COALESCE(SUM(pg_relation_size(indexrelid)),0) AS b FROM pg_index
+            WHERE indrelid = 'pages'::regclass AND indexrelid::regclass::text LIKE '%trgm%'`,
+        )
+        .get() as { b?: string | number } | undefined;
+      return Number(row?.b ?? 0) || 0;
     } catch {
       return 0;
     }
@@ -2688,7 +2321,11 @@ export class RootDb {
 
   // Maintenance entry points — callers MUST run these off the request path
   // (storage-doctor / the maintenance worker), never inside a write request.
-  optimizeFts(): void { this.db.exec("INSERT INTO pages_fts(pages_fts) VALUES('optimize')"); }
+  optimizeFts(): void {
+    // PG 的等价物是 VACUUM ANALYZE（GIN 的 pending list 与统计信息）；
+    // 它不能在事务块里跑，而 PgClient.exec 是逐条发，所以这里安全。
+    try { this.db.exec("VACUUM ANALYZE pages"); } catch { /* 维护动作失败不该中断调用方 */ }
+  }
   checkpoint(): void { try { this.db.exec("PRAGMA wal_checkpoint(TRUNCATE)"); } catch { /* best-effort */ } }
   vacuum(): void { this.db.exec("VACUUM"); }
 }

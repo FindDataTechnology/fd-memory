@@ -10,7 +10,7 @@ import { createServer, IncomingMessage, ServerResponse } from "node:http";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { TokenStore, Scope, namespaceParts } from "./auth.js";
 import { StoreRoot, normalizeMetadata } from "./store.js";
-import { SqliteLocalStoragePlugin } from "./plugins/storage.js";
+import { PgLocalStoragePlugin } from "./plugins/storage.js";
 import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { PageFilter, RootDb } from "./db.js";
 import { CaptureIngest, CaptureEvent } from "./capture.js";
@@ -92,7 +92,7 @@ export class Service {
   private keepwarm: { stop: () => void } | null = null;
   private stallWatchdog: StallWatchdog | null = null;
   private roots = new Map<string, StoreRoot>();
-  private readonly storagePlugin: SqliteLocalStoragePlugin;
+  private readonly storagePlugin: PgLocalStoragePlugin;
   private pluginRuntime: {preset: string; plugins: string[]} | null = null;
   private pluginRuntimeStarted = false;
   // Injection-face cache (2026-11-20). `/memory/index` reads ~6,500 rows and
@@ -115,7 +115,7 @@ export class Service {
   private retentionRunning = false;
 
   constructor(readonly opts: ServiceOptions) {
-    this.storagePlugin = new SqliteLocalStoragePlugin({
+    this.storagePlugin = new PgLocalStoragePlugin({
       presetId: process.env.FD_MEMORY_MODE ?? "agent-work",
       pluginId: "storage:sqlite-local",
       options: {},

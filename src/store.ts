@@ -13,6 +13,30 @@ import { randomUUID } from "node:crypto";
 import { join, dirname, resolve, sep } from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { RootDb, HandoffRow, ObservationRow, observationDigest } from "./db.js";
+import { safeSchemaName } from "./pg-sync.js";
+
+/**
+ * 这个 root 用哪条 PG 连接。
+ *
+ * `FD_MEMORY_PG_URL` 是唯一真源（与 src/http.ts 的存储选择、CLI、测试共用）。
+ * 未设置时**直接抛错**而不是退回 SQLite——用户 2026-12-19 明确「以后都用
+ * postgres，不用兼容 sqlite」，静默回退会让「以为在用 PG」变成一种长期错觉。
+ *
+ * rootKey 进连接串的 `application_name`，不是进库名：一条连接一个库，行归属
+ * 由 SQL 里的 root_key 列区分（见 pg-schema.sql 的 root_key 说明）。
+ */
+export function pgUrlFor(rootKey: string): string {
+  const base = String(process.env.FD_MEMORY_PG_URL ?? "").trim();
+  if (!base) {
+    throw new Error(
+      "FD_MEMORY_PG_URL 未设置：fd-memory 自 2026-12-19 起只用 Postgres（不再回退 SQLite）。" +
+        " 例：postgresql://fd@127.0.0.1:30444/fd_memory",
+    );
+  }
+  // application_name 便于在 pg_stat_activity 里区分是哪个 root 的连接。
+  const sep = base.includes("?") ? "&" : "?";
+  return `${base}${sep}application_name=fd-memory:${encodeURIComponent(rootKey)}`;
+}
 import { namespaceParts } from "./auth.js";
 import { newPage, writePageFile, readPageFile, appendLedger, projectManifest, workspaceManifest, dumpPage, parsePage } from "./okf.js";
 import { demoteHeadings, sanitize } from "./sanitize.js";
@@ -89,7 +113,11 @@ export class StoreRoot {
     this.wikiDir = join(this.rootDir, "wiki");
     mkdirSync(this.wikiDir, { recursive: true });
     workspaceManifest(this.wikiDir);
-    this.db = new RootDb(join(this.rootDir, "db", "memory.sqlite"), opts);
+    // Postgres-only（2026-12-19 用户裁决「以后都用 postgres，不用兼容 sqlite」）：
+    // 页面正文的**真相仍是 wiki 目录里的文件**（git 快照、人可读、可 rsync），
+    // 而索引/观察/交接/游标全部落 PG。rootKey 决定行归属：同一张表里用
+    // `root_key` 列区分不同 root（等价于原来「每个 root 一个 sqlite 文件」）。
+    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, schema: safeSchemaName(rootKey) });
     this.ensureGit();
   }
 

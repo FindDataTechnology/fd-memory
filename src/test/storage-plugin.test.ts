@@ -3,14 +3,14 @@ import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { SqliteLocalStoragePlugin, type StoragePlugin } from "../plugins/storage.js";
+import { PgLocalStoragePlugin, type StoragePlugin } from "../plugins/storage.js";
 import { newPage } from "../okf.js";
 import type { PluginConfig } from "../plugins.js";
 
 function config(dataDir: string): PluginConfig {
   return {
     presetId: "agent-work",
-    pluginId: "storage:sqlite-local",
+    pluginId: "storage:pg-local",
     options: {},
     dataDir,
     rootKey: "u-test",
@@ -18,9 +18,9 @@ function config(dataDir: string): PluginConfig {
   };
 }
 
-test("sqlite-local storage plugin wraps StoreRoot without changing truth", async () => {
+test("pg-local storage plugin wraps StoreRoot without changing truth", async () => {
   const data = mkdtempSync(join(tmpdir(), "fdm-storage-plugin-"));
-  const plugin: StoragePlugin = new SqliteLocalStoragePlugin();
+  const plugin: StoragePlugin = new PgLocalStoragePlugin();
   try {
     await plugin.initialize(config(data));
     assert.equal((await plugin.healthCheck()).healthy, true);

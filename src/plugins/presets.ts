@@ -9,8 +9,8 @@ import {
   type MemoryPluginType,
   type PluginConfig,
 } from "../plugins.js";
-import { SqliteLocalStoragePlugin } from "./storage.js";
-import { AppendOnlyLogStoragePlugin, GraphDbStoragePlugin, SqliteSharedStoragePlugin, VectorAnnStoragePlugin } from "./storage-variants.js";
+import { PgLocalStoragePlugin } from "./storage.js";
+import { AppendOnlyLogStoragePlugin, GraphDbStoragePlugin, PgSharedStoragePlugin, VectorAnnStoragePlugin } from "./storage-variants.js";
 import { FtsRetrievalPlugin } from "./retrieval.js";
 import {
   AnnOnlyRetrievalPlugin,
@@ -74,7 +74,7 @@ export const BUILTIN_PRESETS: PresetDefinition[] = [
     description: "交接件优先、预算受控、蒸馏自动",
     version: 1,
     plugins: {
-      storage: "storage:sqlite-local", retrieval: "retrieval:hybrid-fts-vector",
+      storage: "storage:pg-local", retrieval: "retrieval:hybrid-fts-vector",
       distillation: "distillation:auto-tiered", handoff: "handoff:standard",
       feed: "feed:ephemeral-readonly", visibility: "visibility:pack-scoped",
       domainSchema: "domainSchema:task-context",
@@ -88,7 +88,7 @@ export const BUILTIN_PRESETS: PresetDefinition[] = [
     description: "完整知库类型、公开发布、审核队列、引用追踪",
     version: 1,
     plugins: {
-      storage: "storage:sqlite-shared", retrieval: "retrieval:structure-aware",
+      storage: "storage:pg-shared", retrieval: "retrieval:structure-aware",
       distillation: "distillation:human-reviewed", handoff: "handoff:standard",
       feed: "feed:curated-slices", visibility: "visibility:public-capable",
       domainSchema: "domainSchema:instrument-party-case",
@@ -145,8 +145,8 @@ export function createBuiltinPluginRegistry(config: PluginConfig): PluginRegistr
   // Storage variants are REAL backends (see storage-variants.ts): each id maps
   // to a class with its own persistence behavior, not a shared delegate.
   const storages: MemoryPlugin[] = [
-    new SqliteLocalStoragePlugin(config),
-    new SqliteSharedStoragePlugin(config),
+    new PgLocalStoragePlugin(config),
+    new PgSharedStoragePlugin(config),
     new AppendOnlyLogStoragePlugin(config),
     new VectorAnnStoragePlugin(config),
     new GraphDbStoragePlugin(config),

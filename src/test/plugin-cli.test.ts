@@ -18,7 +18,7 @@ test("CLI lists builtin plugins and presets", () => {
   const data = mkdtempSync(join(tmpdir(), "fdm-plugin-cli-"));
   try {
     const plugins = JSON.parse(run(data, ["plugin", "list"]));
-    assert.ok(plugins.plugins.some((p: {id: string}) => p.id === "storage:sqlite-local"));
+    assert.ok(plugins.plugins.some((p: {id: string}) => p.id === "storage:pg-local"));
     assert.equal(plugins.currentPreset, "agent-work");
 
     const presets = JSON.parse(run(data, ["preset", "list"]));
