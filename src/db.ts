@@ -1375,15 +1375,33 @@ export class RootDb {
     }
     let rows: Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string }> = fts;
     if (rows.length === 0) {
-      // trigram needs >=3 chars; fall back to LIKE for shorter queries
+      // Fallback leg. Two cases, one statement:
+      //
+      //  · trigram needs >=3 chars, so short queries must go through LIKE at all.
+      //  · **CJK written with separators** (measured 2026-12-19): the FTS leg
+      //    wraps the query in a phrase (`"计量单位"`), so a body that reads
+      //    「计量 单位」 — the normal way Chinese gets typed — misses entirely and
+      //    returns total=0. That is the real shape of "recall quality is poor":
+      //    not bad ranking, no rows.
+      //
+      // For CJK we therefore build an ORDERED gap-tolerant pattern: `%计%量%单%位%`
+      // — the characters must appear in order, with anything (space, punctuation,
+      // newline) allowed between them. Looser than a phrase, still anchored to the
+      // actual sequence, and it cannot manufacture a match out of unrelated text.
+      // Latin queries keep the plain `%phrase%` (their word boundaries are spaces,
+      // and a gap-tolerant pattern there would match across sentences).
+      const cjkGap = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(query);
+      const pat = cjkGap
+        ? `%${[...query.trim()].map((ch) => ch.replace(/[%_\\]/g, (m) => "\\" + m)).join("%")}%`
+        : `%${query}%`;
       const pfq = pageFilterSql(filter, projects, "project", "updated_at", "type");
       rows = (
         this.db
           .prepare(
             `SELECT path, title, project, type, sources, metadata, substr(body, max(1, instr(lower(body), lower(?)) - 40), 120) AS snippet, COUNT(*) OVER () AS _total
-             FROM pages WHERE (title LIKE ? OR body LIKE ?)${pfq.clause}${visPlain.clause} LIMIT ${Math.max(1, limit | 0)}`,
+             FROM pages WHERE (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\')${pfq.clause}${visPlain.clause} LIMIT ${Math.max(1, limit | 0)}`,
           )
-          .all(query, `%${query}%`, `%${query}%`, ...pfq.args, ...visPlain.args) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
+          .all(query, pat, pat, ...pfq.args, ...visPlain.args) as unknown as Array<{ path: string; title: string; project: string; type: string; sources: string; metadata: string | null; snippet: string; _total: number }>
       );
     }
     // FTS rows carry no `_total` (see the comment above the query); the LIKE
