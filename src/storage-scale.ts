@@ -1,6 +1,12 @@
 // Client for the storage-stats worker (bounded-memory-storage-growth §1(b)).
 // One short-lived worker per refresh; a failure degrades to zeros rather than
 // failing the health probe.
+//
+// PG-only（2026-12-19）：原来的参数是 SQLite 的文件路径（worker 里 statSync
+// 文件大小 + dbstat 查 pages_fts 页数）。现在给的是 (连接串, schema)：worker
+// 连 PG 按 schema 汇总 pg_total_relation_size 与 pages 类型计数。
+// 不改的话 /healthz 在 PG-only 下永远返回 db_bytes=0 / pages_by_type=[]——
+// 实测重启后的线上就是这三项全空。
 
 import { Worker } from "node:worker_threads";
 
@@ -10,11 +16,14 @@ export interface StorageScale {
   pages_by_type: Array<{ type: string; count: number }>;
 }
 
-export function readStorageScale(dbPath: string): Promise<StorageScale> {
+export function readStorageScale(connectionString: string, schema: string): Promise<StorageScale> {
   return new Promise((resolve) => {
     const empty: StorageScale = { db_bytes: 0, fts_bytes: 0, pages_by_type: [] };
     let settled = false;
-    const worker = new Worker(new URL("./worker/db-stats.js", import.meta.url), { workerData: { dbPath }, execArgv: [] });
+    const worker = new Worker(new URL("./worker/db-stats.js", import.meta.url), {
+      workerData: { connectionString, schema },
+      execArgv: [],
+    });
     const finish = (v: StorageScale) => {
       if (settled) return;
       settled = true;

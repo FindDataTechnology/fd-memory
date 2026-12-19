@@ -199,7 +199,7 @@ export class Service {
       for (const key of keys) {
         try {
           const root = this.rootForKey(key);
-          const s = await readStorageScale(root.db.dbPath);
+          const s = await readStorageScale(root.db.dbPath, root.db.db.schema ?? "public");
           db_bytes += s.db_bytes;
           fts_bytes += s.fts_bytes;
           for (const r of s.pages_by_type) byType.set(r.type, (byType.get(r.type) ?? 0) + r.count);

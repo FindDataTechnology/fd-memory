@@ -53,7 +53,10 @@ export function syncIndex(root: StoreRoot, project: string, sources?: MemorySour
   const existing = new Map<string, string>();
   const rows = root.db.db
     .prepare(
-      `SELECT path, json_extract(metadata,'$.description_hash') AS h
+      // PG-only：SQLite 的 json_extract(metadata,'$.description_hash') 在 PG 上
+      // 没有对应函数（实测定时任务 yongyi-index-sync 一跑就报
+      // "function json_extract(text, unknown) does not exist"）→ 用 jsonb ->>。
+      `SELECT path, (metadata::jsonb ->> 'description_hash') AS h
        FROM pages WHERE type = ? AND project = ?`,
     )
     .all(INDEX_TYPE, project) as Array<{ path: string; h: string | null }>;
