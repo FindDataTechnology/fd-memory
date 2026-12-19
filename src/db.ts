@@ -1201,15 +1201,16 @@ export class RootDb {
   notePagesRetrieved(paths: string[]): void {
     if (paths.length === 0) return;
     try {
-      const stmt = this.db.prepare("UPDATE pages SET retrieved_n = retrieved_n + 1 WHERE path = ?");
-      this.db.exec("BEGIN");
-      try {
-        for (const p of paths) stmt.run(p);
-        this.db.exec("COMMIT");
-      } catch (e) {
-        this.db.exec("ROLLBACK");
-        throw e;
-      }
+      // 一条语句，不是 N 条（2026-12-19）。原来的循环体是 `stmt.run(p)` 每行一次，
+      // 而每次 run 都是一次**同步 worker 往返**（PgClient 的同步桥）：limit=50 就是
+      // 50 次串行往返。本地 PG 每次 ~0.3ms 看不出来，跨网络每次 ~100ms 就是 5 秒，
+      // 账单一长就是线上那条「POST /mcp 30–56 秒」——不是因为查询慢，是因为把一次
+      // 读变成了 N 次网络往返。
+      //
+      // `= ANY(?)` 让参数绑定成数组：一条语句、一次往返。语义与原循环等价
+      // （每行 +1，只看 paths 里的）。
+      const anyArr = `{${paths.map((p) => `"${String(p).replace(/"/g, '\\"')}"`).join(",")}}`;
+      this.db.prepare("UPDATE pages SET retrieved_n = retrieved_n + 1 WHERE path = ANY(?::text[])").run(anyArr);
     } catch {
       /* usage counters are advisory; a failed bump must not break the read */
     }

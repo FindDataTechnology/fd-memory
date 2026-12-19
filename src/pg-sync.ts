@@ -35,6 +35,10 @@ let globalWorker: Worker | null = null;
 let globalSab: SharedArrayBuffer | null = null;
 let globalUrl: string | null = null;
 let reqSeq = 0;
+/** 进程内累计的同步往返次数（测试判据用；生产是零成本的一个自增）。 */
+let roundTrips = 0;
+export function __pgRoundTrips(): number { return roundTrips; }
+export function __resetPgRoundTrips(): void { roundTrips = 0; }
 const DEC = new TextDecoder();
 const ENC = new TextEncoder();
 
@@ -69,6 +73,7 @@ function syncCall(connectionString: string, sql: string, params: unknown[], mode
   while (Atomics.load(ctrl, CTRL_REQ) !== CTRL_IDLE) {
     Atomics.wait(ctrl, CTRL_REQ, Atomics.load(ctrl, CTRL_REQ), 100);
   }
+  roundTrips += 1;
   const id = ++reqSeq;
   const bytes = ENC.encode(JSON.stringify({ id, sql, params, mode }));
   if (bytes.length > reqBuf.length) throw new Error(`pg-sync request too large: ${bytes.length}`);
