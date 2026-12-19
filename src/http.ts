@@ -1600,7 +1600,7 @@ export class Service {
       const INJ_TAIL = `
            FROM pages
            WHERE project = ?
-             AND json_extract(metadata,'$.forgotten_at') IS NULL
+             AND ((metadata)::jsonb ->> 'forgotten_at') IS NULL
              -- Superseded pages leave the injection face (2026-11-20). The
              -- superseded_edges table has been written since
              -- optimize-yongyi-read-surfaces, but NO read face consumed it —
@@ -1612,23 +1612,23 @@ export class Service {
                 WHERE e.superseded_id = COALESCE(page_id, path)
                   AND e.project = pages.project
              )`;
-      const domainCoalesce = RootDb.DOMAIN_KEYS.map(({ key }) => `json_extract(metadata, '$."${key}"')`).join(", ");
+      const domainCoalesce = RootDb.DOMAIN_KEYS.map(({ key }) => `((metadata)::jsonb ->> '${key}')`).join(", ");
 
       // memory-index: the only type whose rendered text IS its body.
       const indexRows = iRoot.db.db
         .prepare(
           `SELECT CASE WHEN type = 'memory-index'
-                       THEN COALESCE(json_extract(metadata,'$.harness'),'?')
+                       THEN COALESCE(((metadata)::jsonb ->> 'harness'),'?')
                        ELSE 'yongyi' END AS harness,
                   CASE WHEN type = 'memory-index'
-                       THEN json_extract(metadata,'$.memory_type')
+                       THEN ((metadata)::jsonb ->> 'memory_type')
                        ELSE type END AS memory_type,
-                  COALESCE(json_extract(metadata,'$.source_path'), path) AS source_path,
+                  COALESCE(((metadata)::jsonb ->> 'source_path'), path) AS source_path,
                   CASE WHEN type = 'memory-index'
-                       THEN COALESCE(json_extract(metadata,'$.source_mtime'), 0)
-                       ELSE COALESCE(CAST(strftime('%s', updated_at) AS INTEGER), 0) END AS mtime,
+                       THEN COALESCE(CAST((metadata)::jsonb ->> 'source_mtime' AS BIGINT), 0)
+                       ELSE COALESCE(CAST(EXTRACT(EPOCH FROM updated_at::timestamptz) AS BIGINT), 0) END AS mtime,
                   body AS description,
-                  json_extract(metadata,'$.memory_name') AS memory_name,
+                  ((metadata)::jsonb ->> 'memory_name') AS memory_name,
                   COALESCE(page_id, path) AS pid,
                   COALESCE(${domainCoalesce}) AS domain_value
            ${INJ_TAIL}
@@ -1642,9 +1642,9 @@ export class Service {
           `SELECT 'yongyi' AS harness,
                   type AS memory_type,
                   path AS source_path,
-                  COALESCE(CAST(strftime('%s', updated_at) AS INTEGER), 0) AS mtime,
+                  COALESCE(CAST(EXTRACT(EPOCH FROM updated_at::timestamptz) AS BIGINT), 0) AS mtime,
                   title AS description,
-                  json_extract(metadata,'$.memory_name') AS memory_name,
+                  ((metadata)::jsonb ->> 'memory_name') AS memory_name,
                   COALESCE(page_id, path) AS pid,
                   COALESCE(${domainCoalesce}) AS domain_value
            ${INJ_TAIL}

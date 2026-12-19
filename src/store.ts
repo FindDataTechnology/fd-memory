@@ -9,7 +9,7 @@
 // recorded as companion rows.
 
 import { mkdirSync, appendFileSync, rmSync, realpathSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { join, dirname, resolve, sep } from "node:path";
 import { execFile, execFileSync } from "node:child_process";
 import { RootDb, HandoffRow, ObservationRow, observationDigest } from "./db.js";
@@ -117,7 +117,16 @@ export class StoreRoot {
     // 页面正文的**真相仍是 wiki 目录里的文件**（git 快照、人可读、可 rsync），
     // 而索引/观察/交接/游标全部落 PG。rootKey 决定行归属：同一张表里用
     // `root_key` 列区分不同 root（等价于原来「每个 root 一个 sqlite 文件」）。
-    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, schema: safeSchemaName(rootKey) });
+    // schema 名 = rootKey + dataDir 尾段。只用 rootKey 会让**不同 dataDir 下的
+    // 同名 root 共用一个 schema**：测试里每个用例用 mkdtemp 建独立 dataDir，但
+    // rootKey 常常写死（如 "u-cache"），于是上一个用例的 memory_policy/pages 留
+    // 在 schema 里，下一条断言直接读到别人的数据（实测：首次读就带 schema，
+    // 因为前一用例声明过 key_by）。
+    //
+    // 生产上 dataDir 固定、rootKey 唯一，尾段恒定——所以这不改变生产语义，
+    // 只是把「隔离」补成两个维度都唯一。
+    const dirTag = createHash("sha256").update(this.rootDir).digest("hex").slice(0, 8);
+    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, schema: safeSchemaName(`${rootKey}_${dirTag}`) });
     this.ensureGit();
   }
 

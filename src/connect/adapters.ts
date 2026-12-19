@@ -771,10 +771,30 @@ export function opencodePluginPath(t: ConnectTargets): string {
   return `${t.homeDir}/.config/opencode/plugins/yongyi-bridge.js`;
 }
 
-function opencodePluginJs(): string {
+function opencodePluginJs(baseUrl: string, envVar: string): string {
   return `// Managed by \`yongyi connect opencode\` — rewritten on every connect.
 // Fail-open: this runs in-process, so a throw would break opencode's hook path.
+//
+// Shape (opencode 2.6.4, vendor docs build/plugins/server read 2026-12-19):
+//   export default { id, setup(ctx) }
+// \`setup\` is the plain-promise entry. \`effect\` is the Effect-TS entry — writing
+// an async function there never settles and every prompt then dies at the turn
+// deadline, so it must stay \`setup\`.
+//
+// Recall rides \`ctx.session.hook("context")\`: opencode's own IdentityPlugin and
+// OptimizePlugin push into \`event.system\` there, and the hook sees the message
+// list, so we can query memory by the last user turn and append what we recall.
 import { spawnSync } from "node:child_process";
+import { appendFileSync } from "node:fs";
+
+const MEMORY_URL = process.env.YONGYI_URL || "${baseUrl}";
+const RECALL_TIMEOUT_MS = Number(process.env.YONGYI_RECALL_TIMEOUT_MS || 2500);
+const RECALL_LIMIT = Number(process.env.YONGYI_RECALL_LIMIT || 4);
+const RECALL_DISABLED = process.env.YONGYI_RECALL === "0";
+
+function bearer() {
+  return process.env.${envVar} || "";
+}
 
 function forward(event, payload) {
   try {
@@ -789,22 +809,170 @@ function forward(event, payload) {
   }
 }
 
-export const YongyiBridge = async ({ ctx }) => {
-  await ctx.session.hook("prompt", (event) => {
-    const text = (event?.messages ?? [])
-      .filter((m) => m?.role === "user")
-      .map((m) => (typeof m.content === "string" ? m.content : ""))
-      .join("\\n");
-    forward("stop", { session_id: event?.sessionID, prompt: text });
-  });
+// Appends one line to YONGYI_RECALL_LOG (default /tmp/yongyi-recall.log).
+// opencode's own logging swallows a plugin's stderr, so a file is the only
+// durable channel to prove the hook ran. Never throws.
+function recallTrace(line) {
+  try {
+    const target = process.env.YONGYI_RECALL_LOG || "/tmp/yongyi-recall.log";
+    appendFileSync(target, new Date().toISOString() + " [yongyi-bridge] " + line + "\\n");
+  } catch {
+    /* trace must never break the turn */
+  }
+}
 
-  await ctx.tool.hook("execute.after", (event) => {
-    forward("post-tool-use", {
-      session_id: event?.sessionID,
-      tool_name: event?.tool,
-      summary: event?.status,
+function lastUserText(messages) {
+  const list = Array.isArray(messages) ? messages : [];
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const m = list[i];
+    if (m?.role !== "user") continue;
+    if (typeof m.content === "string") return m.content;
+    if (Array.isArray(m.content)) {
+      return m.content.map((p) => (typeof p === "string" ? p : p?.type === "text" ? p.text : "")).join(" ").trim();
+    }
+  }
+  return "";
+}
+
+// MCP answers a tools/call as { result: { content: [{ type: "text", text: "<json>" }] } }.
+// memory_query puts hits under \`results\`, memory_recent under \`pages\`, and the
+// summary field is \`snippet\`. Older shapes (structuredContent, bare JSON, SSE
+// framing) are accepted too so a server-side change cannot silently blank recall.
+function collectHits(obj) {
+  if (!obj || typeof obj !== "object") return [];
+  const hits = obj.results ?? obj.hits ?? obj.pages ?? [];
+  if (!Array.isArray(hits)) return [];
+  return hits
+    .map((h) => ({
+      path: h?.path ?? h?.id ?? "",
+      text: String(h?.snippet ?? h?.excerpt ?? h?.summary ?? h?.text ?? h?.title ?? "").trim().slice(0, 400),
+    }))
+    .filter((h) => h.text && !/^\\[undefined\\]$/.test(h.text));
+}
+
+function parseHits(raw) {
+  const envelopes = [];
+  for (const line of String(raw).split("\\n")) {
+    const t = line.startsWith("data:") ? line.slice(5).trim() : line.trim();
+    if (t.startsWith("{")) envelopes.push(t);
+  }
+  for (const c of envelopes.reverse()) {
+    let msg;
+    try { msg = JSON.parse(c); } catch { continue; }
+    const result = msg?.result ?? msg;
+    const direct = collectHits(result?.structuredContent);
+    if (direct.length) return direct;
+    for (const block of Array.isArray(result?.content) ? result.content : []) {
+      if (block?.type !== "text" || typeof block.text !== "string") continue;
+      try {
+        const hits = collectHits(JSON.parse(block.text));
+        if (hits.length) return hits;
+      } catch { /* not JSON, keep looking */ }
+    }
+    const bare = collectHits(result);
+    if (bare.length) return bare;
+  }
+  return [];
+}
+
+async function recall(query) {
+  if (RECALL_DISABLED) return [];
+  const token = bearer();
+  const q = String(query || "").trim().slice(0, 400);
+  if (!token || !q) return [];
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), RECALL_TIMEOUT_MS);
+  try {
+    const res = await fetch(MEMORY_URL.replace(/\\/$/, "") + "/mcp", {
+      method: "POST",
+      signal: ac.signal,
+      headers: {
+        Authorization: "Bearer " + token,
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+      },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        // memory_query 的参数名是 \`q\`（src/mcp.ts 的 inputSchema required:["q"]，
+        // handler 读 String(args.q)）。写成 \`query\` 会得到 args.q === undefined
+        // ⇒ 搜索式为 "undefined" ⇒ results 恒为 0，而调用本身仍然 200。
+        // 2026-12-19 实测：这曾让 recall 一直命不中目标页。
+        params: { name: "memory_query", arguments: { q: q, limit: RECALL_LIMIT } },
+      }),
     });
-  });
+    if (!res.ok) {
+      recallTrace("recall HTTP " + res.status + " — returning no hits");
+      return [];
+    }
+    const body = await res.text();
+    const hits = parseHits(body);
+    // 每个出口都留字：静默返回 [] 会让「服务慢」「解析失败」「本来就没命中」
+    // 三种情况看起来一模一样（2026-12-19 实测踩过）。
+    recallTrace("recall HTTP " + res.status + " body=" + body.length + "B hits=" + hits.length +
+      " paths=" + JSON.stringify(hits.map((h) => h.path)));
+    return hits;
+  } catch (err) {
+    recallTrace("recall FAILED: " + (err?.name || "Error") + " " + (err?.message || String(err)));
+    return [];
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function renderRecall(hits) {
+  if (!hits.length) return null;
+  return [
+    "## Related long-term memory (yongyi / fd-memory)",
+    "",
+    "Pages from earlier sessions that match this request. They may be stale:",
+    "when they disagree with the current code or facts, trust the current state",
+    "and consider updating the page.",
+    "",
+    hits.map((h, i) => (i + 1) + ". " + (h.path ? "[" + h.path + "] " : "") + h.text.replace(/\\s+/g, " ")).join("\\n"),
+  ].join("\\n");
+}
+
+export default {
+  id: "yongyi-bridge",
+  setup: async (ctx) => {
+    await ctx.session.hook("context", async (event) => {
+      try {
+        const query = lastUserText(event?.messages);
+        if (!query) return;
+        const hits = await recall(query);
+        const block = renderRecall(hits);
+        if (!block) return;
+        if (!Array.isArray(event.system)) event.system = [];
+        event.system.push({ type: "text", text: block });
+        // stderr is swallowed by opencode's TUI/log sink, so also append to a
+        // file. Without this the only observable proof of injection is the
+        // model's answer, which cannot distinguish "no recall" from "recalled
+        // but irrelevant".
+        recallTrace("recalled " + hits.length + " page(s) for query=" + JSON.stringify(query.slice(0, 120)) +
+          " paths=" + JSON.stringify(hits.map((h) => h.path)));
+      } catch (err) {
+        console.error("[yongyi-bridge] recall skipped:", err?.message ?? err);
+      }
+    });
+
+    await ctx.session.hook("prompt", (event) => {
+      const text = (event?.messages ?? [])
+        .filter((m) => m?.role === "user")
+        .map((m) => (typeof m.content === "string" ? m.content : ""))
+        .join("\\n");
+      forward("stop", { session_id: event?.sessionID, prompt: text });
+    });
+
+    await ctx.tool.hook("execute.after", (event) => {
+      forward("post-tool-use", {
+        session_id: event?.sessionID,
+        tool_name: event?.tool,
+        summary: event?.status,
+      });
+    });
+  },
 };
 `;
 }
@@ -823,15 +991,21 @@ export function applyOpencode(t: ConnectTargets, baseUrl: string, envVar: string
     }),
   );
 
-  // Plugin registration: `plugin` is a path array.
+  // Plugin registration: `~/.config/opencode/plugins/` is DISCOVERED automatically,
+  // so the plugin needs no `plugin` array entry. Vendor docs (opencode plugins,
+  // read 2026-12-19): "Configured local paths must be directories. A path to a
+  // single file is skipped." An array entry naming this .js was skipped with a
+  // warning on every start (61 such warnings on this host) and — worse — looked
+  // like the load channel while the directory was the one actually loading it.
+  // Drop any stale self-entry a previous connect may have written.
   files.push(
     applyJson(`${t.homeDir}/.config/opencode/opencode.json`, (doc) => {
-      const list = Array.isArray(doc.plugin) ? (doc.plugin as unknown[]) : ((doc.plugin = []), doc.plugin as unknown[]);
-      if (!list.some((p) => p === pluginPath)) list.push(pluginPath);
+      if (!Array.isArray(doc.plugin)) return;
+      doc.plugin = (doc.plugin as unknown[]).filter((p) => p !== pluginPath);
     }),
   );
 
-  const body = opencodePluginJs();
+  const body = opencodePluginJs(baseUrl, envVar);
   const existed = existsSync(pluginPath);
   if (existed && readFileSync(pluginPath, "utf8") === body) {
     files.push({ path: pluginPath, action: "unchanged" });

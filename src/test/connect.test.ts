@@ -1070,7 +1070,7 @@ test("openclaw: recall envelope stays none until a real injection face is wired"
 });
 
 // ── opencode (yongyi-capture-six-harnesses S4) ───────────────────────────────
-test("opencode: connect registers the plugin path and writes the bridge", async () => {
+test("opencode: connect writes the bridge and does NOT register a single-file plugin path", async () => {
   const { applyOpencode, opencodePluginPath } = await import("../connect/adapters.js");
   const home = tmp("fdm-ocd-");
   const proj = tmp("fdm-ocdp-");
@@ -1079,17 +1079,39 @@ test("opencode: connect registers the plugin path and writes the bridge", async 
 
   const cfg = JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8"));
   assert.equal(cfg.mcp["fd-memory"].type, "remote");
-  assert.ok(Array.isArray(cfg.plugin), "plugin must be a path array");
-  assert.ok(cfg.plugin.includes(opencodePluginPath(t)), "our plugin path must be registered");
+
+  // 2026-12-19 契约变更：opencode 的 `~/.config/opencode/plugins/` 是自动发现目录，
+  // 而 `plugin` 数组里写单文件路径会被跳过（官方文档：configured local paths must
+  // be directories；本机日志曾出现 61 次 "must be a directory"）。
+  // 所以正确行为是「不登记这条路径」，只靠目录发现。
+  // 注意：plugin 键在从未有过条目时可以是 undefined —— 那是合法的空状态，
+  // 不算「登记了」。判据是「不含这条单文件路径」。
+  const pluginList = Array.isArray(cfg.plugin) ? cfg.plugin : [];
+  assert.ok(
+    !pluginList.includes(opencodePluginPath(t)),
+    "a single-file plugin path must NOT be registered (it would be skipped)",
+  );
 
   const body = readFileSync(opencodePluginPath(t), "utf8");
+  // 形状：opencode 2.6.4 要求 default 导出 { id, setup }；`effect` 是 Effect-TS
+  // 专用入口，写成 async 会让插件初始化永不完成。
+  assert.ok(body.includes("export default {"), "must default-export a plugin definition");
+  assert.ok(body.includes('id: "yongyi-bridge"'), "definition carries an id");
+  assert.ok(body.includes("setup: async (ctx)"), "setup is the plain-promise entry");
+  assert.ok(!/\beffect:\s/.test(body), "must not use the Effect-TS-only `effect` entry");
+  // 捕获 + 召回两条通路
   assert.ok(body.includes('ctx.session.hook("prompt"'), "must hook the prompt event");
   assert.ok(body.includes('ctx.tool.hook("execute.after"'), "must hook tool completion");
+  assert.ok(body.includes('ctx.session.hook("context"'), "must hook context for recall");
+  assert.ok(body.includes("event.system.push"), "recall lands in event.system");
+  // memory_query 的参数名是 q（src/mcp.ts required:["q"]）
+  assert.ok(body.includes("arguments: { q:"), "memory_query must send q, not query");
+  // 失败必须 fail-open 且带超时
   assert.ok(body.includes("timeout: 10000"), "bounded");
   assert.ok(body.includes("catch"), "fail-open");
 });
 
-test("opencode: re-running connect registers the plugin only once", async () => {
+test("opencode: re-running connect does not accumulate plugin-array entries", async () => {
   const { applyOpencode, opencodePluginPath } = await import("../connect/adapters.js");
   const home = tmp("fdm-ocd2-");
   const proj = tmp("fdm-ocd2p-");
@@ -1097,7 +1119,9 @@ test("opencode: re-running connect registers the plugin only once", async () => 
   applyOpencode(t, "http://127.0.0.1:49376", "YONGYI_TOKEN_TEST");
   applyOpencode(t, "http://127.0.0.1:49376", "YONGYI_TOKEN_TEST");
   const cfg = JSON.parse(readFileSync(join(home, ".config", "opencode", "opencode.json"), "utf8"));
-  assert.equal(cfg.plugin.filter((p: string) => p === opencodePluginPath(t)).length, 1);
+  // 幂等：单文件路径始终不出现（旧 connect 可能写进去的也在这里被清掉）
+  const pluginList = Array.isArray(cfg.plugin) ? cfg.plugin : [];
+  assert.equal(pluginList.filter((p: string) => p === opencodePluginPath(t)).length, 0);
 });
 
 test("opencode: disconnect unregisters the plugin and removes the file", async () => {
@@ -1117,9 +1141,16 @@ test("opencode: disconnect unregisters the plugin and removes the file", async (
   assert.equal(existsSync(opencodePluginPath(t)), false);
 });
 
-test("opencode: recall envelope stays none until an injection is observed", () => {
-  assert.equal(INJECTION_ENVELOPE["opencode"], "none");
+test("opencode: recall envelope is system-append (in-process injection, no stdout payload)", () => {
+  // 2026-12-19 实测：opencode 的召回在进程内完成 —— 插件在
+  // ctx.session.hook("context") 里把文本 push 进 event.system。
+  // 它既不是 stdout JSON（hookSpecificOutput/top-level），也不是 hermes 的
+  // context-key，所以单独登记为 system-append；这个函数因此返回 {}，
+  // 表示「没有 stdout 负载」，不等于「不支持召回」。
+  assert.equal(INJECTION_ENVELOPE["opencode"], "system-append");
   assert.deepEqual(injectionPayload("opencode", "text"), {});
+  // 反向对照：claude-code 仍然走 stdout 信封，别被这次改动带偏。
+  assert.equal(INJECTION_ENVELOPE["claude-code"], "hookSpecificOutput");
 });
 
 // ── pi (yongyi-capture-six-harnesses S4) ─────────────────────────────────────

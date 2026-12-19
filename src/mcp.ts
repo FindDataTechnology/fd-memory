@@ -769,7 +769,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           if (r.projects) args.push(JSON.stringify(r.projects));
           args.push(`$."${m.key}"`, value, ...(extra.args as unknown[]), cap);
           const rows = root.db.db
-            .prepare(`SELECT path, project, type, title, updated_at FROM pages WHERE 1=1 ${projectClause} AND json_extract(metadata, ?) = ?${extra.clause} ORDER BY updated_at DESC LIMIT ?`)
+            .prepare(`SELECT path, project, type, title, updated_at FROM pages WHERE 1=1 ${projectClause} AND ((metadata)::jsonb ->> ?) = ?${extra.clause} ORDER BY updated_at DESC LIMIT ?`)
             .all(...(args as never[])) as Array<{ path: string; project: string; type: string; title: string; updated_at: string }>;
           for (const row of rows) {
             if (seen.has(row.path)) continue;

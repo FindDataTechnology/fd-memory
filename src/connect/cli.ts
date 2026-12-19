@@ -95,7 +95,7 @@ const HOOK_HARNESSES = ["claude-code", "zcode", "workbuddy", "gemini-cli", "qwen
 //
 // `none` means: do not emit a guessed envelope. Absence is honest; a wrong shape
 // is a silent no-op that reads as working.
-export type InjectionEnvelope = "hookSpecificOutput" | "top-level" | "context-key" | "none";
+export type InjectionEnvelope = "hookSpecificOutput" | "top-level" | "context-key" | "system-append" | "none";
 
 export const INJECTION_ENVELOPE: Record<string, InjectionEnvelope> = {
   "claude-code": "hookSpecificOutput",
@@ -111,10 +111,13 @@ export const INJECTION_ENVELOPE: Record<string, InjectionEnvelope> = {
   // inject); recall would ride the before_prompt_build plugin hook, which this
   // adapter does not install. `none` is the honest answer until that lands.
   openclaw: "none",
-  // opencode's `prompt` hook receives the full message list and can rewrite it,
-  // so recall is achievable — but only once a real injection is observed. Until
-  // then `none`, per the rule this table exists to enforce.
-  opencode: "none",
+  // opencode (2026-12-19 实测成立): 注入走 ctx.session.hook("context"，往
+  // event.system push {type:"text",text}。这是 opencode 自身插件（IdentityPlugin /
+  // OptimizePlugin / CrossSessionTools）的同款用法，不是逆向猜的。
+  // 注意：它既不是 stdout JSON（hookSpecificOutput/top-level），也不是
+  // context-key —— 注入发生在进程内，由插件自己把文本压进回合的 system 列表，
+  // 所以单独登记为 system-append，避免被 renderInjection 误包成 JSON。
+  opencode: "system-append",
   // pi's message_end handler can return {message} to replace the finalised
   // message, so injection is possible — but only once observed on a real turn.
   pi: "none",
@@ -140,6 +143,11 @@ export function injectionPayload(harness: string, ctx: string): Record<string, u
     // which is why `{}` stays the answer for "nothing to say".
     case "context-key":
       return { context: ctx };
+    // opencode: 注入在进程内完成（插件 push 到 event.system），没有 stdout 信封。
+    // 这里返回空对象是正确的「无 stdout 负载」，不是「不支持」——
+    // 真正把 ctx 送进回合的是适配器生成的插件，不是这个函数。
+    case "system-append":
+      return {};
     default:
       return {};
   }

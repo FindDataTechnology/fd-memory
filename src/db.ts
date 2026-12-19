@@ -95,7 +95,7 @@ export interface TemporalReadOpts {
 
 function projectFilterSql(projects: string[] | null, column: string): { clause: string; args: string[] } {
   if (!projects || projects.length === 0) return { clause: "", args: [] };
-  return { clause: ` AND ${column} IN (SELECT value FROM json_each(?))`, args: [JSON.stringify(projects)] };
+  return { clause: ` AND ${column} IN (SELECT value FROM jsonb_array_elements_text(?::jsonb))`, args: [JSON.stringify(projects)] };
 }
 
 // Metadata predicate pushed into SQL (spec: 筛选下推到查询层，禁渲染层全量过滤).
@@ -137,14 +137,14 @@ export function pageFilterSql(filter: PageFilter | undefined, projects: string[]
   const args: SqlArg[] = projectFilterSql(projects, projectColumn).args;
   if (filter?.since) { clause += ` AND ${timeColumn} >= ?`; args.push(filter.since); }
   if (filter?.until) { clause += ` AND ${timeColumn} <= ?`; args.push(filter.until); }
-  if (filter?.types?.length) { clause += ` AND ${typeColumn ?? "type"} IN (SELECT value FROM json_each(?))`; args.push(JSON.stringify(filter.types)); }
+  if (filter?.types?.length) { clause += ` AND ${typeColumn ?? "type"} IN (SELECT value FROM jsonb_array_elements_text(?::jsonb))`; args.push(JSON.stringify(filter.types)); }
   // min_tier: tier ordering draft(0) < stable(1) < canonical(2). Keep tiers >= min_tier.
   if (filter?.min_tier) {
     const tierOrder: Record<string, number> = { draft: 0, stable: 1, canonical: 2 };
     const minVal = tierOrder[filter.min_tier];
     const allowed = Object.entries(tierOrder).filter(([, v]) => v >= minVal).map(([k]) => k);
     if (allowed.length > 0) {
-      clause += ` AND tier IN (SELECT value FROM json_each(?))`;
+      clause += ` AND tier IN (SELECT value FROM jsonb_array_elements_text(?::jsonb))`;
       args.push(JSON.stringify(allowed));
     }
   }
@@ -1297,7 +1297,7 @@ export class RootDb {
 
   /** Recent pages (see searchPages for the retrieval-counter contract). */
   recentPages(limit = 20, projects: string[] | null = null, filter?: PageFilter, meta?: { total?: number }, opts?: TemporalReadOpts): Array<{ path: string; title: string; updated_at: string; project: string; type: string; sources: string; supersedes: string; tags: string; tier: string; source_ref: string | null; metadata: string | null; superseded_by?: string | null; superseded_at?: string | null; _total?: number }> {
-    const mf = pageFilterSql(filter, projects, "f.project", "f.updated_at", "p.type");
+    const mf = pageFilterSql(filter, projects, "p.project", "p.updated_at", "p.type");
     const vis = RootDb.visibilitySql("p.", opts);
     const rows = this.db
       .prepare(`SELECT p.path, p.title, p.updated_at, p.project, p.type, p.sources, p.supersedes, p.tags, p.tier, p.source_ref, p.metadata, COUNT(*) OVER () AS _total FROM pages p WHERE 1=1${mf.clause}${vis.clause} ORDER BY p.updated_at DESC LIMIT ?`)
