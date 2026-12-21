@@ -74,24 +74,27 @@ test("deleting a page removes its index row (row counts stay equal)", () => {
   }
 });
 
-test("Fix B (PG 形态): a dropped trgm index self-heals on reopen", () => {
-  // SQLite 的 Fix B 治的是「空的外部内容 fts 表」；PG 没有这张表，对应的
-  // 「检索索引丢了」形态是 pages_body_trgm 被删。applySchema 每次打开都按
-  // pg-schema.sql 全量 IF NOT EXISTS 应用，所以重开即自愈。
+test("Fix B (PG 形态): a stale DDL marker triggers schema re-apply on reopen", () => {
+  // 共享表架构下 16 张表和索引属于唯一的 memory schema，测试不能 DROP 共享
+  // 索引（会同时影响并行运行的其他用例）。等效的可测形态：把 schema 的 DDL
+  // 版本 COMMENT 改成过期值，重开时 applySchema 必须发现标记不匹配、重放
+  // pg-schema.sql 并恢复索引/策略契约。
   const { dir, path } = tmpDb();
   try {
     const db = rootDbFor(path);
     for (let i = 0; i < 5; i++) db.indexPage("default", `default/notes/h${i}.md`, "note", `标题${i}`, `正文内容${i}`);
-    db.db.exec("DROP INDEX pages_body_trgm");
-    const gone = db.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'pages_body_trgm'").get();
-    assert.equal(gone, undefined, "precondition: the trigram index is gone");
+    db.db.exec("COMMENT ON SCHEMA memory IS 'fd-memory-ddl-stale'");
     db.db.close();
 
-    const healed = rootDbFor(path); // applySchema 重建
+    const healed = rootDbFor(path); // applySchema 发现标记过期 → 重放 DDL
+    const marker = healed.db
+      .prepare("SELECT obj_description(n.oid, 'pg_namespace') AS marker FROM pg_namespace n WHERE n.nspname='memory'")
+      .get() as { marker?: string } | undefined;
+    assert.equal(marker?.marker, `fd-memory-ddl-v${RootDb.SCHEMA_VERSION}`, "reopen restored the DDL marker");
     const back = healed.db.prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'pages_body_trgm'").get();
-    assert.ok(back, "reopen recreated the trigram index");
+    assert.ok(back, "trigram index present after re-apply");
     assert.deepEqual(healed.ftsRowidAligned(), { pages: 5, aligned: 5, ok: true }, "page count consistent after reopen");
-    assert.ok(healed.searchPages("正文内容3").length > 0, "search works again after self-heal");
+    assert.ok(healed.searchPages("正文内容3").length > 0, "search works after re-apply");
     healed.db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

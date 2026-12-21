@@ -15,6 +15,26 @@ import { readPageFile } from "./okf.js";
 import { DOMAIN_KEY_VOCABULARY } from "./policy.js";
 import { noteWriteLatency } from "./metrics.js";
 
+/** 共享 schema `memory` 里的 16 张表（与 src/pg-schema.sql 一一对应）。 */
+export const SHARED_TABLES: string[] = [
+  "schema_meta",
+  "pages",
+  "observations",
+  "hook_dedupe",
+  "observe_dedupe",
+  "handoffs",
+  "writes",
+  "oversight_reads",
+  "superseded_edges",
+  "page_links",
+  "page_vectors",
+  "share_grants",
+  "share_reads",
+  "distill_state",
+  "tier_proposals",
+  "memory_policy",
+];
+
 /**
  * Identity of one observation as it appears in the append-only log.
  *
@@ -125,7 +145,7 @@ function metadataFilterSql(filter: PageFilter | undefined, column: string): { cl
       clause += ` AND EXISTS (SELECT 1 FROM jsonb_array_elements_text((${column})::jsonb -> ${keyLit}) je WHERE je.value IN (SELECT * FROM jsonb_array_elements_text(?::jsonb)))`;
       args.push(JSON.stringify(value));
     } else {
-      clause += ` AND ((${column})::jsonb ->> ${keyLit}) = ?`;
+      clause += ` AND memory.fd_meta_text(${column}, ${keyLit}) = ?`;
       args.push(bindable(value));
     }
   }
@@ -260,7 +280,10 @@ export class RootDb {
   // (2026-12-18 outage). Sixth time the same trap: CREATE INDEX IF NOT EXISTS
   // is not a trigger; without the bump every existing DB keeps paying a
   // full-scan COUNT (16s at 3.7M rows) on every page write.
-  static readonly SCHEMA_VERSION = 12;
+  // 13 — 2026-12-22 共享表改造：所有 root 共用 memory schema 的 16 张表，
+  // 以 root_key 列 + RLS 隔离（以前是每个 root 一个 schema）。DDL 版本同时
+  // 作为共享 schema 的 COMMENT 标记，applySchema 据此判断是否重放。
+  static readonly SCHEMA_VERSION = 13;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -377,7 +400,7 @@ export class RootDb {
     for (const { key, domain } of RootDb.DOMAIN_KEYS) {
       const keyLit = `'${key.replace(/'/g, "''")}'`;
       const row = this.db
-        .prepare(`SELECT COUNT(*) AS n FROM pages WHERE 1=1${proj.clause} AND ((metadata)::jsonb ->> ${keyLit}) = ?`)
+        .prepare(`SELECT COUNT(*) AS n FROM pages WHERE 1=1${proj.clause} AND memory.fd_meta_text(metadata, ${keyLit}) = ?`)
         .get(...(proj.args as never[]), bindable(value)) as { n: number } | undefined;
       const n = Number(row?.n ?? 0);
       if (n > 0) out.push({ key, domain, count: n });
@@ -425,7 +448,7 @@ export class RootDb {
         for (const { key } of RootDb.DOMAIN_KEYS.filter((d) => d.domain === domain)) {
           const keyLit = `'${key.replace(/'/g, "''")}'`;
           const filled = Number((this.db
-            .prepare(`SELECT COUNT(*) AS n FROM pages WHERE project=? AND ((metadata)::jsonb ->> ${keyLit}) IS NOT NULL`)
+            .prepare(`SELECT COUNT(*) AS n FROM pages WHERE project=? AND memory.fd_meta_text(metadata, ${keyLit}) IS NOT NULL`)
             .get(project) as { n: number }).n);
           out.push({ key, domain, project, filled, total: projTotal, rate: projTotal > 0 ? filled / projTotal : 0 });
         }
@@ -486,8 +509,8 @@ export class RootDb {
    * @param dbPath **Postgres 连接串**（字段名沿用 dbPath，因为 100+ 处调用方
    *   与日志都按这个名字读；改名会牵连整仓，而语义已经写在类型上）。
    */
-  constructor(readonly dbPath: string, opts: { selfHealFts?: boolean; schema?: string } = {}) {
-    this.db = new PgClient(dbPath, opts.schema ?? null);
+  constructor(readonly dbPath: string, opts: { selfHealFts?: boolean; rootKey?: string } = {}) {
+    this.db = new PgClient(dbPath, opts.rootKey ?? null);
     // Postgres 没有 busy_timeout / journal_mode / WAL：
     //   · 写锁等待由连接参数与语句级 `lock_timeout` 表达，不是 PRAGMA。
     //   · DDL 幂等性由 schema 里的 `IF NOT EXISTS` 保证（见 src/pg-schema.sql）。
@@ -503,17 +526,23 @@ export class RootDb {
   }
 
   /**
-   * 应用 PG schema。**每次启动都跑**（全部 IF NOT EXISTS），因为 PG 的
-   * schema 就是数据的一部分：少一张表代码就会在第一次查询时炸，而启动时
-   * 静默跳过才是最难查的那种。
+   * 应用 PG schema（共享 schema memory，16 张表 + RLS）。
+   *
+   * 共享表的 DDL 是全库唯一的一份，不再按 root 各跑一遍：先读 schema 的
+   * COMMENT 版本标记 + 16 张表存在计数，匹配就跳过整套 DDL（多进程/多 root
+   * 启动时不对共享表反复加 ACCESS EXCLUSIVE 锁）。不匹配才在 advisory xact
+   * lock 保护下重放 schema 文件，并在同一事务里写上版本 COMMENT。
    */
   private applySchema(): void {
+    const marker = `fd-memory-ddl-v${RootDb.SCHEMA_VERSION}`;
+    const state = this.db.sharedSchemaState(SHARED_TABLES);
+    if (state.marker === marker && state.tables >= SHARED_TABLES.length) return;
     const here = dirName(fileURLToPath(import.meta.url));
     // dist/ 与 src/ 各有一份（package.json 的 build 不拷贝 .sql，见下方 readCandidates）
     const candidates = [joinPath(here, "pg-schema.sql"), joinPath(here, "..", "src", "pg-schema.sql")];
     const file = candidates.find((f) => { try { return statSync(f).isFile(); } catch { return false; } });
     if (!file) throw new Error(`[db] pg-schema.sql not found (looked in: ${candidates.join(", ")})`);
-    this.db.exec(readFileSync(file, "utf8"));
+    this.db.exec(readFileSync(file, "utf8"), { advisoryLockKey: "fd-memory-schema-ddl", schemaComment: marker });
   }
 
   private columnsOf(table: string): Set<string> {
@@ -551,7 +580,7 @@ export class RootDb {
     // 单个 ANALYZE 15s+、全套卡死在第一条用例。空 schema 也没有可分析的统计；
     // 数据落进来后 autovacuum 会按需 analyze。
     this.db
-      .prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(key) DO UPDATE SET value = EXCLUDED.value")
+      .prepare("INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT(root_key, key) DO UPDATE SET value = EXCLUDED.value")
       .run(String(RootDb.SCHEMA_VERSION));
   }
 
@@ -688,7 +717,7 @@ export class RootDb {
   private bumpWriteVersion(): void {
     this.db.prepare(
       "INSERT INTO schema_meta (key, value) VALUES ('pages_write_version','1')" +
-        " ON CONFLICT(key) DO UPDATE SET value = CAST(schema_meta.value AS INTEGER) + 1",
+        " ON CONFLICT(root_key, key) DO UPDATE SET value = CAST(schema_meta.value AS INTEGER) + 1",
     ).run();
   }
 
@@ -725,7 +754,7 @@ export class RootDb {
     const now = new Date().toISOString();
     this.db.prepare(
       `INSERT INTO pages (path, project, type, title, body, updated_at, sources, supersedes, tags, tier, source_ref, metadata, page_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(path) DO UPDATE SET project=excluded.project, type=excluded.type,
+       ON CONFLICT(root_key, path) DO UPDATE SET project=excluded.project, type=excluded.type,
          title=excluded.title, body=excluded.body, updated_at=excluded.updated_at,
          sources=excluded.sources, supersedes=excluded.supersedes,
          tags=excluded.tags, tier=excluded.tier, source_ref=excluded.source_ref, metadata=excluded.metadata,
@@ -1370,7 +1399,7 @@ export class RootDb {
     this.db.prepare(
       `INSERT INTO handoffs (id, project, from_agent, summary, open_questions, next_steps, files_touched, to_agent, state, accepted_by, accepted_at, created_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(id) DO UPDATE SET summary=excluded.summary, open_questions=excluded.open_questions,
+       ON CONFLICT(root_key, id) DO UPDATE SET summary=excluded.summary, open_questions=excluded.open_questions,
          next_steps=excluded.next_steps, files_touched=excluded.files_touched, to_agent=excluded.to_agent,
          state=excluded.state, accepted_by=excluded.accepted_by, accepted_at=excluded.accepted_at`,
     ).run(h.id, h.project, h.from_agent, h.summary, h.open_questions, h.next_steps, h.files_touched, h.to_agent ?? null, h.state, h.accepted_by, h.accepted_at, h.created_at);
@@ -1424,7 +1453,7 @@ export class RootDb {
     this.db
       .prepare(
         `INSERT INTO memory_policy (scope, doc, updated_at) VALUES (?,?,?)
-         ON CONFLICT(scope) DO UPDATE SET doc=excluded.doc, updated_at=excluded.updated_at`,
+         ON CONFLICT(root_key, scope) DO UPDATE SET doc=excluded.doc, updated_at=excluded.updated_at`,
       )
       .run(scope, JSON.stringify(doc), new Date().toISOString());
   }
@@ -1462,7 +1491,7 @@ export class RootDb {
     this.db.prepare(
       `INSERT INTO distill_state (project, obs_cursor, handoff_cursor, note_cursor, tag_cursor, promotion_cursor, updated_at, last_error, last_tokens, gaps, next_attempt_at, pending_since)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-       ON CONFLICT(project) DO UPDATE SET obs_cursor=excluded.obs_cursor, handoff_cursor=excluded.handoff_cursor, note_cursor=excluded.note_cursor,
+       ON CONFLICT(root_key, project) DO UPDATE SET obs_cursor=excluded.obs_cursor, handoff_cursor=excluded.handoff_cursor, note_cursor=excluded.note_cursor,
          tag_cursor=excluded.tag_cursor,
          promotion_cursor=excluded.promotion_cursor,
          updated_at=excluded.updated_at, last_error=excluded.last_error, last_tokens=excluded.last_tokens,
@@ -1614,7 +1643,7 @@ export class RootDb {
     this.db.prepare(
       `INSERT INTO tier_proposals (project, page_rel, proposed_tier, reason, proposed_by, proposed_at, accepted_at, ignored_at)
        VALUES (?,?,?,?,?,?,NULL,NULL)
-       ON CONFLICT(project, page_rel) DO UPDATE SET proposed_tier=excluded.proposed_tier, reason=excluded.reason,
+       ON CONFLICT(root_key, project, page_rel) DO UPDATE SET proposed_tier=excluded.proposed_tier, reason=excluded.reason,
          proposed_by=excluded.proposed_by, proposed_at=excluded.proposed_at, accepted_at=NULL, ignored_at=NULL`,
     ).run(project, pageRel, p.proposed_tier, p.reason, p.proposed_by ?? "ai", p.proposed_at);
   }
@@ -1951,7 +1980,7 @@ export class RootDb {
     }
     this.db.prepare(
       `INSERT INTO page_vectors (page_rel, model, dim, vector) VALUES (?,?,?,?)
-       ON CONFLICT(page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector`,
+       ON CONFLICT(root_key, page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector`,
     ).run(pageRel, model, vector.length, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
   }
 
@@ -2046,13 +2075,13 @@ export class RootDb {
   // many hits. Dedicated table (the writes table is page-shaped and has no
   // hit count); never load-bearing — an audit failure must not fail the read.
   addOversightRead(principal: string, rootKey: string, projects: string, hits: number): void {
-    this.db.prepare("INSERT INTO oversight_reads (ts, principal, root_key, projects, hits) VALUES (?,?,?,?,?)")
+    this.db.prepare("INSERT INTO oversight_reads (ts, principal, subject_root, projects, hits) VALUES (?,?,?,?,?)")
       .run(new Date().toISOString(), principal, rootKey, projects, Math.max(0, hits | 0));
   }
 
   recentOversightReads(limit = 50): OversightReadRow[] {
     return this.db
-      .prepare("SELECT ts, principal, root_key, projects, hits FROM oversight_reads ORDER BY ts DESC LIMIT ?")
+      .prepare("SELECT ts, principal, subject_root AS root_key, projects, hits FROM oversight_reads ORDER BY ts DESC LIMIT ?")
       .all(limit) as unknown as OversightReadRow[];
   }
 

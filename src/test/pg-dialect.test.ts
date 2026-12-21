@@ -4,7 +4,7 @@
 // 都真的建表、插数、查询，而不是断言「转换后的字符串长得对」——后者只能证明
 // 我写了个字符串函数，证明不了数据层能用。
 //
-// 需要真 PG：`FD_MEMORY_PG_URL`（如 postgresql://fd@127.0.0.1:30444/fd_memory_test）。
+// 需要真 PG：`FD_MEMORY_PG_URL`（如 postgresql://fd@127.0.0.1:5432/fd_memory_test）。
 // 未设置时**跳过**（不是通过）——判不出不等于绿，但本地无 PG 时不该假红 CI。
 
 import { test, before, after } from "node:test";

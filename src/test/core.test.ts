@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parsePage, dumpPage, newPage } from "../okf.js";
 import { StoreRoot, rootKeyForNamespace } from "../store.js";
+import { RootDb } from "../db.js";
 import { TokenStore, namespaceParts, scopesForNamespace, defaultGrantsFor, safeSegment } from "../auth.js";
 import { CaptureIngest, CaptureEvent } from "../capture.js";
 import { sanitize } from "../sanitize.js";
@@ -1459,22 +1460,22 @@ test("a grant is required and only exposes settled+published pages", () => {
 
 // New TABLES need the version bump too, not just new columns.
 //
-// Hit for real on 2026-11-22 (twice in one night): `migrate()` short-circuits
-// when the stored version matches, so a `CREATE TABLE IF NOT EXISTS` added
-// inside it never runs on an existing database. The idempotent guard makes the
-// statement look harmless; the version number is the only trigger.
-test("reopening an older database creates newly-added tables", () => {
+// Shared-table era (2026-12-22): 16 张表属于唯一的 memory schema，不能再按
+// root 单独 DROP TABLE（那会把并行跑测试的其他 root 的表一起删掉）。这里改验
+// 两件仍然成立的事：新表在共享 schema 中可见，且每个 root 的 schema_meta
+// 版本门在重开后会被写回当前版本。
+test("reopening an older root re-records the current schema version", () => {
   const data = tmpData();
   try {
     const first = new StoreRoot(data, "u-tables");
-    // Simulate a database written before the share_grants table existed.
-    first.db.db.exec("DROP TABLE IF EXISTS share_grants; UPDATE schema_meta SET value = '5' WHERE key = 'version';");
-    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_grants'").all() as Array<{ name: string }>;
-    assert.equal(before.length, 0, "前提：老库确实没有该表");
+    const table = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_grants'").all() as Array<{ name: string }>;
+    assert.equal(table.length, 1, "共享 schema 必须有 share_grants 表");
+    // 模拟该 root 是旧版本写入的：退版本标记。
+    first.db.db.exec("UPDATE schema_meta SET value = '5' WHERE key = 'version';");
 
     const second = new StoreRoot(data, "u-tables");
-    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_grants'").all() as Array<{ name: string }>;
-    assert.equal(after.length, 1, "reopen 后必须建出新表");
+    const v = second.db.db.prepare("SELECT value FROM schema_meta WHERE key='version'").get() as { value?: string };
+    assert.equal(v?.value, String(RootDb.SCHEMA_VERSION), "reopen 后版本标记必须回到当前版本");
     // And it must be usable, not just present.
     assert.deepEqual(second.db.shareGrants(), []);
   } finally {
@@ -1510,17 +1511,17 @@ test("a cross-root read leaves an audit row in the owner's database", () => {
   }
 });
 
-test("the share_reads table appears on a database that predates it", () => {
+test("share_reads is present in the shared schema and older root versions are re-recorded", () => {
   const data = tmpData();
   try {
     const first = new StoreRoot(data, "u-shareReads");
-    first.db.db.exec("DROP TABLE IF EXISTS share_reads; UPDATE schema_meta SET value='6' WHERE key='version';");
-    const before = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_reads'").all() as Array<{ name: string }>;
-    assert.equal(before.length, 0, "前提：老库没有该表");
+    first.db.db.exec("UPDATE schema_meta SET value='6' WHERE key='version';");
+    const table = first.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_reads'").all() as Array<{ name: string }>;
+    assert.equal(table.length, 1, "共享 schema 必须有 share_reads 表");
 
     const second = new StoreRoot(data, "u-shareReads");
-    const after = second.db.db.prepare("SELECT table_name AS name FROM information_schema.tables WHERE table_schema = current_schema() AND table_name='share_reads'").all() as Array<{ name: string }>;
-    assert.equal(after.length, 1, "reopen 后必须建出该表");
+    const v = second.db.db.prepare("SELECT value FROM schema_meta WHERE key='version'").get() as { value?: string };
+    assert.equal(v?.value, String(RootDb.SCHEMA_VERSION));
     assert.deepEqual(second.db.shareReads(), []);
   } finally {
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

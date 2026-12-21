@@ -5,20 +5,20 @@
 // service refreshes a cached snapshot by spawning this worker on a timer, so the
 // expensive read happens off the event loop entirely and healthz is O(1).
 //
-// PG 版（2026-12-19）：SQLite 时这里 statSync 文件 + dbstat 查 pages_fts；现在
-// 直接连 PG，按 schema 汇总：
-//   · db_bytes  = schema 内全部 relation 的 pg_total_relation_size 之和
-//                 （含索引/TOAST——与 SQLite 文件大小同口径：整 root 的占用）
+// PG 共享表版（2026-12-22）：所有 root 共用唯一的 memory schema：
+//   · db_bytes  = memory schema 内全部 relation 的 pg_total_relation_size 之和
+//                 （整库共享占用；每个 root 读到同一个值，服务层取 max 而不是相加）
 //   · fts_bytes = 检索用的两个 pg_trgm GIN 索引（pages_title_trgm/body）大小
-//   · pages_by_type = 该 schema pages 表的类型计数（原样给 healthz）
+//   · pages_by_type = 该 root_key 的 pages 类型计数（WHERE root_key = $1）
 
 import { parentPort, workerData } from "node:worker_threads";
 import { Client } from "pg";
+import { PG_SHARED_SCHEMA } from "../pg-sync.js";
 
-const { connectionString, schema } = (workerData ?? {}) as { connectionString?: string; schema?: string };
+const { connectionString, rootKey } = (workerData ?? {}) as { connectionString?: string; rootKey?: string };
 
 async function run(): Promise<void> {
-  if (!connectionString || !schema) throw new Error("db-stats worker needs connectionString + schema");
+  if (!connectionString || !rootKey) throw new Error("db-stats worker needs connectionString + rootKey");
   const client = new Client({ connectionString });
   await client.connect();
   try {
@@ -26,18 +26,20 @@ async function run(): Promise<void> {
       `SELECT COALESCE(SUM(pg_total_relation_size(cl.oid)), 0) AS b
          FROM pg_class cl JOIN pg_namespace n ON n.oid = cl.relnamespace
         WHERE n.nspname = $1 AND cl.relkind IN ('r','p','m')`,
-      [schema],
+      [PG_SHARED_SCHEMA],
     );
     const ftsRes = await client.query(
       `SELECT COALESCE(SUM(pg_total_relation_size(idx.oid)), 0) AS b
          FROM pg_class idx JOIN pg_namespace n ON n.oid = idx.relnamespace
         WHERE n.nspname = $1 AND idx.relname IN ('pages_title_trgm','pages_body_trgm')`,
-      [schema],
+      [PG_SHARED_SCHEMA],
     );
-    // schema 名来自 safeSchemaName（[a-z0-9_]），这里仍用双引号包起来
-    const safe = schema.replace(/"/g, "");
+    // schema 名是代码常量 [a-z_]，root_key 走参数绑定。
     const byType = await client.query(
-      `SELECT COALESCE(type,'note') AS type, COUNT(*)::int AS count FROM "${safe}".pages GROUP BY COALESCE(type,'note')`,
+      `SELECT COALESCE(type,'note') AS type, COUNT(*)::int AS count
+         FROM ${PG_SHARED_SCHEMA}.pages WHERE root_key = $1
+        GROUP BY COALESCE(type,'note')`,
+      [rootKey],
     );
     parentPort?.postMessage({
       ok: true,

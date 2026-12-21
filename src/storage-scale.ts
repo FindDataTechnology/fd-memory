@@ -3,8 +3,9 @@
 // failing the health probe.
 //
 // PG-only（2026-12-19）：原来的参数是 SQLite 的文件路径（worker 里 statSync
-// 文件大小 + dbstat 查 pages_fts 页数）。现在给的是 (连接串, schema)：worker
-// 连 PG 按 schema 汇总 pg_total_relation_size 与 pages 类型计数。
+// 文件大小 + dbstat 查 pages_fts 页数）。现在给的是 (连接串, rootKey)：worker
+// 连 PG 汇总共享 schema memory 的 relation 大小，并按 root_key 统计该 root 的
+// pages 类型计数（共享表改造后 db_bytes 是整 schema 大小，不再按 root 切分）。
 // 不改的话 /healthz 在 PG-only 下永远返回 db_bytes=0 / pages_by_type=[]——
 // 实测重启后的线上就是这三项全空。
 
@@ -16,12 +17,12 @@ export interface StorageScale {
   pages_by_type: Array<{ type: string; count: number }>;
 }
 
-export function readStorageScale(connectionString: string, schema: string): Promise<StorageScale> {
+export function readStorageScale(connectionString: string, rootKey: string): Promise<StorageScale> {
   return new Promise((resolve) => {
     const empty: StorageScale = { db_bytes: 0, fts_bytes: 0, pages_by_type: [] };
     let settled = false;
     const worker = new Worker(new URL("./worker/db-stats.js", import.meta.url), {
-      workerData: { connectionString, schema },
+      workerData: { connectionString, rootKey },
       execArgv: [],
     });
     const finish = (v: StorageScale) => {

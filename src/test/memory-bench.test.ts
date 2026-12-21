@@ -107,8 +107,8 @@ test("all four phases acted on the corpus", () => {
 
     // 落库证据：superseded_edges 应有每个实体一条。
     // runBench 用 StoreRoot(dataDir,"u-bench") 打开的是 rootSchemaName(dir,"u-bench")
-    // 那个 schema；旧写法用 rootDbFor(伪路径) 会派生到另一个空 schema（实测 0 条边）。
-    const db = new RootDb(pgUrl(), { schema: rootSchemaName(dir, "u-bench") });
+    // 那个 root_key 视界；旧写法用 rootDbFor(伪路径) 会派生到另一个空 root_key（实测 0 条边）。
+    const db = new RootDb(pgUrl(), { rootKey: rootSchemaName(dir, "u-bench") });
     try {
       const n = Number((db.db.prepare("SELECT COUNT(*) AS n FROM superseded_edges").get() as { n: number }).n);
       assert.ok(n >= SMALL.entities, `expected >= ${SMALL.entities} supersede edges, got ${n}`);

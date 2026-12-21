@@ -199,9 +199,12 @@ export class Service {
       for (const key of keys) {
         try {
           const root = this.rootForKey(key);
-          const s = await readStorageScale(root.db.dbPath, root.db.db.schema ?? "public");
-          db_bytes += s.db_bytes;
-          fts_bytes += s.fts_bytes;
+          // 共享 schema 下 db_bytes/fts_bytes 是整个 memory schema 的物理大小
+          // （所有 root 共用），每个 root 读到的值相同 → 取 max 而不是相加，
+          // 否则 5 个 root 会把同一份占用算 5 遍。pages_by_type 是该 root 的行数。
+          const s = await readStorageScale(root.db.dbPath, root.db.db.rootKey ?? "");
+          db_bytes = Math.max(db_bytes, s.db_bytes);
+          fts_bytes = Math.max(fts_bytes, s.fts_bytes);
           for (const r of s.pages_by_type) byType.set(r.type, (byType.get(r.type) ?? 0) + r.count);
         } catch { /* an unreadable root is not a health-probe failure */ }
       }
@@ -2085,11 +2088,11 @@ export class Service {
       // Page content is never touched from another root's reader.
       let targetDb: import("./db.js").RootDb;
       try {
-        // PG-only：按 StoreRoot 的同一套 schema 派生规则直接开目标 root，不走
+        // PG-only：按 StoreRoot 的同一套 root_key 派生规则直接开目标 root，不走
         // rootForKey 缓存（那条缓存假设调用方拥有它打开的 root）；这里只读
         // shared 面，写路径只有 migrate/audit 行。
         const { RootDb } = await import("./db.js");
-        targetDb = new RootDb(pgUrlFor(target), { schema: rootSchemaName(this.opts.dataDir, target) });
+        targetDb = new RootDb(pgUrlFor(target), { rootKey: rootSchemaName(this.opts.dataDir, target) });
       } catch {
         res.writeHead(404, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "root_not_found", root: target }));

@@ -7,7 +7,7 @@
 // 对拍。
 //
 // 用法：
-//   FD_MEMORY_PG_URL=postgresql://fd@127.0.0.1:30444/fd_memory \
+//   FD_MEMORY_PG_URL=postgresql://fd@127.0.0.1:5432/fd_memory \
 //     node scripts/sqlite-to-pg-import.mjs --data "<dataDir>" [--root <key>]... [--apply] [--truncate]
 //
 // 默认 dry-run：只列每个 root/表的源行数（不连 PG，不写任何东西）。

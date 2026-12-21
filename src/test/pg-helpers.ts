@@ -2,14 +2,14 @@
  * 测试用的 RootDb 构造助手。
  *
  * 为什么需要它：PG-only 之后 `RootDb` 的第一个参数是**连接串**，而测试里还有
- * 39 处按 SQLite 时代写成的 `new RootDb(tmpdir 下的某个路径)`。逐个改成手拼连接串
- * 会让「路径 → schema」这条规则散落 39 份，任一漏掉就是 `ENOENT .s.PGSQL.5432`
- * （实测：bitemporal 22 项失败全是这一个形态）。
+ * 不少按 SQLite 时代写成的 `new RootDb(tmpdir 下的某个路径)`。逐个改成手拼连接串
+ * 会让「路径 → 测试隔离标识」这条规则散落各处，任一漏掉就是连错库/串数据。
  *
  * 所以规则只在**这里**写一次：
  *   · 连接串来自 FD_MEMORY_PG_URL（未设置就跳过——判不出不是通过）
- *   · schema 名由「传入的 path」派生，保证每个用例一个独立 schema
- *     （也就是原来「每个用例一个 sqlite 文件」的隔离强度）
+ *   · 共享表架构下所有 root 共用 memory schema 的 16 张表，隔离靠 root_key 列
+ *     + RLS；这里由「传入的 path + 随机」派生一个唯一 root_key，保证每个用例
+ *     的可见行集合彼此独立（等价于原来「每个用例一个 sqlite 文件」的隔离强度）
  */
 import { createHash } from "node:crypto";
 import { RootDb } from "../db.js";
@@ -27,26 +27,26 @@ export function hasPg(): boolean {
 }
 
 /**
- * 以「伪路径」造一个 RootDb：路径只用来派生 schema 名，不再是文件。
+ * 以「伪路径」造一个 RootDb：路径只用来派生 root_key，不再是文件。
  * 与 SQLite 时代 `new RootDb(path)` 的调用形态一一对应。
  */
 export function rootDbFor(pseudoPath: string): RootDb {
-  // schema 名 = 「路径 + 随机」的 sha256 前 12 hex。
+  // root_key = 「路径 + 随机」的 sha256 前 12 hex。
   //
-  // 不能直接把 sanitize 过的路径拼进 schema 名：safeSchemaName 会把长名截到
+  // 不能直接把 sanitize 过的路径拼进 root_key：safeSchemaName 会把长名截到
   // 48 字符，而 mkdtemp 前缀（/var/folders/...）本身就超过 48 字符 → 随机尾段
-  // 被截掉，所有用例落到同一个 schema（实测：read-index 的 fill-rate 用例撞
-  // pages_pkey、读到上个用例的行）。哈希既短又唯一。
+  // 被截掉，所有用例落到同一个 root_key（实测：read-index 的 fill-rate 用例撞
+  // 主键、读到上个用例的行）。哈希既短又唯一。
   //
-  // 同一个 pseudoPath 重复调用必须命中同一个 schema（「重新打开同一个库」的
-  // 用例靠它），所以内存里记一张 path → schema 表，而不是每次重新随机。
-  let schema = schemaByPath.get(pseudoPath);
-  if (!schema) {
+  // 同一个 pseudoPath 重复调用必须命中同一个 root_key（「重新打开同一个库」的
+  // 用例靠它），所以内存里记一张 path → root_key 表，而不是每次重新随机。
+  let rootKey = rootKeyByPath.get(pseudoPath);
+  if (!rootKey) {
     const h = createHash("sha256").update(`${pseudoPath}:${Math.random()}`).digest("hex").slice(0, 12);
-    schema = safeSchemaName(`t_${h}`);
-    schemaByPath.set(pseudoPath, schema);
+    rootKey = safeSchemaName(`t_${h}`);
+    rootKeyByPath.set(pseudoPath, rootKey);
   }
-  return new RootDb(pgUrl(), { schema });
+  return new RootDb(pgUrl(), { rootKey });
 }
 
-const schemaByPath = new Map<string, string>();
+const rootKeyByPath = new Map<string, string>();

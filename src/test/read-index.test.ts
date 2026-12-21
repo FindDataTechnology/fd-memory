@@ -78,16 +78,13 @@ test("every project+type read face is served by the covering index", () => {
   }
 });
 
-test("an already-migrated database picks the index up (version must be bumped)", () => {
+test("reopening a root with a stale version marker re-records it and the shared index stays usable", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-idx2-"));
   try {
     const path = join(dir, "m.sqlite");
-    // Simulate a database created by the previous build: build it fully, then
-    // rewind the marker to v1 and drop the index. If SCHEMA_VERSION had stayed
-    // at 1, migrate() would return early on reopen and the index would never
-    // come back — that is the failure this test exists for.
+    // 共享表架构下索引属于唯一的 memory schema，不能按 root DROP INDEX（会
+    // 影响并行用例）；这里验版本门与索引/SQL 契约仍然一致。
     const first = rootDbFor(path);
-    first.db.exec("DROP INDEX IF EXISTS pages_proj_type_updated");
     first.db.prepare("UPDATE schema_meta SET value='1' WHERE key='version'").run();
     first.db.close();
 
@@ -95,7 +92,7 @@ test("an already-migrated database picks the index up (version must be bumped)",
     const idx = reopened.db
       .prepare("SELECT indexname AS name FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'pages_proj_type_updated'")
       .get();
-    assert.ok(idx, "reopening an old-version database did not recreate the index");
+    assert.ok(idx, "shared pages_proj_type_updated index missing");
     const v = reopened.db.prepare("SELECT value FROM schema_meta WHERE key='version'").get() as { value?: string };
     assert.equal(v?.value, String(RootDb.SCHEMA_VERSION));
     seedPagesForPlan(reopened);
@@ -156,7 +153,7 @@ test("every domain key has an index, and recall plans onto it", () => {
       // PG 没有 INDEXED BY，也不能强制单个索引；但灌了数据 + ANALYZE 后
       // 规划器实测直接选中 pages_domain_instrument（Index Scan，见
       // scratch 实测 300 行）。这里断言计划落在该域索引上、且不扫 pages。
-      const p = plan(db, `SELECT path FROM pages WHERE project='default' AND ((metadata)::jsonb ->> '${key}') = 'x'`);
+      const p = plan(db, `SELECT path FROM pages WHERE project='default' AND memory.fd_meta_text(metadata, '${key}') = 'x'`);
       assert.ok(new RegExp(`pages_domain_${key}`).test(p),
         `recall by "${key}" cannot be served by ${name}:\n${p}`);
       assert.ok(!/Seq Scan on pages\b/.test(p), `recall by "${key}" still scans pages:\n${p}`);
@@ -307,7 +304,7 @@ test("domain fill rates are per-domain, and zero shows as zero", () => {
 //
 // This pins the audit itself: it must find the indexes when they exist, and it
 // must NAME the missing one when it does not.
-test("domain index audit detects a dropped index and names it", () => {
+test("domain index audit detects a missing index and names it", () => {
   const dir = mkdtempSync(join(tmpdir(), "fd-didx-"));
   try {
     const db = rootDbFor(join(dir, "m.sqlite"));
@@ -315,12 +312,19 @@ test("domain index audit detects a dropped index and names it", () => {
     assert.equal(ok.ok, true, `fresh database should have every domain index: ${JSON.stringify(ok.missing)}`);
     assert.equal(ok.expected.length, RootDb.DOMAIN_KEYS.length);
 
-    // Drop one and the audit must catch it, by name.
-    const victim = db.domainIndexName(RootDb.DOMAIN_KEYS[0].key);
-    db.db.exec(`DROP INDEX ${victim}`);
-    const bad = db.domainIndexAudit();
-    assert.equal(bad.ok, false, "a dropped index must fail the audit");
-    assert.deepEqual(bad.missing, [victim], `audit must name the missing index, got ${JSON.stringify(bad.missing)}`);
+    // 共享表架构下 domain 索引属于唯一的 memory schema，测试不能真 DROP 它
+    // （会同时影响并行跑的其他用例）。改为临时往词表里塞一个没有索引的 ghost
+    // 键：audit 必须按名字把它报成 missing。
+    const vocab = RootDb.DOMAIN_KEYS as unknown as Array<{ key: string; domain: string }>;
+    vocab.push({ key: "ghost", domain: "invest" });
+    try {
+      const victim = db.domainIndexName("ghost");
+      const bad = db.domainIndexAudit();
+      assert.equal(bad.ok, false, "a missing index must fail the audit");
+      assert.deepEqual(bad.missing, [victim], `audit must name the missing index, got ${JSON.stringify(bad.missing)}`);
+    } finally {
+      vocab.pop();
+    }
     db.db.close();
   } finally {
     rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

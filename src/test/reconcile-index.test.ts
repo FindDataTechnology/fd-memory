@@ -74,9 +74,9 @@ test("reconcile-index fills gaps without moving an existing row's timestamp", ()
     assert.equal(applied.code, 0, "apply succeeds");
     assert.match(applied.out, /已补 2 条/);
 
-    // PG-only：脚本也是经 RootDb(pgUrlFor(root), {schema: rootSchemaName(data, root)})
-    // 打开的同一个 schema，这里用同一套派生直接查。
-    const db = new RootDb(pgUrl(), { schema: rootSchemaName(data, "u-test") });
+    // PG-only：脚本也是经 RootDb(pgUrlFor(root), {rootKey: rootSchemaName(data, root)})
+    // 打开的同一个 root_key 视界（共享表 + RLS），这里用同一套派生直接查。
+    const db = new RootDb(pgUrl(), { rootKey: rootSchemaName(data, "u-test") });
     const rows = db.db.prepare("SELECT path, updated_at FROM pages ORDER BY updated_at").all();
     assert.deepEqual(
       rows.map((r) => r.updated_at),

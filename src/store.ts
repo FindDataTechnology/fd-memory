@@ -30,7 +30,7 @@ export function pgUrlFor(rootKey: string): string {
   if (!base) {
     throw new Error(
       "FD_MEMORY_PG_URL 未设置：fd-memory 自 2026-12-19 起只用 Postgres（不再回退 SQLite）。" +
-        " 例：postgresql://fd@127.0.0.1:30444/fd_memory",
+        " 例：postgresql://fd@127.0.0.1:5432/fd_memory",
     );
   }
   // application_name 便于在 pg_stat_activity 里区分是哪个 root 的连接。
@@ -97,10 +97,15 @@ export function rootKeyForNamespace(ns: string): string {
 }
 
 /**
- * 某个 root 的 PG schema 名：rootKey + dataDir 尾段哈希。
+ * 某个 root 的稳定标识（历史叫 schema 名，现作为共享表 memory.* 里的 root_key 值）。
  *
  * 抽成函数是因为除了 StoreRoot 自己，还有「不经过 roots 缓存直接开目标 root」
- * 的只读路径（/memory/shared?from=…）需要同一个名字——两处各算一遍迟早分叉。
+ * 的只读路径（/memory/shared?from=…）、reconcile-index 脚本与旧 SQLite 导入器
+ * 需要同一个名字——两处各算一遍迟早分叉。
+ *
+ * 为什么仍带 dataDir 尾段哈希：不同 dataDir 下的同名 root 不能共用同一份行
+ * （测试里每个用例用 mkdtemp 建独立 dataDir，rootKey 却常写死 "u-test"）；生产
+ * dataDir 固定，所以这 5 个值稳定不变，迁移前的旧 schema 名就是它们。
  */
 export function rootSchemaName(dataDir: string, rootKey: string): string {
   const rootDir = join(dataDir, "owners", rootKey);
@@ -127,17 +132,11 @@ export class StoreRoot {
     workspaceManifest(this.wikiDir);
     // Postgres-only（2026-12-19 用户裁决「以后都用 postgres，不用兼容 sqlite」）：
     // 页面正文的**真相仍是 wiki 目录里的文件**（git 快照、人可读、可 rsync），
-    // 而索引/观察/交接/游标全部落 PG。rootKey 决定行归属：同一张表里用
-    // `root_key` 列区分不同 root（等价于原来「每个 root 一个 sqlite 文件」）。
-    // schema 名 = rootKey + dataDir 尾段。只用 rootKey 会让**不同 dataDir 下的
-    // 同名 root 共用一个 schema**：测试里每个用例用 mkdtemp 建独立 dataDir，但
-    // rootKey 常常写死（如 "u-cache"），于是上一个用例的 memory_policy/pages 留
-    // 在 schema 里，下一条断言直接读到别人的数据（实测：首次读就带 schema，
-    // 因为前一用例声明过 key_by）。
-    //
-    // 生产上 dataDir 固定、rootKey 唯一，尾段恒定——所以这不改变生产语义，
-    // 只是把「隔离」补成两个维度都唯一。
-    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, schema: rootSchemaName(dataDir, rootKey) });
+    // 而索引/观察/交接/游标全部落 PG。2026-12-22 起所有 root 共用唯一的 memory
+    // schema 的 16 张表（root_key 列 + RLS 隔离），不再每个 root 建一套表；
+    // root_key 的值 = rootSchemaName(dataDir, rootKey)，沿用旧 schema 名以便 1:1
+    // 迁移，也保留「不同 dataDir 同名 root 不串数据」这条隔离维度。
+    this.db = new RootDb(pgUrlFor(rootKey), { ...opts, rootKey: rootSchemaName(dataDir, rootKey) });
     this.ensureGit();
   }
 

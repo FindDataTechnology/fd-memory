@@ -447,6 +447,9 @@ test("d-root: the batch is bounded per call and the run resumes from the cursor 
     for (let i = 0; i < 30; i++) {
       root.db.addObservation({ session_id: "s1", agent: "a", event: "stop", summary: `第 ${i} 条`, tool: null, created_at: at, project: "agentA" });
     }
+    // 共享表时代 observations.id 是全库 identity 序列（不是每 root 从 1 开始），
+    // obs_cursor 是「本 root 已消费到的全局行号水位」，不等于已发送条数。
+    const obsIds = (root.db.db.prepare("SELECT id FROM observations WHERE project='agentA' ORDER BY id").all() as Array<{ id: number }>).map((r) => Number(r.id));
     const distillCalls = () => sidecar.calls.filter((c) => String(c.url).endsWith("/distill"));
     const itemsSent = () => (distillCalls().at(-1)!.body as { items: unknown[] }).items.length;
 
@@ -454,14 +457,14 @@ test("d-root: the batch is bounded per call and the run resumes from the cursor 
     assert.equal(distillCalls().length, 1, `one call per run, not one per item (saw ${distillCalls().length})`);
     assert.equal(itemsSent(), 10, `the batch is capped at FD_MEMORY_DISTILL_MAX_ITEMS (sent ${itemsSent()})`);
     const firstCursor = root.db.getDistillState("agentA")!.obs_cursor;
-    assert.equal(firstCursor, 10, "the cursor advances by what was sent, so the rest is not stranded");
+    assert.equal(firstCursor, obsIds[9], "the cursor advances to the last rid of what was sent, so the rest is not stranded");
 
     await fx.sched.distillNow("d-pkBatch", "agentA");
     assert.equal(itemsSent(), 10, "the next run takes the next slice");
-    assert.equal(root.db.getDistillState("agentA")!.obs_cursor, 20);
+    assert.equal(root.db.getDistillState("agentA")!.obs_cursor, obsIds[19]);
 
     await fx.sched.distillNow("d-pkBatch", "agentA");
-    assert.equal(root.db.getDistillState("agentA")!.obs_cursor, 30);
+    assert.equal(root.db.getDistillState("agentA")!.obs_cursor, obsIds[29]);
     const callsAfterDrain = distillCalls().length;
     await fx.sched.distillNow("d-pkBatch", "agentA");
     assert.equal(distillCalls().length, callsAfterDrain, "nothing left → no call");

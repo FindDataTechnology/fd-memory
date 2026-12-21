@@ -41,9 +41,9 @@ const require = createRequire(import.meta.url);
 // disagree with production about a schema detail.
 const { RootDb } = require("../dist/db.js");
 const { readPageFile } = require("../dist/okf.js");
-// PG-only（2026-12-19）：索引在 Postgres 里，schema 名与连接串必须与
+// PG-only（2026-12-19）：索引在 Postgres 里，root_key 与连接串必须与
 // StoreRoot 同一套派生规则（rootSchemaName / pgUrlFor），否则脚本读的是
-// 另一个空 schema。
+// 另一个 root 的行（2026-12-22 起共享表用 root_key 列 + RLS 隔离）。
 const { rootSchemaName, pgUrlFor } = require("../dist/store.js");
 
 const { values } = parseArgs({
@@ -120,7 +120,7 @@ if (!wikiIsDir) {
   process.exit(2);
 }
 
-const db = new RootDb(pgUrlFor(values.root), { schema: rootSchemaName(dataDir, values.root) });
+const db = new RootDb(pgUrlFor(values.root), { rootKey: rootSchemaName(dataDir, values.root) });
 const files = walk(wikiDir, []);
 const indexed = new Set(db.db.prepare("SELECT path FROM pages").all().map((r) => r.path));
 
