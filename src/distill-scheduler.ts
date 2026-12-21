@@ -618,7 +618,7 @@ export class DistillScheduler {
           if (noteLag || handoffLag) queue();
           continue;
         }
-        const lag = root.db.maxObservationRowid(project) - (state?.obs_cursor ?? 0);
+        const lag = root.db.countObservationsAfter(project, state?.obs_cursor ?? 0);
         if (lag >= FALLBACK_CURSOR_LAG || noteLag || handoffLag) queue();
       }
     }

@@ -283,7 +283,9 @@ export class RootDb {
   // 13 — 2026-12-22 共享表改造：所有 root 共用 memory schema 的 16 张表，
   // 以 root_key 列 + RLS 隔离（以前是每个 root 一个 schema）。DDL 版本同时
   // 作为共享 schema 的 COMMENT 标记，applySchema 据此判断是否重放。
-  static readonly SCHEMA_VERSION = 13;
+  // 14 — observations 主键改 (root_key, id)：全局 id 主键会让按 root 导入时
+  // 各 root 的本机 id 撞键（旧 SQLite 每个 root 的 observation id 都从 1 起）。
+  static readonly SCHEMA_VERSION = 14;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -1966,6 +1968,16 @@ export class RootDb {
   maxObservationRowid(project: string): number {
     const r = this.db.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM observations WHERE project=?").get(project) as { m: number };
     return Number(r.m);
+  }
+
+  // Shared-schema PG assigns observations.id from one global identity sequence,
+  // so max(id) - cursor is not a row count (a fresh project's first row can be
+  // id 10_000_000 and look like a 10M-row backlog). Fallback lag must count rows.
+  countObservationsAfter(project: string, cursor: number): number {
+    const r = this.db
+      .prepare("SELECT COUNT(*) AS c FROM observations WHERE project=? AND id>?")
+      .get(project, cursor) as { c: number };
+    return Number(r.c);
   }
 
   // -- page vectors (add-embedding-recall) ------------------------------------
