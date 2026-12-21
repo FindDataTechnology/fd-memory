@@ -183,6 +183,7 @@ export class DistillScheduler {
   private rootInflight = new Set<string>();
   private timer: NodeJS.Timeout | null = null;
   private lastFallback = 0;
+  private fallbackScanning = false;
   // Half-open probe guard: only one run may probe a recovering provider.
   private probeInFlight = false;
   private readonly log: { warn: (msg: string) => void; log: (msg: string) => void };
@@ -347,7 +348,7 @@ export class DistillScheduler {
     }
     if (halfOpen) this.probeInFlight = true;
     this.notePhase("distill:drain+fallbackScan");
-    this.fallbackScan();
+    await this.fallbackScan();
     const due = [...this.pending.values()].filter(
       (p) => !this.inflight.has(DistillScheduler.key(p.rootKey, p.project)) && this.now() - p.since >= debounceFor(p.rootKey),
     );
@@ -562,65 +563,77 @@ export class DistillScheduler {
     await this.distillOne(rootKey, project);
   }
 
-  private fallbackScan(): void {
+  private async fallbackScan(): Promise<void> {
+    if (this.fallbackScanning) return;
     if (this.now() - this.lastFallback < FALLBACK_INTERVAL_MS) return;
+    this.fallbackScanning = true;
     this.lastFallback = this.now();
-    if (this.opts.discoverRoots) {
-      for (const rootKey of this.opts.discoverRoots()) {
-        if (this.distills(rootKey) && !this.opts.roots.has(rootKey)) {
-          try { this.opts.openRoot(rootKey); } catch { /* unreadable root — skip this scan */ }
+    // PgClient 的同步桥每次打开/查询 root 都会阻塞主线程（生产 208 个 root，
+    // 首次扫描逐个 new Worker 会连续阻塞 >60s，探针全红把 pod 杀掉）。每个
+    // root 之间让出一轮事件循环：扫描总时长不变，但 /healthz 与请求不再被冻住。
+    const yieldTurn = () => new Promise<void>((resolve) => setImmediate(resolve));
+    try {
+      if (this.opts.discoverRoots) {
+        for (const rootKey of [...this.opts.discoverRoots()]) {
+          await yieldTurn();
+          if (this.distills(rootKey) && !this.opts.roots.has(rootKey)) {
+            try { this.opts.openRoot(rootKey); } catch { /* unreadable root — skip this scan */ }
+          }
         }
       }
-    }
-    for (const [rootKey, root] of this.opts.roots) {
-      if (!this.distills(rootKey)) continue;
-      const day = new Date().toISOString().slice(0, 10);
-      const remaining = this.dailyLimit() - this.opts.tokens.distillBudgetUsed(rootKey, day).tokens;
-      if (remaining < FALLBACK_BUDGET_RESERVE) continue; // active projects first
-      const projects = new Set<string>();
-      // Pack roots discover work via capture observations; person roots
-      // (add-u-root-distillation D3) have none — the pages index is their
-      // project discovery surface.
-      //
-      // Only the PROJECT NAMES are needed here, so ask for those. This used to
-      // call recentObservations(2000), which selects every column of 2000 rows
-      // (including `summary`) and runs `COUNT(*) OVER ()` over the whole table
-      // to fill a field the caller never reads — measured 125ms on the live
-      // 156k-row index, 2.7ms for the DISTINCT it actually wanted. It runs
-      // synchronously in the scheduler's drain tick, i.e. on the event loop.
-      for (const row of root.db.db.prepare("SELECT DISTINCT project FROM observations").all() as Array<{ project: string }>) projects.add(row.project);
-      // Discovery must not be observation-only (fix-distill-extract-truncation 6.2).
-      // A d-root whose material lives entirely in notes/handoffs has no
-      // observations at all, so it never entered `projects` and the scan could
-      // not even see it — measured on m_1793411839219_ld494z: 174 notes, 0
-      // observations, stranded for 162 minutes after a hold. The pages index is
-      // the only surface that knows such a project exists.
-      for (const p of root.db.distinctProjects()) projects.add(p);
-      for (const project of projects) {
-        const state = root.db.getDistillState(project);
-        // Note/handoff lag is meaningful for BOTH families now: u-roots have no
-        // observation stream at all, and d-roots stranded by a hold are the same
-        // shape (material in notes/handoffs, nothing new observed). Queuing is
-        // still budget-gated above, and distillOne honours next_attempt_at, so a
-        // held project is retried after its backoff rather than immediately.
-        const noteLag = root.db.notesAfter(project, state?.note_cursor ?? "", 1).length > 0;
-        let handoffLag = false;
-        try {
-          handoffLag = !!root.db
-            .db.prepare("SELECT id FROM handoffs WHERE project=? AND created_at>? LIMIT 1")
-            .get(project, state?.handoff_cursor ?? "");
-        } catch { /* best-effort */ }
-        const queue = () => {
-          const key = DistillScheduler.key(rootKey, project);
-          if (!this.pending.has(key)) this.pending.set(key, { rootKey, project, since: 0 });
-        };
-        if (rootKey.startsWith("u-")) {
-          if (noteLag || handoffLag) queue();
-          continue;
+      for (const [rootKey, root] of [...this.opts.roots]) {
+        await yieldTurn();
+        if (!this.distills(rootKey)) continue;
+        const day = new Date().toISOString().slice(0, 10);
+        const remaining = this.dailyLimit() - this.opts.tokens.distillBudgetUsed(rootKey, day).tokens;
+        if (remaining < FALLBACK_BUDGET_RESERVE) continue; // active projects first
+        const projects = new Set<string>();
+        // Pack roots discover work via capture observations; person roots
+        // (add-u-root-distillation D3) have none — the pages index is their
+        // project discovery surface.
+        //
+        // Only the PROJECT NAMES are needed here, so ask for those. This used to
+        // call recentObservations(2000), which selects every column of 2000 rows
+        // (including `summary`) and runs `COUNT(*) OVER ()` over the whole table
+        // to fill a field the caller never reads — measured 125ms on the live
+        // 156k-row index, 2.7ms for the DISTINCT it actually wanted. It runs
+        // synchronously in the scheduler's drain tick, i.e. on the event loop.
+        for (const row of root.db.db.prepare("SELECT DISTINCT project FROM observations").all() as Array<{ project: string }>) projects.add(row.project);
+        // Discovery must not be observation-only (fix-distill-extract-truncation 6.2).
+        // A d-root whose material lives entirely in notes/handoffs has no
+        // observations at all, so it never entered `projects` and the scan could
+        // not even see it — measured on m_1793411839219_ld494z: 174 notes, 0
+        // observations, stranded for 162 minutes after a hold. The pages index is
+        // the only surface that knows such a project exists.
+        for (const p of root.db.distinctProjects()) projects.add(p);
+        for (const project of projects) {
+          const state = root.db.getDistillState(project);
+          // Note/handoff lag is meaningful for BOTH families now: u-roots have no
+          // observation stream at all, and d-roots stranded by a hold are the same
+          // shape (material in notes/handoffs, nothing new observed). Queuing is
+          // still budget-gated above, and distillOne honours next_attempt_at, so a
+          // held project is retried after its backoff rather than immediately.
+          const noteLag = root.db.notesAfter(project, state?.note_cursor ?? "", 1).length > 0;
+          let handoffLag = false;
+          try {
+            handoffLag = !!root.db
+              .db.prepare("SELECT id FROM handoffs WHERE project=? AND created_at>? LIMIT 1")
+              .get(project, state?.handoff_cursor ?? "");
+          } catch { /* best-effort */ }
+          const queue = () => {
+            const key = DistillScheduler.key(rootKey, project);
+            if (!this.pending.has(key)) this.pending.set(key, { rootKey, project, since: 0 });
+          };
+          if (rootKey.startsWith("u-")) {
+            if (noteLag || handoffLag) queue();
+            continue;
+          }
+          const lag = root.db.countObservationsAfter(project, state?.obs_cursor ?? 0);
+          if (lag >= FALLBACK_CURSOR_LAG || noteLag || handoffLag) queue();
         }
-        const lag = root.db.countObservationsAfter(project, state?.obs_cursor ?? 0);
-        if (lag >= FALLBACK_CURSOR_LAG || noteLag || handoffLag) queue();
       }
+    } finally {
+      this.fallbackScanning = false;
     }
   }
 
