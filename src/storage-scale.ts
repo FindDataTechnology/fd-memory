@@ -17,12 +17,13 @@ export interface StorageScale {
   pages_by_type: Array<{ type: string; count: number }>;
 }
 
-export function readStorageScale(connectionString: string, rootKey: string): Promise<StorageScale> {
+export function readStorageScale(connectionString: string, rootKeys: string | string[]): Promise<StorageScale> {
+  const keys = Array.isArray(rootKeys) ? rootKeys : [rootKeys];
   return new Promise((resolve) => {
     const empty: StorageScale = { db_bytes: 0, fts_bytes: 0, pages_by_type: [] };
     let settled = false;
     const worker = new Worker(new URL("./worker/db-stats.js", import.meta.url), {
-      workerData: { connectionString, rootKey },
+      workerData: { connectionString, rootKeys: keys },
       execArgv: [],
     });
     const finish = (v: StorageScale) => {

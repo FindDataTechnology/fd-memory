@@ -9,16 +9,21 @@
 //   · db_bytes  = memory schema 内全部 relation 的 pg_total_relation_size 之和
 //                 （整库共享占用；每个 root 读到同一个值，服务层取 max 而不是相加）
 //   · fts_bytes = 检索用的两个 pg_trgm GIN 索引（pages_title_trgm/body）大小
-//   · pages_by_type = 该 root_key 的 pages 类型计数（WHERE root_key = $1）
+//   · pages_by_type = 该 root_key 的 pages 类型计数（WHERE root_key = ANY($1::text[])）
 
 import { parentPort, workerData } from "node:worker_threads";
 import { Client } from "pg";
 import { PG_SHARED_SCHEMA } from "../pg-sync.js";
 
-const { connectionString, rootKey } = (workerData ?? {}) as { connectionString?: string; rootKey?: string };
+const { connectionString, rootKey, rootKeys } = (workerData ?? {}) as {
+  connectionString?: string;
+  rootKey?: string;
+  rootKeys?: string[];
+};
+const keys = Array.isArray(rootKeys) ? rootKeys : rootKey ? [rootKey] : [];
 
 async function run(): Promise<void> {
-  if (!connectionString || !rootKey) throw new Error("db-stats worker needs connectionString + rootKey");
+  if (!connectionString || keys.length === 0) throw new Error("db-stats worker needs connectionString + rootKey(s)");
   const client = new Client({ connectionString });
   await client.connect();
   try {
@@ -37,9 +42,9 @@ async function run(): Promise<void> {
     // schema 名是代码常量 [a-z_]，root_key 走参数绑定。
     const byType = await client.query(
       `SELECT COALESCE(type,'note') AS type, COUNT(*)::int AS count
-         FROM ${PG_SHARED_SCHEMA}.pages WHERE root_key = $1
+         FROM ${PG_SHARED_SCHEMA}.pages WHERE root_key = ANY($1::text[])
         GROUP BY COALESCE(type,'note')`,
-      [rootKey],
+      [keys],
     );
     parentPort?.postMessage({
       ok: true,

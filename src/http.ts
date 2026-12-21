@@ -192,26 +192,18 @@ export class Service {
     if (this.scaleRefreshing) return;
     this.scaleRefreshing = true;
     try {
-      let db_bytes = 0;
-      let fts_bytes = 0;
-      const byType = new Map<string, number>();
+      // 共享 schema 下 db_bytes/fts_bytes 是整个 memory schema 的物理大小，
+      // pages_by_type 是所有 root 的合计。一次 worker + 一条聚合 SQL 完成；
+      // 不能按 root 循环 spawn worker（208 root × 每 15s = 208 个线程/连接，
+      // 生产 CPU 500m 配额会被直接打满，探针超时重启）。
       const keys = new Set<string>([...this.roots.keys(), ...this.discoverOwnerRoots()]);
-      for (const key of keys) {
-        try {
-          const root = this.rootForKey(key);
-          // 共享 schema 下 db_bytes/fts_bytes 是整个 memory schema 的物理大小
-          // （所有 root 共用），每个 root 读到的值相同 → 取 max 而不是相加，
-          // 否则 5 个 root 会把同一份占用算 5 遍。pages_by_type 是该 root 的行数。
-          const s = await readStorageScale(root.db.dbPath, root.db.db.rootKey ?? "");
-          db_bytes = Math.max(db_bytes, s.db_bytes);
-          fts_bytes = Math.max(fts_bytes, s.fts_bytes);
-          for (const r of s.pages_by_type) byType.set(r.type, (byType.get(r.type) ?? 0) + r.count);
-        } catch { /* an unreadable root is not a health-probe failure */ }
-      }
-      this.scaleCache = {
-        at: Date.now(),
-        value: { db_bytes, fts_bytes, pages_by_type: [...byType].map(([type, count]) => ({ type, count })).sort((a, b) => b.count - a.count) },
-      };
+      const rootKeys = [...keys].map((key) => rootSchemaName(this.opts.dataDir, key));
+      const value = rootKeys.length > 0
+        ? await readStorageScale(pgUrlFor("scale"), rootKeys)
+        : { db_bytes: 0, fts_bytes: 0, pages_by_type: [] };
+      this.scaleCache = { at: Date.now(), value };
+    } catch {
+      /* scale sample is best-effort; keep the last cached value */
     } finally {
       this.scaleRefreshing = false;
     }
