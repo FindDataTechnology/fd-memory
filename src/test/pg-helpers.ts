@@ -12,6 +12,7 @@
  *     的可见行集合彼此独立（等价于原来「每个用例一个 sqlite 文件」的隔离强度）
  */
 import { createHash } from "node:crypto";
+import { after } from "node:test";
 import { RootDb } from "../db.js";
 import { safeSchemaName } from "../pg-sync.js";
 
@@ -46,7 +47,25 @@ export function rootDbFor(pseudoPath: string): RootDb {
     rootKey = safeSchemaName(`t_${h}`);
     rootKeyByPath.set(pseudoPath, rootKey);
   }
-  return new RootDb(pgUrl(), { rootKey });
+  const db = new RootDb(pgUrl(), { rootKey });
+  rootsToPurge.add(rootKey);
+  return db;
 }
 
 const rootKeyByPath = new Map<string, string>();
+const rootsToPurge = new Set<string>();
+
+// 文件级 teardown：用例期间由 rootDbFor 派生的临时 root（t_*）在共享 memory
+// schema 里也会留下行；每个测试文件跑完统一按 root_key 清掉，避免测试数据堆积。
+after(() => {
+  if (!hasPg()) return;
+  for (const rootKey of rootsToPurge) {
+    const db = new RootDb(pgUrl(), { rootKey });
+    try {
+      db.purgeRootData();
+    } finally {
+      db.close();
+    }
+  }
+  rootsToPurge.clear();
+});

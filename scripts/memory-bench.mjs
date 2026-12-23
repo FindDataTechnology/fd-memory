@@ -4,7 +4,7 @@
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { runBench } from "../dist/bench/memory-bench.js";
+import { runBench, purgeBenchData } from "../dist/bench/memory-bench.js";
 
 const args = process.argv.slice(2);
 const usePoison = args.includes("--poison");
@@ -49,7 +49,11 @@ function main() {
       process.exitCode = 1;
     }
   } finally {
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      purgeBenchData(dataDir);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   }
 }
 

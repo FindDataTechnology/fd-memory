@@ -17,9 +17,11 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { StoreRoot } from "../store.js";
+import { StoreRoot, pgUrlFor, rootSchemaName } from "../store.js";
+import { RootDb } from "../db.js";
 import type { OkfPage } from "../okf.js";
 
+export const BENCH_ROOT_KEY = "u-bench";
 export const BENCH_K = 5;
 export const BENCH_DEFAULT = { entities: 10, versions: 5, recall: 10, temporal: 10 } as const;
 // 固定时间戳：newPage() 会盖 nowStamp()，语料页因此手工构造以保持确定性。
@@ -87,7 +89,7 @@ export function runBench(dataDir: string, opts: BenchOptions = {}): BenchReport 
   if (n.versions < 4) throw new Error(`versions 须 ≥ 4，收到 ${n.versions}`);
   if (n.recall < 0 || n.temporal < 0) throw new Error("recall / temporal 不能为负");
 
-  const root = new StoreRoot(dataDir, "u-bench");
+  const root = new StoreRoot(dataDir, BENCH_ROOT_KEY);
   const last = n.versions - 1;
   const entity = (q: number): string => eid(q % n.entities);
   // related = 主体是问题实体的页（全部在世版本）：族外页才算 noise。
@@ -225,6 +227,23 @@ export function scoreResults(asked: BenchAsked[]): BenchScores {
   };
 }
 
+/**
+ * 清掉一次基准临时 dataDir 对应的 root 行。
+ *
+ * 共享 memory schema + root_key 落地后，rmSync(dataDir) 只删了本地临时目录，
+ * 该 root_key 的行仍留在 PG 里；每次基准/测试都会新增一个 u_bench_* root_key，
+ * 不清理就会持续堆积。调用方负责在 finally 里调用（CLI 与测试共用）。
+ */
+export function purgeBenchData(dataDir: string): void {
+  const rootKey = rootSchemaName(dataDir, BENCH_ROOT_KEY);
+  const db = new RootDb(pgUrlFor(BENCH_ROOT_KEY), { rootKey });
+  try {
+    db.purgeRootData();
+  } finally {
+    db.close();
+  }
+}
+
 function main(): void {
   const dataDir = mkdtempSync(join(tmpdir(), "fd-memory-bench-"));
   try {
@@ -236,7 +255,11 @@ function main(): void {
       process.exitCode = 1;
     }
   } finally {
-    rmSync(dataDir, { recursive: true, force: true });
+    try {
+      purgeBenchData(dataDir);
+    } finally {
+      rmSync(dataDir, { recursive: true, force: true });
+    }
   }
 }
 

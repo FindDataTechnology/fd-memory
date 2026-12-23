@@ -13,8 +13,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { runBench, scoreResults, type BenchAsked, type BenchQuestion } from "../bench/memory-bench.js";
-import { RootDb } from "../db.js";
+import { runBench, purgeBenchData, scoreResults, type BenchAsked, type BenchQuestion } from "../bench/memory-bench.js";
+import { RootDb, SHARED_TABLES } from "../db.js";
 import { rootSchemaName } from "../store.js";
 import { rootDbFor, hasPg, pgUrl } from "./pg-helpers.js";
 
@@ -23,12 +23,20 @@ const CLI = fileURLToPath(new URL("../bench/memory-bench.js", import.meta.url));
 const MEMORY_BENCH_CLI = fileURLToPath(new URL("../../scripts/memory-bench.mjs", import.meta.url));
 const BASELINE_PATH = fileURLToPath(new URL("../../bench/baseline.json", import.meta.url));
 
+function cleanup(dir: string): void {
+  try {
+    if (hasPg()) purgeBenchData(dir);
+  } finally {
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+}
+
 function bench(opts: Parameters<typeof runBench>[1] = SMALL) {
   const dir = mkdtempSync(join(tmpdir(), "fd-bench-test-"));
   try {
     return { dir, report: runBench(dir, opts) };
   } catch (err) {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(dir);
     throw err;
   }
 }
@@ -45,7 +53,7 @@ test("clean run: three scores present and inside [0,1]", () => {
     assert.ok(scores.recall_at_k > 0, "recall_at_k must be non-zero on the clean corpus");
     assert.ok(report.asked.length === SMALL.recall + SMALL.temporal, "every question must be asked");
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(dir);
   }
 });
 
@@ -56,8 +64,8 @@ test("same corpus twice → scores identical, bit for bit", () => {
     assert.deepEqual(a.report.scores, b.report.scores);
     assert.deepEqual(a.report.asked, b.report.asked, "per-question returned rows must match too");
   } finally {
-    rmSync(a.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-    rmSync(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(a.dir);
+    cleanup(b.dir);
   }
 });
 
@@ -116,7 +124,28 @@ test("all four phases acted on the corpus", () => {
       db.db.close();
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(dir);
+  }
+});
+
+test("teardown purges the temporary bench root rows", () => {
+  const { dir } = bench();
+  const rootKey = rootSchemaName(dir, "u-bench");
+  const count = (table: string): number => {
+    const db = new RootDb(pgUrl(), { rootKey });
+    try {
+      return Number((db.db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get() as { n: number }).n);
+    } finally {
+      db.close();
+    }
+  };
+  try {
+    assert.ok(count("pages") > 0, "bench must write pages before teardown");
+  } finally {
+    cleanup(dir);
+  }
+  for (const table of SHARED_TABLES.filter((t) => t !== "schema_meta")) {
+    assert.equal(count(table), 0, `${table} still has rows after teardown purge`);
   }
 });
 
@@ -156,7 +185,7 @@ test("noise metric can fire: clean run still leaks neighbour pages", () => {
   try {
     assert.ok(report.scores.noise_rate > 0, "noise_rate is structurally 0 — the metric cannot fire");
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(dir);
   }
 });
 
@@ -175,8 +204,8 @@ test("poison injects retired pages → temporal_accuracy strictly decreases", ()
       .some((a) => a.returned.includes(a.question.retired?.[0] ?? ""));
     assert.ok(injected, "poisoned run must contain injected retired page in returned rows");
   } finally {
-    rmSync(clean.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-    rmSync(poisoned.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(clean.dir);
+    cleanup(poisoned.dir);
   }
 });
 
@@ -187,8 +216,8 @@ test("poison run is deterministic: two poisoned runs bit-identical", () => {
     assert.deepEqual(a.report.scores, b.report.scores);
     assert.deepEqual(a.report.asked, b.report.asked);
   } finally {
-    rmSync(a.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
-    rmSync(b.dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(a.dir);
+    cleanup(b.dir);
   }
 });
 
@@ -227,7 +256,7 @@ test("baseline comparison: degraded baseline >2pp triggers rc=1", () => {
       assert.ok(output.includes("劣化") || output.includes("degrad"), "must indicate degradation");
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(dir);
   }
 });
 
@@ -245,6 +274,6 @@ test("baseline comparison: clean run with --poison degrades >2pp on temporal (rc
       assert.ok(output.includes("temporal_accuracy"), "must name temporal_accuracy as degraded");
     }
   } finally {
-    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    cleanup(dir);
   }
 });

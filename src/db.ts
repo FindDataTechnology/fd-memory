@@ -704,6 +704,21 @@ export class RootDb {
     return { expected, missing, ok: missing.length === 0 };
   }
 
+  /**
+   * 删除当前 root 在共享 memory schema 里的全部行（按 app.root_key 收口）。
+   *
+   * 只给测试/基准等临时 root 的 teardown 用：生产 root 的 forget/retract 走
+   * 正常记忆语义，不能整 root 清空。显式带 root_key 条件，即便连接角色在某
+   * 环境下绕过 RLS，也不会误删别的 root；表清单与 SHARED_TABLES 同源。
+   */
+  purgeRootData(): void {
+    for (const table of SHARED_TABLES) {
+      this.db
+        .prepare(`DELETE FROM ${table} WHERE root_key = current_setting('app.root_key', true)`)
+        .run();
+    }
+  }
+
   close(): void {
     this.db.close();
   }
