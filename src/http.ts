@@ -237,6 +237,11 @@ export class Service {
         } catch (e) {
           console.error(`[retention] ${rootKey}: ${String((e as Error)?.message ?? e)}`);
         }
+        // PG-only reads go through the synchronous Atomics bridge; a 208-root
+        // sweep in one tick froze the event loop for 67.5s (2026-12-29, killed
+        // /healthz liveness → restarts every ~6h). Yield between roots so
+        // healthz/observe stay responsive while retention pages through them.
+        await new Promise<void>((resolve) => setImmediate(resolve));
       }
     } finally {
       this.retentionRunning = false;
