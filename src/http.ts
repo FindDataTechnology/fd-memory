@@ -27,7 +27,7 @@ import { newPage } from "./okf.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
 import { intersectRequest, sliceHash, sliceToFilter, NormalizedFeedSlice, FeedSlice, FeedSliceError, normalizeSlice } from "./feed.js";
 import { readStorageScale } from "./storage-scale.js";
-import { pruneObservations, retentionConfig, distillSwitchEnabled } from "./retention.js";
+import { pruneObservationsAsync, retentionConfig, distillSwitchEnabled } from "./retention.js";
 // normalizeSlice 的校验失败是调用方的 400（点名坏键/越界值），不是 500。
 function badSlice(res: ServerResponse, e: unknown): boolean {
   if (!(e instanceof FeedSliceError)) return false;
@@ -232,15 +232,22 @@ export class Service {
       // gate retires only in that case; unset/1 keeps the protection.
       const distillEnabled = distillSwitchEnabled(process.env);
       for (const rootKey of this.discoverOwnerRoots()) {
+        const started = Date.now();
         try {
-          pruneObservations(this.rootForKey(rootKey), rootKey, cfg, { apply: true, maxPerRun: batch, distillEnabled });
+          const report = await pruneObservationsAsync(this.rootForKey(rootKey), rootKey, cfg, { apply: true, maxPerRun: batch, distillEnabled });
+          const elapsed = Date.now() - started;
+          if (report.evicted_total > 0 || elapsed > 2000) {
+            console.log(`[retention] ${rootKey}: evicted=${report.evicted_total} elapsed=${elapsed}ms`);
+          }
         } catch (e) {
           console.error(`[retention] ${rootKey}: ${String((e as Error)?.message ?? e)}`);
         }
         // PG-only reads go through the synchronous Atomics bridge; a 208-root
         // sweep in one tick froze the event loop for 67.5s (2026-12-29, killed
-        // /healthz liveness → restarts every ~6h). Yield between roots so
-        // healthz/observe stay responsive while retention pages through them.
+        // /healthz liveness → restarts every ~6h). The async pruner also caps
+        // candidate reads to the batch and yields inside projects/deletions,
+        // so a single large root cannot starve /healthz either (2026-12-30
+        // restart after 12h: one root's full page scan still exceeded 90s).
         await new Promise<void>((resolve) => setImmediate(resolve));
       }
     } finally {

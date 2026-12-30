@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { StoreRoot } from "../store.js";
 import { newPage } from "../okf.js";
-import { planProjectRetention, pruneObservations, distillSwitchEnabled, type RetentionConfig } from "../retention.js";
+import { planProjectRetention, pruneObservations, pruneObservationsAsync, distillSwitchEnabled, type RetentionConfig } from "../retention.js";
 
 const DAY = 86_400_000;
 const dirs: string[] = [];
@@ -141,4 +141,18 @@ test("distillSwitchEnabled: unset keeps protection, explicit off lifts it", () =
   for (const on of ["1", "true", "on", "yes"]) {
     assert.equal(distillSwitchEnabled({ FD_MEMORY_DISTILL_ENABLED: on }), true, `${JSON.stringify(on)} ⇒ on`);
   }
+});
+
+// 服务内定时器：候选读取必须受 maxPerRun 限制，且异步剪枝按批次驱逐、可让出事件循环。
+// （2026-12-30 线上：单 root 全量读取 16.8 万页仍能阻塞 /healthz 超过 90s 触发重启。）
+test("async prune caps candidate reads and evicts only maxPerRun per tick", async () => {
+  const { root, archive, rootKey } = setup("async-cap");
+  root.db.upsertDistillState("default", {});
+  const c = cfg({ archiveDir: archive });
+  const plan = planProjectRetention(root, "default", c, Date.now(), { maxCandidates: 2 });
+  assert.equal(plan.observation_pages, 5);
+  assert.equal(plan.candidates.length, 2, "plan reads at most maxCandidates rows");
+  const report = await pruneObservationsAsync(root, rootKey, c, { apply: true, maxPerRun: 2 });
+  assert.equal(report.evicted_total, 2, "one tick evicts at most maxPerRun");
+  assert.equal(root.db.countObservationPages("default"), 3);
 });

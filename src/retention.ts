@@ -76,7 +76,7 @@ export function planProjectRetention(
   project: string,
   cfg: RetentionConfig,
   now = Date.now(),
-  opts: { distillEnabled?: boolean } = {},
+  opts: { distillEnabled?: boolean; maxCandidates?: number } = {},
 ): ProjectPlan {
   const total = root.db.countObservationPages(project);
   const cutoffIso = new Date(now - cfg.windowMs).toISOString();
@@ -101,9 +101,17 @@ export function planProjectRetention(
   const candidates: RetentionCandidate[] = [];
   const seen = new Set<string>();
   let blocked = 0;
+  // In-service runs only evict up to maxPerRun per project. Stop reading rows
+  // once that many candidates are collected: asking the synchronous PG bridge
+  // for all 168k observation pages of a root was enough to block /healthz past
+  // the liveness budget even with a yield between roots.
+  const cap = Number.isFinite(opts.maxCandidates) && (opts.maxCandidates as number) > 0
+    ? Math.floor(opts.maxCandidates as number)
+    : Infinity;
 
   // 1. Everything older than the window.
-  for (const p of root.db.observationPagesForRetention(project, cutoffIso, Math.max(total, 1))) {
+  const ageLimit = Number.isFinite(cap) ? Math.max(1, Math.min(total, cap)) : Math.max(total, 1);
+  for (const p of root.db.observationPagesForRetention(project, cutoffIso, ageLimit)) {
     if (seen.has(p.path)) continue;
     seen.add(p.path);
     candidates.push(p);
@@ -114,12 +122,18 @@ export function planProjectRetention(
   const remaining = total - candidates.length;
   if (remaining > cfg.maxPages) {
     let need = remaining - cfg.maxPages;
-    for (const p of root.db.oldestObservationPages(project, total)) {
-      if (need <= 0) break;
-      if (seen.has(p.path)) continue;
-      seen.add(p.path);
-      candidates.push(p);
-      need--;
+    if (Number.isFinite(cap)) need = Math.min(need, Math.max(0, cap - candidates.length));
+    if (need > 0) {
+      const scanLimit = Number.isFinite(cap)
+        ? Math.max(1, Math.min(total, candidates.length + need))
+        : total;
+      for (const p of root.db.oldestObservationPages(project, scanLimit)) {
+        if (need <= 0) break;
+        if (seen.has(p.path)) continue;
+        seen.add(p.path);
+        candidates.push(p);
+        need--;
+      }
     }
   }
   return { project, observation_pages: total, cutoff_iso: cutoffIso, candidates, blocked_by_cursor: blocked };
@@ -193,6 +207,71 @@ export function pruneObservations(
     const summaryPages: string[] = [];
     for (const [day, list] of byDay) {
       summaryPages.push(writeDailySummary(root, project, day, list));
+    }
+    report.evicted_total += evicted;
+    report.projects.push({
+      ...plan,
+      evicted,
+      archived_to: cfg.archiveDir,
+      summary_pages: summaryPages,
+    });
+  }
+  return report;
+}
+
+const yieldToEventLoop = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+
+/**
+ * Cooperative variant for the in-service retention timer: yields between
+ * projects and inside candidate batches so the single-threaded health server
+ * keeps answering `/healthz` while a large root is pruned. The synchronous
+ * `pruneObservations` stays for CLI/dry-run callers.
+ */
+export async function pruneObservationsAsync(
+  root: StoreRoot,
+  rootKey: string,
+  cfg: RetentionConfig,
+  opts: { apply?: boolean; now?: number; maxPerRun?: number; distillEnabled?: boolean } = {},
+): Promise<PruneReport> {
+  const apply = opts.apply === true;
+  const now = opts.now ?? Date.now();
+  const maxPerRun = Number.isFinite(opts.maxPerRun) && (opts.maxPerRun as number) > 0 ? Math.floor(opts.maxPerRun as number) : Infinity;
+  const report: PruneReport = {
+    dry_run: !apply,
+    archive_dir: cfg.archiveDir,
+    now: new Date(now).toISOString(),
+    evicted_total: 0,
+    projects: [],
+  };
+  const projects = root.db.projectsWithObservationPages();
+  for (const project of projects) {
+    await yieldToEventLoop();
+    const plan = planProjectRetention(root, project, cfg, now, {
+      distillEnabled: opts.distillEnabled,
+      maxCandidates: Number.isFinite(maxPerRun) ? maxPerRun : undefined,
+    });
+    if (!apply || plan.candidates.length === 0) {
+      report.projects.push({ ...plan, evicted: 0, archived_to: null, summary_pages: [] });
+      continue;
+    }
+    const byDay = new Map<string, RetentionCandidate[]>();
+    let evicted = 0;
+    const slice = plan.candidates.slice(0, maxPerRun);
+    for (let i = 0; i < slice.length; i++) {
+      const c = slice[i];
+      const day = String(c.updated_at).slice(0, 10) || "unknown";
+      const dest = join(cfg.archiveDir, rootKey, day, c.path);
+      if (moveFile(join(root.wikiDir, c.path), dest)) evicted++;
+      root.db.deletePageIndex(c.path);
+      const list = byDay.get(day) ?? [];
+      list.push(c);
+      byDay.set(day, list);
+      if ((i + 1) % 10 === 0) await yieldToEventLoop();
+    }
+    const summaryPages: string[] = [];
+    for (const [day, list] of byDay) {
+      summaryPages.push(writeDailySummary(root, project, day, list));
+      await yieldToEventLoop();
     }
     report.evicted_total += evicted;
     report.projects.push({
