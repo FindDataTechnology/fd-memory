@@ -1,0 +1,86 @@
+{
+  "story": "us-mkf-cross-session-qa",
+  "date": "2026-12-31T15:19:41.067Z",
+  "premise": {
+    "question": "摄影器材最终入手的是什么牌子？",
+    "bigram_overlap_with_conclusions": {
+      "S1": 0,
+      "S2": 0,
+      "S3": 0
+    },
+    "keyword_search_hits": 0
+  },
+  "paraphrase": {
+    "query": "摄影器材最终入手的是什么牌子？",
+    "expanded_terms": [
+      "摄影器材",
+      "摄影装备",
+      "相机",
+      "镜头",
+      "机身",
+      "品牌",
+      "牌子",
+      "最终选择",
+      "入手",
+      "购买记录",
+      "开箱",
+      "器材清单"
+    ],
+    "candidates": 2,
+    "reranked": true,
+    "results": [
+      {
+        "path": "default/notes/camera-2.md",
+        "title": "器材记录 camera-2",
+        "snippet": "后来又想了想，还是决定改买索尼相机，富士那台退掉了。\n",
+        "project": "default",
+        "type": "note",
+        "metadata": {
+          "session_id": "sess-cam-2"
+        },
+        "sources": [],
+        "session_id": "sess-cam-2",
+        "attribution": "metadata.session_id"
+      }
+    ]
+  },
+  "exact": {
+    "query": "还是决定改买索尼相机",
+    "expanded_terms": [
+      "索尼相机",
+      "微单",
+      "无反",
+      "换门",
+      "出佳为尼",
+      "全画幅",
+      "A7M4",
+      "A7C",
+      "E卡口",
+      "镜头群",
+      "对焦",
+      "预算"
+    ],
+    "candidates": 1,
+    "reranked": false,
+    "results": [
+      {
+        "path": "default/notes/camera-2.md",
+        "title": "器材记录 camera-2",
+        "snippet": "后来又想了想，还是决定改买索尼相机，富士那台退掉了。\n",
+        "project": "default",
+        "type": "note",
+        "metadata": {
+          "session_id": "sess-cam-2"
+        },
+        "sources": [],
+        "session_id": "sess-cam-2",
+        "attribution": "metadata.session_id"
+      }
+    ]
+  },
+  "expect": {
+    "path": "default/notes/camera-2.md",
+    "session_id": "sess-cam-2"
+  },
+  "pass": true
+}

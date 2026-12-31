@@ -12,6 +12,7 @@ import { PageFilter, pageFilterSql } from "./db.js";
 import { newPage } from "./okf.js";
 import { randomUUID } from "node:crypto";
 import { sliceToFilter, NormalizedFeedSlice } from "./feed.js";
+import { semanticRecall, semanticLlmFromEnv } from "./semantic-recall.js";
 
 export interface McpTool {
   name: string;
@@ -461,6 +462,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
           as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge. Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
           profile: { type: "string", description: "Declared domain memory profile name (see memory_profile_list). When set, results are filtered by that profile and profile_report carries the exclusion counts and the retention policy cited." },
+          semantic: { type: "boolean", description: "When true, recall is paraphrase-tolerant (us-mkf-cross-session-qa): the server asks the configured semantic LLM for related search terms, unions the keyword hits, reranks them, and returns each hit with its session_id attribution (metadata.session_id / session source / session page). Requires FD_MEMORY_SEMANTIC_URL + FD_MEMORY_SEMANTIC_KEY on the server; otherwise semantic_unavailable." },
           ...targetProps,
         },
         required: ["q"],
@@ -473,6 +475,26 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         const a = asOfOf(args.as_of);
         if (a.error) return a.error;
         const cap = clampListLimit(args.limit);
+        // Paraphrase-tolerant recall (us-mkf-cross-session-qa): async path — the
+        // HTTP MCP layer awaits the handler result, so this returns a Promise.
+        if (args.semantic === true) {
+          const llm = semanticLlmFromEnv();
+          if (!llm) {
+            return err("semantic_unavailable", { hint: "set FD_MEMORY_SEMANTIC_URL and FD_MEMORY_SEMANTIC_KEY on the server to enable paraphrase-tolerant recall" });
+          }
+          return semanticRecall(root, String(args.q), { llm, limit: cap, projects: r.projects }).then((out) => text({
+            results: out.results.map((h) => ({
+              ...h,
+              source: sourceOf(h.project),
+              layer: layerOf(h.type),
+            })),
+            total: out.results.length,
+            candidates: out.candidates,
+            expanded_terms: out.expanded_terms,
+            reranked: out.reranked,
+            truncated: out.candidates > out.results.length,
+          }));
+        }
         const profileName = typeof args.profile === "string" && args.profile.trim() ? args.profile.trim() : null;
         if (profileName) {
           let rec: ReturnType<StoreRoot["recallWithProfile"]>;

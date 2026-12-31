@@ -2655,7 +2655,9 @@ export class Service {
         return void res.end(JSON.stringify({ jsonrpc: "2.0", id: msg.id, error: { code: -32602, message: `unknown tool ${name}` } }));
       }
       try {
-        const result = tool.handler(args);
+        // Handlers may be async (memory_query semantic=true does the LLM
+        // expand/rerank round-trips); awaiting a plain value is a no-op.
+        const result = await Promise.resolve(tool.handler(args));
         // 使用证据：feed 面的读工具调用成功后 best-effort 计数。
         if (feedSlice) {
           const feed = this.tokens.getFeedByTokenId(session.scope.tokenId);

@@ -98,7 +98,7 @@ A standard MCP agent (streamable-http) that mounts fd-memory can call:
 | `memory_write_page` | Write a note (L1) |
 | `memory_handoff_begin` | Open a handoff (notify the next agent of the situation) |
 | `memory_handoff_list / accept / cancel` | List / claim / cancel handoffs |
-| `memory_query` | Full-page FTS search (both notes and L2); with `profile=<name>` it recalls under a declared domain memory profile and returns `profile_report` with exclusion counts ("已按剖面 X 排除 N 条") |
+| `memory_query` | Full-page FTS search (both notes and L2); with `profile=<name>` it recalls under a declared domain memory profile and returns `profile_report` with exclusion counts ("已按剖面 X 排除 N 条"); with `semantic: true` it is paraphrase-tolerant (LLM query expansion → keyword union → LLM rerank) and each hit carries its `session_id` attribution |
 | `memory_profile_declare` / `memory_profile_list` | Declare (field-level validation, a missing field is rejected) / list a domain memory profile (`memory-profile/1`: retention, recall relations, visibility) |
 | `memory_recent` | Recent page list |
 | `memory_read_page` / `memory_overview` | Single-page body (byte-paginated when long) / partition overview |

@@ -80,3 +80,19 @@ bindings:
       - src/test/memory-profiles.test.ts::declareMemoryProfile refuses an invalid declaration and writes no profile file
     evidenceMode: real
     note: Field-level validation errors (required/unknown/invalid retention); a rejected declaration writes no file and leaves no profile behind — no implicit long-term default.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-cross-session-qa
+    scenario: A1
+    tests:
+      - src/test/cross-session-qa.test.ts::the paraphrased question shares no character bigram with any of the three conclusions
+      - src/test/cross-session-qa.test.ts::a zero-overlap paraphrase returns the latest conclusion attributed to its session_id
+      - src/test/cross-session-qa.test.ts::memory_query semantic=true goes through the MCP handler (async) and is a named error when unconfigured
+    evidenceMode: real
+    note: Real StoreRoot + PG; 3 sessions write conclusions, one superseded; the test asserts zero character-bigram overlap and zero keyword hits, then semanticRecall (scripted LLM double) returns camera-2 attributed sess-cam-2. Live run against the real gateway LLM: bench/cross-session-qa.json (pass=true, expanded terms, candidates=2, reranked).
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-cross-session-qa
+    scenario: A2
+    tests:
+      - src/test/cross-session-qa.test.ts::the exact-wording query returns the same verdict as the paraphrase (A2)
+    evidenceMode: real
+    note: Querying with the verbatim wording from the latest conclusion returns the same top path and session_id as the zero-overlap paraphrase; live run bench/cross-session-qa.json exact.results[0] = default/notes/camera-2.md / sess-cam-2.
