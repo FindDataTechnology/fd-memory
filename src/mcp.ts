@@ -451,7 +451,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
     },
     {
       name: "memory_query",
-      description: "Full-text search across your accessible partitions (each result carries its source). Optional filter: metadata key/values, time window, layer.",
+      description: "Full-text search across your accessible partitions (each result carries its source). Optional filter: metadata key/values, time window, layer. Pass profile=<name> to recall under a declared domain memory profile (us-mkf-domain-memory-profiles): only what the profile's domain/relations/visibility/retention allow is returned, and the response's profile_report states how many candidates were excluded and why (\"已按剖面 X 排除 N 条\").",
       inputSchema: {
         type: "object",
         properties: {
@@ -460,6 +460,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           filter: FILTER_SCHEMA,
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
           as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge. Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
+          profile: { type: "string", description: "Declared domain memory profile name (see memory_profile_list). When set, results are filtered by that profile and profile_report carries the exclusion counts and the retention policy cited." },
           ...targetProps,
         },
         required: ["q"],
@@ -472,6 +473,36 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         const a = asOfOf(args.as_of);
         if (a.error) return a.error;
         const cap = clampListLimit(args.limit);
+        const profileName = typeof args.profile === "string" && args.profile.trim() ? args.profile.trim() : null;
+        if (profileName) {
+          let rec: ReturnType<StoreRoot["recallWithProfile"]>;
+          try {
+            rec = root.recallWithProfile(String(args.q), profileName, { limit: cap, projects: r.projects, filter: f.filter });
+          } catch (e) {
+            if ((e as { code?: string }).code === "memory_profile_not_found") {
+              return err("memory_profile_not_found", { profile: profileName, hint: "declare it first with memory_profile_declare, or list the declared ones with memory_profile_list" });
+            }
+            throw e;
+          }
+          const results = rec.results.map((row) => {
+            const rest = { ...(row as Record<string, unknown>) };
+            delete rest.updated_at;
+            const m = typeof rest.metadata === "string" ? parseMetadata(rest.metadata) : (rest.metadata as Record<string, unknown> | undefined);
+            return {
+              ...rest,
+              source: sourceOf(String(rest.project ?? "")),
+              layer: layerOf(String(rest.type ?? "")),
+              ...(layerOf(String(rest.type ?? "")) === "L2" ? { sources: parseSources(rest.sources) } : {}),
+              ...(m ? { metadata: m } : {}),
+            };
+          });
+          return text({
+            results,
+            total: results.length,
+            truncated: rec.report.admitted > results.length,
+            profile_report: rec.report,
+          });
+        }
         const meta: { total?: number } = {};
         // `_total` is the window-function count from the same statement (see
         // StoreDb.searchPages): the true match count, not the page size.
@@ -488,6 +519,32 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         });
         const total = Number(meta.total ?? results.length);
         return text({ results, total, truncated: total > results.length });
+      },
+    },
+    {
+      name: "memory_profile_list",
+      description: "List the domain memory profiles declared for this root (schema memory-profile/1). A root without declarations returns an empty list — there is no implicit default profile.",
+      inputSchema: { type: "object", properties: {} },
+      handler: () => text({ profiles: root.listMemoryProfiles() }),
+    },
+    {
+      name: "memory_profile_declare",
+      description: "Declare (or replace) a domain memory profile: {schema:\"memory-profile/1\", name, domain, retention:{kind:permanent}|{kind:window,days}|{kind:decay,halfLifeDays,floor}, recallRelations:[...], visibility:[...]}. All fields are required — a declaration missing any of them is rejected with field-level errors (no implicit long-term default). Declare a profile before using memory_query profile=<name>.",
+      inputSchema: {
+        type: "object",
+        properties: { profile: { type: "object", description: "The memory-profile/1 declaration." } },
+        required: ["profile"],
+      },
+      handler: (args) => {
+        const raw = args.profile ?? args;
+        try {
+          const declared = root.declareMemoryProfile(raw);
+          return text({ declared: true, profile: declared, basis: `memory-profile/1:${declared.name}` });
+        } catch (e) {
+          const errObj = e as { code?: string; errors?: unknown; message?: string };
+          if (errObj.code === "memory_profile_invalid") return err("memory_profile_invalid", { errors: errObj.errors ?? [] });
+          throw e;
+        }
       },
     },
     {
@@ -867,7 +924,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
 
   // Filter out write tools for feed scope
   const isFeedScope = !!feedSlice;
-  const writeToolNames = new Set(["memory_handoff_begin", "memory_handoff_accept", "memory_handoff_cancel", "memory_write_page"]);
+  const writeToolNames = new Set(["memory_handoff_begin", "memory_handoff_accept", "memory_handoff_cancel", "memory_write_page", "memory_profile_declare"]);
   return isFeedScope ? allTools.filter(t => !writeToolNames.has(t.name)) : allTools;
 }
 

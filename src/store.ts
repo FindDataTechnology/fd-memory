@@ -8,12 +8,13 @@
 // d-<packId>. Writes carry an optional audit identity (principal + scope)
 // recorded as companion rows.
 
-import { mkdirSync, appendFileSync, rmSync, realpathSync } from "node:fs";
+import { mkdirSync, appendFileSync, rmSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import { join, dirname, resolve, sep } from "node:path";
 import { execFile, execFileSync } from "node:child_process";
-import { RootDb, HandoffRow, ObservationRow, observationDigest } from "./db.js";
+import { RootDb, HandoffRow, ObservationRow, observationDigest, PageFilter } from "./db.js";
 import { safeSchemaName } from "./pg-sync.js";
+import { evaluateMemoryProfile, validateMemoryProfile, MemoryProfile, MemoryProfileError } from "./memory-profile.js";
 
 /**
  * 这个 root 用哪条 PG 连接。
@@ -627,5 +628,79 @@ export class StoreRoot {
     }
     if (audit) this.audit(audit, rel, "handoff_cancel");
     return true;
+  }
+
+  // -- memory profiles (us-mkf-domain-memory-profiles) ------------------------
+  //
+  // A domain's memory policy (retention, recall relations, visibility) is a
+  // declaration stored beside the root — not a hard-coded default. Declaring
+  // is validated field by field; recalling under a profile admits only what
+  // the profile allows and counts the rest by reason.
+
+  private memoryProfilesFile(): string {
+    return join(this.rootDir, "memory-profiles.json");
+  }
+
+  /** Every declared profile; [] when none was declared — there is no implicit default profile. */
+  listMemoryProfiles(): MemoryProfile[] {
+    try {
+      const raw = JSON.parse(readFileSync(this.memoryProfilesFile(), "utf8")) as { profiles?: unknown };
+      const out: MemoryProfile[] = [];
+      for (const p of Array.isArray(raw.profiles) ? raw.profiles : []) {
+        const v = validateMemoryProfile(p);
+        if (v.ok) out.push(v.profile);
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  getMemoryProfile(name: string): MemoryProfile | undefined {
+    return this.listMemoryProfiles().find((p) => p.name === name);
+  }
+
+  /**
+   * Declare (or replace) a profile. An invalid declaration throws with
+   * code="memory_profile_invalid" and field-level errors — nothing is written.
+   */
+  declareMemoryProfile(raw: unknown): MemoryProfile {
+    const v = validateMemoryProfile(raw);
+    if (!v.ok) {
+      const e = new Error(`memory profile invalid: ${v.errors.map((x) => `${x.field || "profile"}:${x.code}`).join(", ")}`) as Error & { code?: string; errors?: MemoryProfileError[] };
+      e.code = "memory_profile_invalid";
+      e.errors = v.errors;
+      throw e;
+    }
+    const declared: MemoryProfile = { ...v.profile, declaredAt: new Date().toISOString() };
+    const rest = this.listMemoryProfiles().filter((p) => p.name !== declared.name);
+    rest.push(declared);
+    writeFileSync(this.memoryProfilesFile(), JSON.stringify({ schema: "memory-profile-set/1", profiles: rest }, null, 2) + "\n", "utf8");
+    return declared;
+  }
+
+  /**
+   * Recall under a declared profile: candidates come from the regular search
+   * face, then evaluateMemoryProfile admits only what the profile allows and
+   * counts everything it excluded ("已按剖面 X 排除 N 条").
+   */
+  recallWithProfile(
+    query: string,
+    profileName: string,
+    opts: { limit?: number; projects?: string[] | null; filter?: PageFilter; now?: Date } = {},
+  ): { results: Array<Record<string, unknown>>; report: ReturnType<typeof evaluateMemoryProfile>["report"] } {
+    const profile = this.getMemoryProfile(profileName);
+    if (!profile) {
+      const e = new Error(`memory profile not found: ${profileName}`) as Error & { code?: string };
+      e.code = "memory_profile_not_found";
+      throw e;
+    }
+    const limit = Math.max(1, Math.min(200, Math.floor(opts.limit ?? 20)));
+    const cap = Math.max(200, limit * 10);
+    const rows = this.db.searchPages(query, cap, opts.projects ?? null, opts.filter);
+    const ages = this.db.updatedAtByPath(rows.map((r) => r.path));
+    const candidates = rows.map((r) => ({ ...r, updated_at: ages.get(r.path) ?? null }));
+    const { hits, report } = evaluateMemoryProfile(profile, candidates, opts.now ?? new Date());
+    return { results: hits.slice(0, limit) as unknown as Array<Record<string, unknown>>, report };
   }
 }

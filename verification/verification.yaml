@@ -55,3 +55,28 @@ bindings:
       - src/test/capture-chain-m1.test.ts::the rate bucket is per (token, harness): one busy harness cannot shed its siblings
       - src/test/capture-chain-m1.test.ts::the rate key degrades to the bare token when no harness is present
     evidenceMode: real
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory-profiles
+    scenario: A1
+    tests:
+      - src/test/memory-profiles.test.ts::two domain profiles admit only their own domain's allowed pages and count exclusions by reason
+      - src/test/memory-profiles.test.ts::memory_query profile= returns the profile report and memory_profile_declare rejects a missing field
+    evidenceMode: real
+    note: Real StoreRoot + PG; legal-dossier (permanent, precedent|statute, firm) and research-snapshot (window 30d, snapshot|revision, desk) admit only their own domain's allowed pages; excluded counts by reason and "已按剖面 X 排除 N 条" asserted; MCP memory_query profile= exercised through buildTools.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory-profiles
+    scenario: A2
+    tests:
+      - src/test/memory-profiles.test.ts::a permanent profile keeps a page past the 90-day decay window and cites the profile and retention
+      - src/test/memory-profiles.test.ts::evaluateMemoryProfile applies a decay curve and drops a page once its weight falls below the floor
+    evidenceMode: real
+    note: now shifted 200 days past the 90-day general decay window; the permanent profile still admits the page and the report cites profile + retention ("永久保留（permanent）"); the window profile excludes with retention_window.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory-profiles
+    scenario: A3
+    tests:
+      - src/test/memory-profiles.test.ts::validateMemoryProfile rejects a declaration missing retention and names the field
+      - src/test/memory-profiles.test.ts::validateMemoryProfile rejects unknown fields and impossible retention policies
+      - src/test/memory-profiles.test.ts::declareMemoryProfile refuses an invalid declaration and writes no profile file
+    evidenceMode: real
+    note: Field-level validation errors (required/unknown/invalid retention); a rejected declaration writes no file and leaves no profile behind — no implicit long-term default.

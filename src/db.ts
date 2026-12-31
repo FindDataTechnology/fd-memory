@@ -1147,6 +1147,21 @@ export class RootDb {
     return out;
   }
 
+  /**
+   * updated_at for a set of page paths (memory profiles need each candidate's
+   * age to evaluate retention windows/decay; searchPages does not return it).
+   */
+  updatedAtByPath(paths: string[]): Map<string, string> {
+    const out = new Map<string, string>();
+    if (paths.length === 0) return out;
+    const ph = paths.map(() => "?").join(",");
+    const rows = this.db
+      .prepare(`SELECT path, updated_at FROM pages WHERE path IN (${ph})`)
+      .all(...paths) as Array<{ path: string; updated_at: string }>;
+    for (const r of rows) out.set(r.path, r.updated_at);
+    return out;
+  }
+
   // Alive predicate (optimize-yongyi-read-surfaces 3.3): one definition of
   // "retired" for every read face. A page named by any live supersede list is
   // history — the digest already hid it, while search/recent still served it.
