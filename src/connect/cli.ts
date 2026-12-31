@@ -1002,6 +1002,12 @@ export async function runObserveReplay(): Promise<void> {
   // what draining a backlog looks like.
   let rateLimitedMs = 0;
   let deliveredSinceLast429 = 0;
+  // Consecutive 429s without a delivery. Another harness sharing this person
+  // token can keep the bucket near its ceiling (measured 2026-12-31: 99/130
+  // 429s at 0.6 s pace, 77/130 at 1.2 s), so a single wait is not enough to
+  // conclude "no progress" — give it a couple of windows before stopping.
+  const MAX_CONSECUTIVE_429 = 4;
+  let consecutive429 = 0;
   for (let i = 0; i < resolvable.length; i++) {
     const entry = resolvable[i];
     const result = await forwardHookEvent({
@@ -1013,14 +1019,16 @@ export async function runObserveReplay(): Promise<void> {
     if (result.delivered) {
       delivered += 1;
       deliveredSinceLast429 += 1;
+      consecutive429 = 0;
     } else if (result.status === 429) {
       // A 429 after real deliveries means the window is simply full: wait it
-      // out and retry THIS entry. A 429 with nothing delivered in between means
+      // out and retry THIS entry. Repeated 429s across several windows mean
       // waiting is not helping — stop rather than spin all night.
-      if (deliveredSinceLast429 === 0 && rateLimitedMs > 0) {
+      consecutive429 += 1;
+      if (consecutive429 >= MAX_CONSECUTIVE_429 || (deliveredSinceLast429 === 0 && rateLimitedMs > 0 && consecutive429 >= 2)) {
         survivors.push(entry, ...resolvable.slice(i + 1));
         process.stderr.write(
-          `observe-replay: rate-limited with no delivery since the last wait (${rateLimitedMs / 1000}s waited) — ` +
+          `observe-replay: rate-limited across ${consecutive429} waits (${rateLimitedMs / 1000}s waited, ${delivered} delivered) — ` +
           `leaving ${survivors.length} on the spool; run again later or raise FD_MEMORY_OBSERVE_RATE_LIMIT\n`,
         );
         break;
