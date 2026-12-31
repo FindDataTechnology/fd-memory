@@ -305,6 +305,13 @@ export class PgClient {
     if (this.schemaReady || !this.rootKey) return;
     const dbKey = this.connectionString.split("?")[0];
     if (!bootstrappedDbs.has(dbKey)) {
+      // 跨进程串行化 bootstrap：并发 CREATE ROLE / SCHEMA / CREATE OR REPLACE
+      // FUNCTION 会撞系统目录同一行（tuple concurrently updated），重试 5 次
+      // 仍可能全撞（全量测试并发起几十个 root 时实测）。会话级 advisory lock
+      // 拿在 raw 连接（池里同一条 worker 连接）上，覆盖整个 bootstrap，并在
+      // finally 释放；进程崩溃时连接断开，锁随会话释放。
+      syncCall(this.connectionString, "SELECT pg_advisory_lock(hashtext($1))", ["fd-memory-schema-bootstrap"], "run");
+      try {
       // 角色、schema、扩展的并发创建都不是原子的（IF NOT EXISTS 仍可能撞
       // 系统目录 duplicate key）；retryRaw 把 duplicate 当成功，其余重试/抛出。
       this.retryRaw(`CREATE ROLE ${PG_APP_ROLE} NOLOGIN`);
@@ -320,6 +327,11 @@ export class PgClient {
       this.retryRaw(`CREATE OR REPLACE FUNCTION ${PG_SHARED_SCHEMA}.fd_meta_text(m text, k text) RETURNS text
         LANGUAGE plpgsql IMMUTABLE LEAKPROOF STRICT PARALLEL SAFE
         AS $fdm$ BEGIN RETURN (m::jsonb) ->> k; END $fdm$`);
+      } finally {
+        try {
+          syncCall(this.connectionString, "SELECT pg_advisory_unlock(hashtext($1))", ["fd-memory-schema-bootstrap"], "run");
+        } catch { /* 连接已断：锁随会话释放 */ }
+      }
       bootstrappedDbs.add(dbKey);
     }
     this.schemaReady = true;
