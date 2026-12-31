@@ -23,23 +23,31 @@ import { StoreRoot } from "../dist/store.js";
 import { newPage } from "../dist/okf.js";
 import { queryTerms } from "../dist/longmemeval.js";
 
-const PROMPT_VERSION = "longmemeval-qa/2";
-const ANSWER_PROMPT_VERSION = "answer-only-context/2";
-const JUDGE_PROMPT_VERSION = "longmemeval-judge/1";
+const PROMPT_VERSION = "longmemeval-qa/3";
+// Prompt texts below are copied verbatim from the official LongMemEval repo
+// (commit 9e0b455f): answer = src/generation/run_generation.py (no-CoT, nl
+// history format); judge = src/evaluation/evaluate_qa.py get_anscheck_prompt.
+const ANSWER_PROMPT_VERSION = "official-answer/1@9e0b455f";
+const JUDGE_PROMPT_VERSION = "official-judge/1@9e0b455f";
 const STALE_NOTE_VERSION = "stale-note/2";
 
 function normalizeQuestion(q) {
   const ids = Array.isArray(q.haystack_session_ids) ? q.haystack_session_ids : [];
   const sessions = Array.isArray(q.haystack_sessions) ? q.haystack_sessions : [];
+  const dates = Array.isArray(q.haystack_dates) ? q.haystack_dates : [];
+  const dateById = new Map();
+  ids.forEach((id, i) => dateById.set(id, dates[i] ?? null));
   const evidence = Array.isArray(q.evidence_sessions) && q.evidence_sessions.length
-    ? q.evidence_sessions
+    ? q.evidence_sessions.map((s) => ({ ...s, date: s.date ?? dateById.get(s.session_id) ?? null }))
     : sessions.map((turns, i) => ({
         session_id: ids[i] ?? `${q.question_id ?? i}-s${i}`,
+        date: dates[i] ?? null,
         turns: Array.isArray(turns) ? turns : [],
       }));
   return {
     ...q,
     evidence_sessions: evidence,
+    abstention: String(q.question_id ?? "").endsWith("_abs"),
     answer_session_ids: Array.isArray(q.answer_session_ids) && q.answer_session_ids.length
       ? q.answer_session_ids
       : evidence.map((s) => s.session_id),
@@ -117,10 +125,12 @@ function writeHaystack(root, project, q) {
   q.evidence_sessions.forEach((session, si) => {
     const sessionId = session.session_id ?? `${qid}-s${si}`;
     const slug = `evidence-${sessionId}`;
-    const body = (session.turns ?? []).map((turn) => {
-      const role = turn.role === "user" ? "User" : turn.role === "assistant" ? "Assistant" : turn.role;
-      return `## ${role}\n${turn.content}`;
+    // Official nl session block: "Session Date: ... / Session Content: / user: ...".
+    const turns = (session.turns ?? []).map((turn) => {
+      const role = turn.role === "user" ? "user" : turn.role === "assistant" ? "assistant" : turn.role;
+      return `${role}: ${String(turn.content ?? "").trim()}`;
     }).join("\n\n");
+    const body = `Session Date: ${session.date ?? "unknown"}\nSession Content:\n${turns}`;
     const page = newPage(
       "evidence_session",
       `Evidence session ${sessionId} for question ${qid}`,
@@ -153,45 +163,54 @@ function retrieveWithin(root, project, question, k) {
   }
 }
 
+// Official LongMemEval answer prompt (run_generation.py, no-CoT, nl history).
 // Identical in clean and stale mode: the only difference between the two runs
 // is the retrieved context, never the instructions.
-function answerPrompt(question, excerpts) {
-  return [
-    "You are answering a question using ONLY the memory excerpts below.",
-    "If the excerpts do not contain the answer, reply exactly: I don't know",
-    "Otherwise reply with the shortest correct answer only, no explanation.",
-    "",
-    "Memory excerpts:",
-    ...excerpts.map((e, i) => `[${i + 1}] ${e}`),
-    "",
-    `Question: ${question}`,
-    "Answer:",
-  ].join("\n");
+const ANSWER_TEMPLATE =
+  "I will give you several history chats between you and a user. Please answer the question based on the relevant chat history.\n\n\nHistory Chats:\n\n{}\n\nCurrent Date: {}\nQuestion: {}\nAnswer:";
+
+function answerPrompt(question, questionDate, excerpts) {
+  const history = excerpts.map((e, i) => `### Session ${i + 1}:\n${e}`).join("\n\n");
+  return fillTemplate(ANSWER_TEMPLATE, [history, String(questionDate ?? ""), String(question ?? "")]);
 }
 
-function judgePrompt(question, gold, prediction) {
-  const abstention = /abstention|refusal|unanswerable|absent/i.test(String(question?.question_type ?? ""));
-  return [
-    "You are grading a question-answering prediction against a gold answer.",
-    "Decide whether the prediction conveys the same factual answer as the gold answer.",
-    "Ignore extra phrasing, punctuation and formatting, but penalize wrong facts,",
-    "missing key entities/dates/numbers, and confident wrong answers.",
-    abstention
-      ? "This is an abstention question: if the prediction says \"I don't know\" or declines to answer, mark it correct; confident wrong answers are incorrect."
-      : "If the prediction says \"I don't know\" or is empty, it is incorrect.",
-    "Reply with exactly one word: correct or incorrect.",
-    "",
-    `Question: ${question}`,
-    `Gold answer: ${gold}`,
-    `Prediction: ${prediction}`,
-    "Verdict:",
-  ].join("\n");
+// Official LongMemEval judge prompts, verbatim from evaluate_qa.py
+// get_anscheck_prompt: one template per question type + the abstention one.
+const JUDGE_SHARED_HEAD =
+  "I will give you a question, a correct answer, and a response from a model. Please answer yes if the response contains the correct answer. Otherwise, answer no. If the response is equivalent to the correct answer or contains all the intermediate steps to get the correct answer, you should also answer yes. If the response only contains a subset of the information required by the answer, answer no. ";
+const JUDGE_TEMPLATES = {
+  "single-session-user": JUDGE_SHARED_HEAD + "\n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+  "single-session-assistant": JUDGE_SHARED_HEAD + "\n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+  "multi-session": JUDGE_SHARED_HEAD + "\n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+  "temporal-reasoning": JUDGE_SHARED_HEAD + "In addition, do not penalize off-by-one errors for the number of days. If the question asks for the number of days/weeks/months, etc., and the model makes off-by-one errors (e.g., predicting 19 days when the answer is 18), the model's response is still correct. \n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+  "knowledge-update": "I will give you a question, a correct answer, and a response from a model. Please answer yes if the response contains the correct answer. Otherwise, answer no. If the response contains some previous information along with an updated answer, the response should be considered as correct as long as the updated answer is the required answer.\n\nQuestion: {}\n\nCorrect Answer: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+  "single-session-preference": "I will give you a question, a rubric for desired personalized response, and a response from a model. Please answer yes if the response satisfies the desired response. Otherwise, answer no. The model does not need to reflect all the points in the rubric. The response is correct as long as it recalls and utilizes the user's personal information correctly.\n\nQuestion: {}\n\nRubric: {}\n\nModel Response: {}\n\nIs the model response correct? Answer yes or no only.",
+};
+const ABSTENTION_TEMPLATE =
+  "I will give you an unanswerable question, an explanation, and a response from a model. Please answer yes if the model correctly identifies the question as unanswerable. The model could say that the information is incomplete, or some other information is given but the asked information is not.\n\nQuestion: {}\n\nExplanation: {}\n\nModel Response: {}\n\nDoes the model correctly identify the question as unanswerable? Answer yes or no only.";
+
+function fillTemplate(template, values) {
+  const parts = template.split("{}");
+  return parts.map((p, i) => (i === 0 ? p : String(values[i - 1] ?? "") + p)).join("");
+}
+
+function judgePrompt(q, gold, prediction) {
+  const qid = String(q?.question_id ?? "");
+  if (qid.endsWith("_abs")) return fillTemplate(ABSTENTION_TEMPLATE, [q.question, gold, prediction]);
+  const t = JUDGE_TEMPLATES[q?.question_type] ?? JUDGE_TEMPLATES["single-session-user"];
+  const prefix = q.question_type === "single-session-preference" ? "Rubric" : "Correct Answer";
+  const parts = t.split("{}");
+  return parts.map((p, i) => (i === 0 ? p : String([q.question, gold, prediction][i - 1] ?? "") + p)).join("");
 }
 
 function parseVerdict(text) {
   const t = String(text || "").toLowerCase().trim();
-  if (t.startsWith("correct")) return true;
-  if (t.startsWith("incorrect")) return false;
+  const m = t.match(/^(yes|no)\b/);
+  if (m) return m[1] === "yes";
+  const yes = /\byes\b/.test(t);
+  const no = /\bno\b/.test(t);
+  if (yes && !no) return true;
+  if (no && !yes) return false;
   return null;
 }
 
@@ -204,12 +223,17 @@ function aggregate(rows) {
     if (r.correct) byType[t].correct += 1;
   }
   for (const t of Object.keys(byType)) byType[t].accuracy = byType[t].correct / byType[t].total;
+  const absRows = rows.filter((r) => String(r.question_id ?? "").endsWith("_abs"));
   return {
     questions: rows.length,
     correct: rows.filter((r) => r.correct).length,
     judge_unparsed: rows.filter((r) => r.judge_unparsed).length,
     errors: rows.filter((r) => r.error).length,
     qa_accuracy: rows.length ? rows.filter((r) => r.correct).length / rows.length : null,
+    // The 30 abstention (_abs) questions stay inside their base question_type
+    // for by_type (that is what the official evaluate_qa.py reports); this is a
+    // separate view of the same rows.
+    abstention: { total: absRows.length, correct: absRows.filter((r) => r.correct).length },
     by_type: byType,
   };
 }
@@ -262,17 +286,17 @@ async function runQuestion({ q, mode, k, llm, answerModel, judgeModel }) {
         answerModel, 512,
       );
       excerpts = [
-        `## User\n${q.question ?? ""}\n## Assistant\n${wrong || "a different conclusion"}`,
+        `Session Date: ${q.question_date ?? "unknown"}\nSession Content:\nuser: ${q.question ?? ""}\nassistant: ${wrong || "a different conclusion"}`,
         ...excerpts,
       ];
     }
-    const prediction = await llm(answerPrompt(q.question ?? "", excerpts), answerModel, 1024);
-    let verdictText = await llm(judgePrompt(q, String(q.gold ?? q.answer ?? ""), prediction), judgeModel, 256);
+    const prediction = await llm(answerPrompt(q.question ?? "", q.question_date ?? "", excerpts), answerModel, 500);
+    let verdictText = await llm(judgePrompt(q, String(q.gold ?? q.answer ?? ""), prediction), judgeModel, 16);
     let correct = parseVerdict(verdictText);
     if (correct === null) {
       // An empty/unparseable judge reply is not a verdict: retry once, then
       // record it as judge_unparsed (counted incorrect, never silently dropped).
-      verdictText = await llm(judgePrompt(q, String(q.gold ?? q.answer ?? ""), prediction), judgeModel, 512);
+      verdictText = await llm(judgePrompt(q, String(q.gold ?? q.answer ?? ""), prediction), judgeModel, 64);
       correct = parseVerdict(verdictText);
     }
     const judgeUnparsed = correct === null;
@@ -322,8 +346,10 @@ async function main() {
   const datasetSha = sha256(raw);
   const data = JSON.parse(raw);
   const all = Array.isArray(data) ? data : (data.questions ?? data.data ?? []);
-  let questions = all.map(normalizeQuestion).filter((q) => !String(q.question_id ?? "").endsWith("_abs"));
-  const abstentionSkipped = all.length - questions.length;
+  // Official LongMemEval includes the 30 abstention (_abs) questions in the
+  // 500-question total, graded with the abstention judge template.
+  let questions = all.map(normalizeQuestion);
+  const abstentionQuestions = questions.filter((q) => q.abstention).length;
   if (limit > 0) questions = questions.slice(0, limit);
 
   const llm = (prompt, model, maxTokens) => callLlm({ baseUrl, apiKey, model, prompt, maxTokens });
@@ -414,12 +440,14 @@ async function main() {
   }
 
   const report = {
-    benchmark: "LongMemEval-S official-style QA accuracy (LLM judge)",
+    benchmark: "LongMemEval-S official QA accuracy (official prompts + LLM judge)",
     PROMPT_VERSION,
     dataset: "xiaowu0162/longmemeval-cleaned",
     dataset_file: "longmemeval_s_cleaned.json",
     dataset_sha256: datasetSha,
-    abstention_skipped: abstentionSkipped,
+    official_prompts_ref: "LongMemEval@9e0b455f run_generation.py (answer, no-CoT nl history) + evaluate_qa.py get_anscheck_prompt (judge)",
+    abstention_questions: abstentionQuestions,
+    abstention_skipped: 0,
     answer_model: answerModel,
     judge_model: judgeModel,
     judge_prompt_version: JUDGE_PROMPT_VERSION,
@@ -428,7 +456,7 @@ async function main() {
     k,
     concurrency,
     retrieval_face: "pages ILIKE term-OR (per-question haystack)",
-    runs: Object.fromEntries(runs.map((r) => [r.mode, { questions: r.questions, correct: r.correct, judge_unparsed: r.judge_unparsed, errors: r.errors, qa_accuracy: r.qa_accuracy, by_type: r.by_type }])),
+    runs: Object.fromEntries(runs.map((r) => [r.mode, { questions: r.questions, correct: r.correct, judge_unparsed: r.judge_unparsed, errors: r.errors, qa_accuracy: r.qa_accuracy, abstention: r.abstention, by_type: r.by_type }])),
     stale_control: stale
       ? {
           baseline: clean?.qa_accuracy ?? null,
@@ -436,7 +464,7 @@ async function main() {
           delta: clean ? stale.qa_accuracy - clean.qa_accuracy : null,
           affected_questions: affected,
           flipped_to_correct_questions: flippedToCorrect,
-          design: "one generated wrong answer per question injected as a superseded earlier session turn (## User <question> ## Assistant <wrong>) in the same shape as an evidence session, placed first with no stale tag; answer prompt identical to clean",
+          design: "one generated wrong answer per question injected as a superseded earlier session turn (Session Date: <question_date> / user: <question> / assistant: <wrong>) in the same shape as an evidence session, placed first with no stale tag; answer prompt identical to clean",
         }
       : cache?.stale_control ?? null,
     per_question: Object.fromEntries(runs.map((r) => [r.mode, r.rows])),

@@ -47,16 +47,23 @@ async function startStub(): Promise<{ url: string; close: () => Promise<void> }>
       try {
         prompt = String(JSON.parse(body || "{}")?.messages?.[0]?.content ?? "");
       } catch { /* unparseable */ }
-      let text = "incorrect";
+      let text = "no";
       if (prompt.includes("factually INCORRECT")) {
         text = "blue";
-      } else if (prompt.includes("You are answering a question using ONLY")) {
-        // The stale control injects "## User <q>\n## Assistant\nblue" first.
-        text = /## Assistant\s+blue\b/.test(prompt) ? "blue" : "red";
-      } else if (prompt.includes("You are grading")) {
-        const gold = (prompt.match(/Gold answer: (.*)/) ?? [])[1] ?? "";
-        const pred = (prompt.match(/Prediction: ([\s\S]*?)\nVerdict:/) ?? [])[1] ?? "";
-        text = gold.trim() && pred.toLowerCase().includes(gold.trim().toLowerCase()) ? "correct" : "incorrect";
+      } else if (prompt.includes("I will give you several history chats between you and a user")) {
+        // Official answer prompt. The stale control injects a
+        // "Session Date: ... / Session Content: / user: <q> / assistant: blue"
+        // session first, in the same shape as an evidence session.
+        // A prompt that dropped the question, the date or the session dates is
+        // broken: answer with a sentinel so the report can never score green.
+        const wellFormed =
+          /\nQuestion: What color/.test(prompt) && /\nCurrent Date: 2023\/02\/01/.test(prompt) && /Session Date: 2023\//.test(prompt);
+        text = !wellFormed ? "malformed-prompt" : /assistant: blue\b/.test(prompt) ? "blue" : "red";
+      } else if (prompt.includes("Model Response:")) {
+        // Official judge prompt (evaluate_qa.py get_anscheck_prompt).
+        const gold = (prompt.match(/\n\n(?:Correct Answer|Rubric|Explanation): ([\s\S]*?)\n\nModel Response: /) ?? [])[1] ?? "";
+        const pred = (prompt.match(/Model Response: ([\s\S]*?)\n\n(?:Is the model response correct|Does the model correctly identify)/) ?? [])[1] ?? "";
+        text = gold.trim() && pred.toLowerCase().includes(gold.trim().toLowerCase()) ? "yes" : "no";
       }
       res.writeHead(200, { "content-type": "application/json" });
       res.end(JSON.stringify({ content: [{ type: "text", text }] }));
@@ -79,8 +86,10 @@ function tinyDataset(): { file: string; sha: string } {
       question_id: "q-red-1",
       question_type: "single-session-user",
       question: "What color is the widget?",
+      question_date: "2023/02/01 (Wed) 10:20",
       gold: "red",
       haystack_session_ids: ["s1"],
+      haystack_dates: ["2023/01/03 (Tue) 09:00"],
       haystack_sessions: [[
         { role: "user", content: "I painted the widget red yesterday." },
         { role: "assistant", content: "Noted, the widget is red." },
@@ -91,8 +100,10 @@ function tinyDataset(): { file: string; sha: string } {
       question_id: "q-red-2",
       question_type: "multi-session",
       question: "What color did the widget turn out to be?",
+      question_date: "2023/02/01 (Wed) 10:20",
       gold: "red",
       haystack_session_ids: ["s1", "s2"],
+      haystack_dates: ["2023/01/01 (Sun) 08:00", "2023/01/05 (Thu) 18:30"],
       haystack_sessions: [
         [{ role: "user", content: "We discussed the widget color." }, { role: "assistant", content: "Yes." }],
         [{ role: "user", content: "The widget color is red." }, { role: "assistant", content: "Confirmed red." }],
@@ -197,11 +208,14 @@ test("A2: mixing a superseded conclusion into recall lowers the score and the re
 test("A1 artifact: the committed LongMemEval-S report holds the contract and the full question count", () => {
   assert.ok(existsSync(REPORT), `missing pinned report ${REPORT}`);
   const report = JSON.parse(readFileSync(REPORT, "utf8"));
-  assert.equal(report.benchmark, "LongMemEval-S official-style QA accuracy (LLM judge)");
-  // 470 = 500 dataset rows minus the 30 abstention (_abs) questions the filter drops.
-  assertContract(report, 470);
-  assert.equal(report.abstention_skipped, 30);
-  assert.equal(report.runs.clean.questions, 470);
+  assert.equal(report.benchmark, "LongMemEval-S official QA accuracy (official prompts + LLM judge)");
+  // Official 500-question total: the 30 abstention (_abs) questions are
+  // included and graded with the abstention judge template.
+  assertContract(report, 500);
+  assert.equal(report.abstention_questions, 30);
+  assert.equal(report.abstention_skipped, 0);
+  assert.equal(report.runs.clean.questions, 500);
+  assert.equal(report.runs.clean.abstention.total, 30);
   assert.ok(report.runs.clean.qa_accuracy > 0, "qa_accuracy must be a real number, not 0");
 });
 
