@@ -96,3 +96,24 @@ bindings:
       - src/test/cross-session-qa.test.ts::the exact-wording query returns the same verdict as the paraphrase (A2)
     evidenceMode: real
     note: Querying with the verbatim wording from the latest conclusion returns the same top path and session_id as the zero-overlap paraphrase; live run bench/cross-session-qa.json exact.results[0] = default/notes/camera-2.md / sess-cam-2.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-long-term-durability
+    scenario: A1
+    tests:
+      - src/test/long-term-durability.test.ts::after a restart and a full index rebuild, recall is identical entry by entry (same content fingerprint), zero differences
+    evidenceMode: real
+    note: Three pages stamped in 2025 and written in non-recency order; snapshot via the same searchPages face memory_query uses; close the connection, reopen the same data dir, reindexFromWiki; diff is zero and each rebuilt row still carries its own generated.at (a "now"-stamping rebuild would reorder recall and fail).
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-long-term-durability
+    scenario: A2
+    tests:
+      - src/test/long-term-durability.test.ts::a truth migration into a fresh store keeps every page's generated time, 主体, 出处 and fingerprint — the report verdicts each page
+    evidenceMode: real
+    note: migrateTruth copies the wiki truth into a fresh store (same owner, different data dir / root_key), rebuilds its index from scratch, and returns memory-migration-report/1 with one verdict row per page; every row is identical with generated_at, owner, sources and sha256(type,title,body) fingerprint equal to the source.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-long-term-durability
+    scenario: A3
+    tests:
+      - src/test/long-term-durability.test.ts::a page lost in the migration turns the durability check red and names that page — every expected page compared, not sampled
+    evidenceMode: real
+    note: After a green migration one truth file is removed from the target; verifyDurability compares ALL expected pages (checked == expected.size), returns ok=false, missing/failed_pages == [that path] and the message names it. The intact source still verifies green, so the red is caused by the loss.

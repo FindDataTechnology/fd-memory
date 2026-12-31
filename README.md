@@ -328,6 +328,14 @@ If the index write fails, **the source still lands on disk**, and capture return
 yongyi replay --root <rootKey>
 ```
 
+### Long-term durability (restart / full rebuild / truth migration)
+
+A page's index `updated_at` is its own `generated.at` (frontmatter), not the wall-clock time of whoever indexed it. A full `reindexFromWiki` therefore reproduces the exact same timestamps and the exact same recall order — the oldest memory does not jump to "now" and distill cursors do not move. `src/durability.ts` turns this into a checkable contract:
+
+- `takeRecallSnapshot(root, queries)` + `diffRecallSnapshots(before, after)` — A1: same ordered hits and same sha256 content fingerprint (`type, title, body`) after a restart and full rebuild; zero differences
+- `migrateTruth(from, to)` → `memory-migration-report/1` — A2: copies the wiki truth into a fresh store, rebuilds the index from scratch, and gives one verdict row per page (generated time, owner, sources, fingerprint all unchanged)
+- `verifyDurability(expected, target)` → `memory-durability-report/1` — A3: compares EVERY expected page (no sampling); a lost page makes it red and the report names that page
+
 ## Configuration (production)
 
 All environment variables are optional (default: lazy start, zero distillation).

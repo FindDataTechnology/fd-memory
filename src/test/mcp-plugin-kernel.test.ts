@@ -13,6 +13,8 @@ const EXISTING_TOOL_NAMES = [
   "memory_handoff_accept",
   "memory_handoff_cancel",
   "memory_query",
+  "memory_profile_list",
+  "memory_profile_declare",
   "memory_recent",
   "memory_read_page",
   "memory_write_page",

@@ -239,6 +239,16 @@ export function extractLinkEntities(title: string, body: string): LinkEntity[] {
   return out;
 }
 
+// The page's own stamp: frontmatter generated.at when parseable, else the
+// file's mtime. Used to make a rebuild reproduce the pre-rebuild updated_at
+// (us-mkf-long-term-durability A1/A2) instead of stamping every page "now".
+function pageStampAt(page: { frontmatter: Record<string, unknown> }, fullPath: string): string | undefined {
+  const g = page.frontmatter.generated as { at?: unknown } | undefined;
+  const at = g && typeof g === "object" && typeof g.at === "string" ? g.at : null;
+  if (at && !Number.isNaN(Date.parse(at))) return new Date(at).toISOString();
+  try { return new Date(statSync(fullPath).mtimeMs).toISOString(); } catch { return undefined; }
+}
+
 export class RootDb {
   readonly db: PgClient;
   private bulkReindexing = false;
@@ -750,7 +760,7 @@ export class RootDb {
 
   // -- pages / FTS -----------------------------------------------------------
 
-  indexPage(project: string, relPath: string, type: string, title: string, body: string, meta?: { sources?: string[]; supersedes?: string[]; tags?: string[]; tier?: string; source_ref?: string | null; metadata?: Record<string, unknown> | null }): void {
+  indexPage(project: string, relPath: string, type: string, title: string, body: string, meta?: { sources?: string[]; supersedes?: string[]; tags?: string[]; tier?: string; source_ref?: string | null; metadata?: Record<string, unknown> | null; updated_at?: string }): void {
     const t0 = Date.now();
     const sources = JSON.stringify(meta?.sources ?? []);
     const supersedes = JSON.stringify(meta?.supersedes ?? []);
@@ -773,7 +783,11 @@ export class RootDb {
     const before = existedBefore
       ? (this.db.prepare("SELECT rowid AS rid, title, body, path, project, updated_at FROM pages WHERE path=?").get(relPath) as { rid: number; title: string; body: string; path: string; project: string; updated_at: string } | undefined)
       : undefined;
-    const now = new Date().toISOString();
+    // updated_at is the page's own stamp when the caller knows it (us-mkf-long-term-durability):
+    // a full reindex or a migration must reproduce the SAME time, not "now", or recency
+    // ordering and every distill cursor watermark jump on every rebuild. Invalid values
+    // fall back to now rather than being written verbatim.
+    const now = meta?.updated_at && !Number.isNaN(Date.parse(meta.updated_at)) ? new Date(meta.updated_at).toISOString() : new Date().toISOString();
     this.db.prepare(
       `INSERT INTO pages (path, project, type, title, body, updated_at, sources, supersedes, tags, tier, source_ref, metadata, page_id) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(root_key, path) DO UPDATE SET project=excluded.project, type=excluded.type,
@@ -2214,6 +2228,10 @@ export class RootDb {
             metadata: page.frontmatter.metadata && typeof page.frontmatter.metadata === "object" && !Array.isArray(page.frontmatter.metadata)
               ? (page.frontmatter.metadata as Record<string, unknown>)
               : null,
+            // us-mkf-long-term-durability: a rebuild must reproduce the page's own
+            // time (frontmatter generated.at, else file mtime) — stamping "now" on
+            // every page destroys recency ordering and jumps every distill cursor.
+            updated_at: pageStampAt(page, full),
           };
           this.indexPage(project, rel, String(page.frontmatter.type ?? "note"), String(page.frontmatter.title ?? entry), page.body, meta);
           count++;

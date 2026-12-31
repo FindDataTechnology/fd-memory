@@ -320,6 +320,14 @@ yongyi import zcode --root <rootKey> --db ~/.zcode/cli/db/db.sqlite --dry-run
 yongyi replay --root <rootKey>
 ```
 
+### 长期耐久性（重启 / 索引全量重建 / 真源迁移）
+
+页面在索引里的 `updated_at` 是页面自己的 `generated.at`（frontmatter），不是「谁索引它时的墙上时间」。因此 `reindexFromWiki` 全量重建后逐页时间戳与召回顺序完全相同——老记忆不会被刷成「刚刚」，蒸馏游标也不动。`src/durability.ts` 把这件事变成可验收的契约：
+
+- `takeRecallSnapshot(root, queries)` + `diffRecallSnapshots(before, after)` — A1：服务重启 + 索引全量重建后，召回逐条一致（同序、同 sha256 内容指纹 `type, title, body`），差异为 0
+- `migrateTruth(from, to)` → `memory-migration-report/1` — A2：把 wiki 真源迁入新存储并从零重建索引，逐页给出结论行（生成时间、主体、出处、内容指纹均不变）
+- `verifyDurability(expected, target)` → `memory-durability-report/1` — A3：全量逐页比对（不抽样）；丢一页即红，并在报告里点名该页
+
 ## 配置（生产）
 
 环境变量全部可选（默认懒启动、零蒸馏）。

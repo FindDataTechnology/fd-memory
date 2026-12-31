@@ -9,12 +9,18 @@ import type { Scope } from "../auth.js";
 
 // Pinned against the live fd-memory 0.2.2 face. The blueprint said "8 tools";
 // the shipped service actually exposes 10. The judge pins reality, not prose.
+// 2026-12-31: + memory_profile_list / memory_profile_declare — a deliberate
+// addition of us-mkf-domain-memory-profiles (a declared domain memory profile
+// is the only way to get non-default retention/recall rules; no implicit
+// long-term default). The original ten keep their names and order.
 const TOOL_NAMES = [
   "memory_handoff_begin",
   "memory_handoff_list",
   "memory_handoff_accept",
   "memory_handoff_cancel",
   "memory_query",
+  "memory_profile_list",
+  "memory_profile_declare",
   "memory_recent",
   "memory_read_page",
   "memory_write_page",

@@ -114,6 +114,13 @@ export function rootSchemaName(dataDir: string, rootKey: string): string {
   return safeSchemaName(`${rootKey}_${dirTag}`);
 }
 
+function generatedAtIso(page: { frontmatter: Record<string, unknown> }): string | undefined {
+  const g = page.frontmatter.generated as { at?: unknown } | undefined;
+  const at = g && typeof g === "object" && typeof g.at === "string" ? g.at : null;
+  if (at && !Number.isNaN(Date.parse(at))) return new Date(at).toISOString();
+  return undefined;
+}
+
 export class StoreRoot {
   readonly rootDir: string;
   readonly wikiDir: string;
@@ -365,6 +372,10 @@ export class StoreRoot {
       tier: ["draft", "stable", "canonical"].includes(String(page.frontmatter.tier)) ? String(page.frontmatter.tier) : "draft",
       source_ref: page.frontmatter.source_ref != null ? String(page.frontmatter.source_ref) : null,
       metadata: meta,
+      // us-mkf-long-term-durability: the index's updated_at IS the page's own
+      // generated.at, so a later full rebuild from the wiki reproduces the exact
+      // same instant (not a fresh "now") and recall order does not move.
+      updated_at: generatedAtIso(page),
     });
     if (audit) this.audit(audit, rel, "page_write");
     this.snapshotSoon(`page: ${rel}`);

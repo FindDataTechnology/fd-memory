@@ -408,7 +408,8 @@ test("mcp tools: handoff claim-once across agents; scope has no namespace param"
     const names = tools.map((t) => t.name);
     assert.deepEqual(names.sort(), [
       "memory_by_domain", "memory_handoff_accept", "memory_handoff_begin", "memory_handoff_cancel",
-      "memory_handoff_list", "memory_overview", "memory_query", "memory_read_page", "memory_recent", "memory_write_page",
+      "memory_handoff_list", "memory_overview", "memory_profile_declare", "memory_profile_list", "memory_query",
+      "memory_read_page", "memory_recent", "memory_write_page",
     ]);
     // no tool schema carries a namespace field — scope cannot be overridden
     for (const t of tools) {
@@ -544,7 +545,7 @@ test("http service: auth 401, capture 200, mcp initialize + tools/list round-tri
       body: JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} }),
     });
     const tools = (await toolsList.json()).result.tools as unknown as { name: string }[];
-    assert.equal(tools.length, 10); // eight legacy + memory_overview + memory_by_domain
+    assert.equal(tools.length, 12); // eight legacy + memory_overview + memory_by_domain + memory_profile_list/declare (us-mkf-domain-memory-profiles)
   } finally {
     await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
