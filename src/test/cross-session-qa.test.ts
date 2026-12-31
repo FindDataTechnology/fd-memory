@@ -21,7 +21,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { StoreRoot } from "../store.js";
 import { newPage } from "../okf.js";
-import { semanticRecall, parseTermList, semanticLlmFromEnv, LlmFn } from "../semantic-recall.js";
+import { semanticRecall, parseTermList, semanticLlmFromEnv, broadenTerms, LlmFn } from "../semantic-recall.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
 
@@ -140,6 +140,48 @@ test("the exact-wording query returns the same verdict as the paraphrase (A2)", 
   } finally {
     dispose(home, root);
   }
+});
+
+test("when the expansion model returns only compound phrases that hit nothing, semantic recall broadens to head words instead of returning empty", async () => {
+  // Live regression 2027-01-01: the gateway model answered the expansion prompt
+  // with 「相机品牌」「镜头型号」「器材清单」… — every term is a compound of a word
+  // the corpus uses plus a generic noun, and the keyword face matches phrases
+  // in order, so all of them returned 0 rows. Recall must not answer "nothing"
+  // when the memory is right there.
+  const compoundLlm: LlmFn = async (prompt) => {
+    if (prompt.includes("recall assistant")) {
+      return JSON.stringify(["相机品牌", "镜头型号", "器材清单", "最终配置", "入手机型", "摄影装备", "机身选择", "镜头搭配"]);
+    }
+    if (prompt.includes("selecting memory notes")) {
+      const picks: number[] = [];
+      for (const line of prompt.split("\n")) {
+        const m = /^(\d+)\. /.exec(line);
+        if (m && /索尼|退掉/.test(line)) picks.push(Number(m[1]));
+      }
+      return JSON.stringify(picks);
+    }
+    return "[]";
+  };
+  const { home, root } = freshRoot();
+  try {
+    writeCorpus(root);
+    const out = await semanticRecall(root, QUESTION, { llm: compoundLlm });
+    assert.ok(Array.isArray(out.broadened_terms) && out.broadened_terms.length > 0, "the zero-hit pass must report the derived terms it searched");
+    assert.ok(out.broadened_terms!.includes("相机"), JSON.stringify(out.broadened_terms));
+    assert.equal(out.results[0]?.path, "default/notes/camera-2.md", JSON.stringify(out.results.map((r) => r.path)));
+    assert.equal(out.results[0].session_id, "sess-cam-2");
+    assert.ok(!out.results.some((r) => r.path === "default/notes/camera-1.md"), "the superseded conclusion stays excluded after broadening");
+  } finally {
+    dispose(home, root);
+  }
+});
+
+test("broadenTerms slides 2-char windows over CJK phrases, keeps latin words, and stays bounded", () => {
+  const b = broadenTerms(["相机品牌", "Lens Brand", "x"]);
+  assert.ok(b.includes("相机") && b.includes("品牌"), JSON.stringify(b));
+  assert.ok(b.includes("lens") && b.includes("brand"), JSON.stringify(b));
+  assert.ok(b.length <= 24);
+  assert.deepEqual(broadenTerms(["", "  "]), []);
 });
 
 test("parseTermList accepts a JSON array, a fenced one, or a plain list; drops junk and caps the list", () => {

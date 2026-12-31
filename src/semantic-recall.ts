@@ -43,6 +43,8 @@ export interface SemanticRecallResult {
   candidates: number;
   reranked: boolean;
   results: SemanticHit[];
+  /** Derived head-word terms searched because the expansion's terms hit nothing. */
+  broadened_terms?: string[];
 }
 
 export interface SemanticRecallOptions {
@@ -152,18 +154,66 @@ export function sessionOf(row: { path: string; metadata?: unknown; sources?: unk
   return { session_id: null, attribution: "none" };
 }
 
+/**
+ * Second-pass search terms for when the expansion's terms hit nothing.
+ *
+ * Measured 2027-01-01 (live run against the gateway): the expansion model
+ * returned only compound phrases — 「相机品牌」「镜头型号」「器材清单」… — and the
+ * keyword face matches the phrase in order (ILIKE / CJK gap-tolerant LIKE),
+ * so every term missed even though the corpus says 「旧相机」「镜头」. The
+ * information was there; the term was a compound of the word we needed plus a
+ * generic noun. Broadening slides 2-character windows over each CJK term (and
+ * keeps latin words >= 3 chars), so 「相机品牌」 also searches 「相机」「品牌」.
+ * Bounded: at most 24 unique derived terms.
+ */
+export function broadenTerms(terms: string[]): string[] {
+  const out: string[] = [];
+  const push = (s: string) => {
+    if (s.length >= 2 && !out.includes(s)) out.push(s);
+  };
+  for (const raw of terms) {
+    const t = String(raw ?? "").trim();
+    if (!t) continue;
+    if (/[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/.test(t)) {
+      const chars = [...t.replace(/[^\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaffA-Za-z0-9]/g, "")];
+      for (let i = 0; i + 1 < chars.length && out.length < 24; i++) push(chars[i] + chars[i + 1]);
+    } else {
+      for (const w of t.split(/[\s,，;；/、]+/)) if (w.length >= 3) push(w.toLowerCase());
+    }
+  }
+  return out.slice(0, 24);
+}
+
 export async function semanticRecall(root: StoreRoot, query: string, opts: SemanticRecallOptions): Promise<SemanticRecallResult> {
   const limit = Math.max(1, Math.min(50, Math.floor(opts.limit ?? 10)));
   const terms = await expandQuery(opts.llm, query);
   const byPath = new Map<string, Record<string, unknown>>();
-  for (const term of [query, ...terms]) {
-    const t = String(term ?? "").trim();
-    if (!t) continue;
+  const collect = (t: string) => {
     const rows = root.db.searchPages(t, 50, opts.projects ?? null) as unknown as Array<Record<string, unknown>>;
     for (const r of rows) {
       const p = String(r.path ?? "");
       if (p && !byPath.has(p)) byPath.set(p, r);
     }
+  };
+  for (const term of [query, ...terms]) {
+    const t = String(term ?? "").trim();
+    if (t) collect(t);
+  }
+  // Zero candidates after the expansion means the terms did not match the
+  // corpus' words — not that the memory is empty. Broaden once (see
+  // broadenTerms) before giving up; the superseded exclusion still applies
+  // because every row still comes from searchPages.
+  let broadenedTerms: string[] | undefined;
+  if (byPath.size === 0) {
+    const derived = broadenTerms([query, ...terms]);
+    const searched: string[] = [];
+    for (const t of derived) {
+      if (searched.includes(t)) continue;
+      searched.push(t);
+      collect(t);
+      if (byPath.size >= 20) break;
+    }
+    if (byPath.size > 0) broadenedTerms = searched;
   }
   const candidates = [...byPath.values()];
   if (candidates.length === 0) {
@@ -196,7 +246,7 @@ export async function semanticRecall(root: StoreRoot, query: string, opts: Seman
       ...(r.superseded_by ? { superseded_by: String(r.superseded_by) } : {}),
     };
   });
-  return { query, expanded_terms: terms, candidates: candidates.length, reranked, results };
+  return { query, expanded_terms: terms, candidates: candidates.length, reranked, results, ...(broadenedTerms ? { broadened_terms: broadenedTerms } : {}) };
 }
 
 /**

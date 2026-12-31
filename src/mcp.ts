@@ -492,6 +492,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             candidates: out.candidates,
             expanded_terms: out.expanded_terms,
             reranked: out.reranked,
+            ...(out.broadened_terms ? { broadened_terms: out.broadened_terms } : {}),
             truncated: out.candidates > out.results.length,
           }));
         }
