@@ -164,6 +164,7 @@ function trayQuestion(benchDir, q, kValues, writePages) {
 
 async function main() {
   const args = process.argv.slice(2);
+  const limitArg = (() => { const i = args.indexOf("--limit"); return i >= 0 ? Number(args[i + 1]) : null; })();
   const argOf = (flag) => {
     const i = args.indexOf(flag);
     return i >= 0 ? args[i + 1] : null;
@@ -207,11 +208,12 @@ async function main() {
 
   // Abstention questions ("_abs") have no answer session; the official
   // retrieval evaluation skips them. Keep them out of the recall denominator.
-  const scored = emptyIndexMode
+  let scored = emptyIndexMode
     ? questions
     : questions.filter((q) => !String(q.question_id ?? "").endsWith("_abs"));
   const abstentionSkipped = questions.length - scored.length;
 
+  if (limitArg && Number.isFinite(limitArg) && limitArg > 0) scored = scored.slice(0, limitArg);
   const perQuestion = [];
   let totalSessions = 0;
   const emptyIndexOk = emptyIndexMode; // empty mode is *supposed* to write nothing
