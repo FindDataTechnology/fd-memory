@@ -353,6 +353,9 @@ All environment variables are optional (default: lazy start, zero distillation).
 | `FD_MEMORY_EMBED_KEEPWARM` | *(on)* | Embed keep-warm (0 = off) |
 | `FD_MEMORY_DIGEST_HANDOFF_MAX_AGE_H` | `48` | Digest handoff-segment freshness gate (no signed notification segment after N hours) |
 | `FD_MEMORY_DIGEST_EMBED_DEADLINE_MS` | `3500` | Embed internal deadline (exceed it and fall back to keywords) |
+| `FD_MEMORY_SEMANTIC_URL` | *empty* | Base URL of an Anthropic-compatible `/v1/messages` endpoint — with a key it enables `memory_query semantic=true` (paraphrase-tolerant recall) |
+| `FD_MEMORY_SEMANTIC_KEY` | *empty* | API key for the semantic endpoint; both URL and KEY must be set or `semantic=true` answers `semantic_unavailable` |
+| `FD_MEMORY_SEMANTIC_MODEL` | `deepseek-flash` | Model id requested from the semantic endpoint |
 
 Common starts:
 

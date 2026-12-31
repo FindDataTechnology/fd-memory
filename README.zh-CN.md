@@ -345,6 +345,9 @@ yongyi replay --root <rootKey>
 | `FD_MEMORY_EMBED_KEEPWARM`    | *(on)*                              | embed 保温器（0 关闭）                    |
 | `FD_MEMORY_DIGEST_HANDOFF_MAX_AGE_H` | `48`                        | 摘要交接段新鲜门槛（小时后不再签名通知段）       |
 | `FD_MEMORY_DIGEST_EMBED_DEADLINE_MS` | `3500`                    | embed 内管 deadline（超了直接降至关键词）    |
+| `FD_MEMORY_SEMANTIC_URL` | *空* | Anthropic 兼容 `/v1/messages` 端点基址——与 KEY 同时配置后启用 `memory_query semantic=true`（改写措辞也能召回） |
+| `FD_MEMORY_SEMANTIC_KEY` | *空* | 语义端点 API key；URL 与 KEY 缺一即返回 `semantic_unavailable` |
+| `FD_MEMORY_SEMANTIC_MODEL` | `deepseek-flash` | 语义端点请求的模型 id |
 
 常用起法：
 
