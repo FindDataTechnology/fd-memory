@@ -10,9 +10,11 @@
 // in-page truncation annotation, and NO queue — validate, land, answer.
 
 import { randomUUID } from "node:crypto";
+import { readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
 import { StoreRoot, AuditIdentity, normalizeMetadata } from "./store.js";
 import { safeSegment } from "./auth.js";
-import { newPage } from "./okf.js";
+import { newPage, readPageFile } from "./okf.js";
 import { sanitize } from "./sanitize.js";
 
 // The closed event set (spec: 封闭集). Anything else is a named 400 — a mood
@@ -246,8 +248,63 @@ function pageFor(entry: CoalesceEntry): ReturnType<typeof newPage> {
 
 function writeEntry(entry: CoalesceEntry): void {
   entry.root.writePage(entry.project, "observations", entry.slug, pageFor(entry), entry.audit);
+  // us-mkf-single-truth: the wiki page is the single truth. `memory.observations`
+  // and its JSONL log are a DERIVED projection carrying `source_page` back to
+  // this page — never a second independent capture chain. This replaces the
+  // legacy `/capture` + `/hook` writes that had drifted to 6 rows while /observe
+  // wrote hundreds of pages.
+  try {
+    entry.root.appendObservation({
+      session_id: String(entry.metadata.session_id ?? "unknown"),
+      agent: String(entry.metadata.harness ?? entry.metadata.subject ?? "platform"),
+      event: String(entry.observe.type ?? "turn_outcome"),
+      tool: null,
+      summary: entry.items.map((it) => it.title).join("\n"),
+      created_at: String(entry.observe.ts ?? new Date().toISOString()),
+      project: entry.project,
+      source_page: entry.rel,
+    });
+  } catch { /* projection must never block capture */ }
   entry.dirty = false;
   dirtyEntries.delete(entry);
+}
+
+/**
+ * Rebuild the derived `observations` projection from the wiki observation
+ * pages (the single truth). Deleting the derived chain and calling this must
+ * restore the exact same rows — us-mkf-single-truth.A2.
+ */
+export function rebuildDerivedObservations(root: StoreRoot): { pages: number; rows: number; cleared: number } {
+  const cleared = root.db.clearDerivedObservations();
+  const pageRels: string[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir)) {
+      const full = join(dir, e);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (e.endsWith(".md")) pageRels.push(full.slice(root.wikiDir.length + 1));
+    }
+  };
+  walk(root.wikiDir);
+  let rows = 0;
+  for (const rel of pageRels) {
+    const page = readPageFile(join(root.wikiDir, rel));
+    if (String(page.frontmatter.type ?? "") !== "observation") continue;
+    const project = rel.split(/[\\/]/)[0];
+    const meta = (page.frontmatter.metadata && typeof page.frontmatter.metadata === "object" ? page.frontmatter.metadata : {}) as Record<string, unknown>;
+    const obs = (page.frontmatter.observe && typeof page.frontmatter.observe === "object" ? page.frontmatter.observe : {}) as Record<string, unknown>;
+    root.appendObservation({
+      session_id: meta.session_id == null ? "unknown" : String(meta.session_id),
+      agent: String(meta.harness ?? meta.subject ?? "platform"),
+      event: String(obs.type ?? "turn_outcome"),
+      tool: null,
+      summary: String(page.frontmatter.title ?? rel),
+      created_at: obs.ts == null ? new Date().toISOString() : String(obs.ts),
+      project,
+      source_page: rel,
+    });
+    rows++;
+  }
+  return { pages: pageRels.length, rows, cleared };
 }
 
 function flushAll(): void {

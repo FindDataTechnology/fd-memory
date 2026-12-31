@@ -286,6 +286,7 @@ export class StoreRoot {
       summary: o.summary,
       created_at: o.created_at,
       project: o.project ?? "default",
+      ...(o.source_page ? { source_page: o.source_page } : {}),
     };
     // One JSON object per line: appended, never rewritten. Rotation is by
     // month so a single file stays bounded without needing a compaction pass.

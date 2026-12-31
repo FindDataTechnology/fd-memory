@@ -14,7 +14,7 @@ import { PgLocalStoragePlugin } from "./plugins/storage.js";
 import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { PageFilter, RootDb } from "./db.js";
 import { CaptureIngest, CaptureEvent } from "./capture.js";
-import { parseObserveEvent, landObserveEvent, observeRateGuard, observeRateKey } from "./observe.js";
+import { parseObserveEvent, landObserveEvent, observeRateGuard, observeRateKey, rebuildDerivedObservations } from "./observe.js";
 import { handlePortal } from "./portal-server.js";
 import { buildTools, writeNotePage } from "./mcp.js";
 import { DistillScheduler, hybridCandidatesDetailed, sidecarEmbed } from "./distill-scheduler.js";
@@ -2817,6 +2817,9 @@ export class Service {
     if (path === "/admin/reindex") {
       const root = this.rootFor(scope);
       const count = root.db.reindexFromWiki(root.wikiDir);
+      // us-mkf-single-truth.A2: rebuild the derived observations projection
+      // from the wiki truth on every full reindex.
+      rebuildDerivedObservations(root);
       // Self-check (optimize-yongyi-read-surfaces 3.2): the edge table is what
       // every read face consults to decide "retired". A short table hides the
       // wrong pages, so the rebuild fails loudly instead of serving a face

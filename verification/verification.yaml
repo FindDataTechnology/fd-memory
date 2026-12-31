@@ -35,6 +35,20 @@ bindings:
     evidenceMode: real
     note: Real chmod on tmpdir files; spool holds sha256 prefix instead of literal token.
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-single-truth
+    scenario: A1
+    tests:
+      - src/test/single-truth.test.ts::every landed observation page has exactly one derived row with a source_page pointer
+    evidenceMode: real
+    note: Real StoreRoot + PG; observation page count == derived observations rows with source_page.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-single-truth
+    scenario: A2
+    tests:
+      - src/test/single-truth.test.ts::deleting the derived chain and rebuilding restores identical observation reads
+    evidenceMode: real
+    note: Derived rows cleared then rebuilt from wiki pages; read results byte-identical.
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-secret-hygiene
     scenario: A2
     tests:

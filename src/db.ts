@@ -54,6 +54,8 @@ export interface ObservationRow {
   summary: string;
   created_at: string;
   project?: string;
+  /** Canonical observation page rel when this row is a derived projection. */
+  source_page?: string | null;
 }
 
 export interface HandoffRow {
@@ -280,12 +282,15 @@ export class RootDb {
   // (2026-12-18 outage). Sixth time the same trap: CREATE INDEX IF NOT EXISTS
   // is not a trigger; without the bump every existing DB keeps paying a
   // full-scan COUNT (16s at 3.7M rows) on every page write.
+  // 15 — observations.source_page (us-mkf-single-truth): the derived projection
+  // of observation pages needs its pointer column on existing databases. Bump
+  // because applySchema() skips DDL when the stored COMMENT matches.
   // 13 — 2026-12-22 共享表改造：所有 root 共用 memory schema 的 16 张表，
   // 以 root_key 列 + RLS 隔离（以前是每个 root 一个 schema）。DDL 版本同时
   // 作为共享 schema 的 COMMENT 标记，applySchema 据此判断是否重放。
   // 14 — observations 主键改 (root_key, id)：全局 id 主键会让按 root 导入时
   // 各 root 的本机 id 撞键（旧 SQLite 每个 root 的 observation id 都从 1 起）。
-  static readonly SCHEMA_VERSION = 14;
+  static readonly SCHEMA_VERSION = 15;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).
@@ -1388,8 +1393,19 @@ export class RootDb {
 
   addObservation(o: ObservationRow): void {
     this.db.prepare(
-      "INSERT INTO observations (session_id, agent, event, tool, summary, created_at, project) VALUES (?,?,?,?,?,?,?)",
-    ).run(o.session_id, o.agent, o.event, o.tool ?? null, o.summary, o.created_at, o.project ?? "default");
+      "INSERT INTO observations (session_id, agent, event, tool, summary, created_at, project, source_page) VALUES (?,?,?,?,?,?,?,?)",
+    ).run(o.session_id, o.agent, o.event, o.tool ?? null, o.summary, o.created_at, o.project ?? "default", o.source_page ?? null);
+  }
+
+  /** Delete derived projection rows so they can be rebuilt from the wiki truth. */
+  clearDerivedObservations(): number {
+    const info = this.db.prepare("DELETE FROM observations WHERE source_page IS NOT NULL").run();
+    return Number(info.changes ?? 0);
+  }
+
+  derivedObservationCount(): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM observations WHERE source_page IS NOT NULL").get() as unknown as { n: number };
+    return Number(row?.n ?? 0);
   }
 
   observationsForSession(sessionId: string): ObservationRow[] {
@@ -1404,7 +1420,7 @@ export class RootDb {
     if (since) { clause += " AND created_at >= ?"; args.push(since); }
     if (until) { clause += " AND created_at <= ?"; args.push(until); }
     const rows = this.db
-      .prepare(`SELECT session_id, agent, event, tool, summary, created_at, project, COUNT(*) OVER () AS _total FROM observations WHERE 1=1${clause} ORDER BY id DESC LIMIT ?`)
+      .prepare(`SELECT session_id, agent, event, tool, summary, created_at, project, source_page, COUNT(*) OVER () AS _total FROM observations WHERE 1=1${clause} ORDER BY id DESC LIMIT ?`)
       .all(...args, limit) as unknown as Array<ObservationRow & { project: string; _total: number }>;
     if (meta) meta.total = rows.length ? Number(rows[0]._total ?? rows.length) : 0;
     return rows;
@@ -2260,7 +2276,7 @@ export class RootDb {
       for (const line of lines) {
         const t = line.trim();
         if (!t) continue;
-        let rec: { session_id?: unknown; agent?: unknown; event?: unknown; tool?: unknown; summary?: unknown; created_at?: unknown; project?: unknown; _retract?: unknown };
+        let rec: { session_id?: unknown; agent?: unknown; event?: unknown; tool?: unknown; summary?: unknown; created_at?: unknown; project?: unknown; source_page?: unknown; _retract?: unknown };
         try {
           rec = JSON.parse(t) as typeof rec;
         } catch {
@@ -2277,7 +2293,7 @@ export class RootDb {
           continue;
         }
         this.db
-          .prepare("INSERT INTO observations (session_id, agent, event, tool, summary, created_at, project) VALUES (?,?,?,?,?,?,?)")
+          .prepare("INSERT INTO observations (session_id, agent, event, tool, summary, created_at, project, source_page) VALUES (?,?,?,?,?,?,?,?)")
           .run(
             rec.session_id,
             String(rec.agent ?? "platform"),
@@ -2286,6 +2302,7 @@ export class RootDb {
             String(rec.summary ?? ""),
             String(rec.created_at ?? new Date().toISOString()),
             String(rec.project ?? "default"),
+            typeof rec.source_page === "string" ? rec.source_page : null,
           );
         rows++;
       }

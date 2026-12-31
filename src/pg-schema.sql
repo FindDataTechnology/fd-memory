@@ -98,6 +98,10 @@ CREATE TABLE IF NOT EXISTS observations (
   project    TEXT NOT NULL DEFAULT 'default',
   PRIMARY KEY (root_key, id)
 );
+-- us-mkf-single-truth: observations is now a DERIVED projection of observation
+-- pages (the single truth). `source_page` carries the canonical wiki rel so the
+-- two chains' counts can be machine-asserted and the projection can be rebuilt.
+ALTER TABLE observations ADD COLUMN IF NOT EXISTS source_page TEXT;
 CREATE INDEX IF NOT EXISTS obs_session ON observations(root_key, session_id);
 CREATE INDEX IF NOT EXISTS obs_project ON observations(root_key, project, created_at);
 -- v13→v14：observations.id 原来误设成全局 PRIMARY KEY，按 root 迁移时各 root 的
