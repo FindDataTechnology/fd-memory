@@ -179,17 +179,61 @@ export function spoolRead(home: string): SpoolEntry[] {
  * pending" are decided by the caller (it is the only one that knows).
  */
 export function spoolRewrite(home: string, survivors: SpoolEntry[]): boolean {
+  return spoolWriteLines(home, survivors.map((s) => JSON.stringify(s)));
+}
+
+function spoolWriteLines(home: string, lines: string[]): boolean {
   const file = spoolPath(home);
   const tmp = `${file}.tmp`;
   try {
     mkdirSync(home, { recursive: true });
-    writeFileSync(tmp, survivors.map((s) => JSON.stringify(s) + "\n").join(""), { mode: SPOOL_FILE_MODE });
+    writeFileSync(tmp, lines.length ? lines.join("\n") + "\n" : "", { mode: SPOOL_FILE_MODE });
     renameSync(tmp, file);
     secureSpoolFile(file);
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Remove exactly the entries that replay actually delivered, from the CURRENT
+ * spool file rather than from the snapshot replay started with (2026-12-31).
+ *
+ * Why: draining ≥4000 entries against a 120/min guard takes tens of minutes,
+ * during which live hooks keep appending to the spool. `spoolRewrite(home,
+ * survivors)` from the start-of-run snapshot silently erased every concurrent
+ * append — the very data-loss defect replay exists to prevent. Counting
+ * deliveries per serialized entry and matching them against the live file
+ * removes one copy per delivery and leaves new arrivals untouched.
+ */
+export function spoolRemoveDelivered(home: string, delivered: Map<string, number>): { removed: number; remaining: number } {
+  if (delivered.size === 0) {
+    return { removed: 0, remaining: spoolCapacity(home).lines };
+  }
+  const file = spoolPath(home);
+  let raw: string;
+  try { raw = readFileSync(file, "utf8"); } catch { return { removed: 0, remaining: 0 }; }
+  const left = new Map(delivered);
+  const kept: string[] = [];
+  let removed = 0;
+  for (const line of raw.split("\n")) {
+    const t = line.trim();
+    if (!t) continue;
+    let key = "";
+    try { key = JSON.stringify(JSON.parse(t)); } catch { /* torn line — keep verbatim */ }
+    const n = key ? left.get(key) ?? 0 : 0;
+    if (n > 0) {
+      left.set(key, n - 1);
+      removed += 1;
+      continue;
+    }
+    kept.push(t);
+  }
+  // Always rewrite (0600 enforced) even when nothing was removed: an old
+  // 0644 spool is tightened by replay too.
+  spoolWriteLines(home, kept);
+  return { removed, remaining: kept.length };
 }
 
 /**

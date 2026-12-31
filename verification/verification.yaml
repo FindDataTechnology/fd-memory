@@ -7,6 +7,7 @@ bindings:
       - src/test/capture-chain-m1.test.ts::replay pace is derived from the service limit, not a hard-coded 200ms
       - src/test/capture-chain-m1.test.ts::the default pace is under the default limit with a live-traffic margin
       - src/test/capture-chain-m1.test.ts::an explicit pace override still wins
+      - src/test/capture-chain-m1.test.ts::replay removes only delivered entries, preserving concurrent hook appends
     evidenceMode: real
     note: Replay pace is derived from OBSERVE_RATE_WINDOW_MS / observeRateLimit(); compiled and executed against real node --test.
   - blueprint: memory-knowledge-fabric

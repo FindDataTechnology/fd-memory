@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { rootKeyForRef } from "../auth.js";
 import { OBSERVE_RATE_WINDOW_MS, observeRateLimit } from "../observe.js";
-import { spoolAppend, spoolRead, spoolRewrite, spoolCapacity, tokenRefFor, type SpoolEntry } from "./observe-spool.js";
+import { spoolAppend, spoolRead, spoolRemoveDelivered, spoolCapacity, tokenRefFor, type SpoolEntry } from "./observe-spool.js";
 import { readInjectionState, recordInjection, stalenessNote } from "./injection-state.js";
 import {
   applyClaudeCode,
@@ -896,6 +896,8 @@ export async function runObserveReplay(): Promise<void> {
     return;
   }
   const survivors: SpoolEntry[] = [...unresolved];
+  const deliveredKeys = new Map<string, number>();
+  const deliveredKey = (e: SpoolEntry) => JSON.stringify(e);
   let delivered = 0;
   // Pace the replay (2026-11-19). Measured: 612 backlogged events replayed
   // back-to-back delivered only 114 — the service saturated partway through and
@@ -1002,12 +1004,15 @@ export async function runObserveReplay(): Promise<void> {
   // what draining a backlog looks like.
   let rateLimitedMs = 0;
   let deliveredSinceLast429 = 0;
-  // Consecutive 429s without a delivery. Another harness sharing this person
-  // token can keep the bucket near its ceiling (measured 2026-12-31: 99/130
-  // 429s at 0.6 s pace, 77/130 at 1.2 s), so a single wait is not enough to
-  // conclude "no progress" — give it a couple of windows before stopping.
-  const MAX_CONSECUTIVE_429 = 4;
-  let consecutive429 = 0;
+  // Consecutive full wait windows with ZERO deliveries. Another harness sharing
+  // this person token can keep the (token, harness) bucket near its ceiling
+  // (measured 2026-12-31: 99/130 429s at 0.6 s pace, 77/130 at 1.2 s), so one
+  // 429 — or even a few — is NOT evidence that waiting is useless. The spec's
+  // give-up condition is "a whole waiting window with zero deliveries"; only
+  // sustained starvation across several windows means the replay cannot make
+  // progress and should hand the spool back to a later run.
+  const MAX_IDLE_429_WINDOWS = 6;
+  let idle429Windows = 0;
   for (let i = 0; i < resolvable.length; i++) {
     const entry = resolvable[i];
     const result = await forwardHookEvent({
@@ -1019,26 +1024,35 @@ export async function runObserveReplay(): Promise<void> {
     if (result.delivered) {
       delivered += 1;
       deliveredSinceLast429 += 1;
-      consecutive429 = 0;
+      idle429Windows = 0;
+      const key = deliveredKey(entry);
+      deliveredKeys.set(key, (deliveredKeys.get(key) ?? 0) + 1);
+      if (delivered % 50 === 0) {
+        process.stderr.write(`observe-replay: ${delivered} delivered so far (${rateLimitedMs / 1000}s spent on 429 waits)\n`);
+      }
     } else if (result.status === 429) {
       // A 429 after real deliveries means the window is simply full: wait it
       // out and retry THIS entry. Repeated 429s across several windows mean
       // waiting is not helping — stop rather than spin all night.
-      consecutive429 += 1;
-      if (consecutive429 >= MAX_CONSECUTIVE_429 || (deliveredSinceLast429 === 0 && rateLimitedMs > 0 && consecutive429 >= 2)) {
+      idle429Windows += 1;
+      if (idle429Windows >= MAX_IDLE_429_WINDOWS) {
         survivors.push(entry, ...resolvable.slice(i + 1));
         process.stderr.write(
-          `observe-replay: rate-limited across ${consecutive429} waits (${rateLimitedMs / 1000}s waited, ${delivered} delivered) — ` +
+          `observe-replay: zero deliveries across ${idle429Windows} consecutive rate-limit windows ` +
+          `(${rateLimitedMs / 1000}s waited, ${delivered} delivered) — ` +
           `leaving ${survivors.length} on the spool; run again later or raise FD_MEMORY_OBSERVE_RATE_LIMIT\n`,
         );
         break;
       }
-      rateLimitedMs += OBSERVE_RATE_WINDOW_MS;
-      deliveredSinceLast429 = 0;
       // Honour the server's own retry hint when it gives one; a bare 60s window
       // otherwise. Waiting longer than the server asked is pure latency.
       const hint = Number((result as { retryAfterMs?: number }).retryAfterMs);
       const wait = Number.isFinite(hint) && hint > 0 ? Math.min(hint + 250, OBSERVE_RATE_WINDOW_MS) : OBSERVE_RATE_WINDOW_MS;
+      rateLimitedMs += wait;
+      deliveredSinceLast429 = 0;
+      process.stderr.write(
+        `observe-replay: 429, waiting ${(wait / 1000).toFixed(1)}s (idle window ${idle429Windows}/${MAX_IDLE_429_WINDOWS}, ${delivered} delivered so far)\n`,
+      );
       await new Promise((r) => setTimeout(r, wait));
       i -= 1; // same entry again, next window
       continue;
@@ -1080,15 +1094,11 @@ export async function runObserveReplay(): Promise<void> {
       }
     }
   }
-  const rewrote = spoolRewrite(home, survivors);
-  // Report how full the spool is (2026-11-19). "628 still pending" alone does not
-  // tell the reader whether that is fine or whether eviction starts in an hour —
-  // the capacity line does, and it is the only number that answers "how long do
-  // I have before events start being lost".
+  const { removed } = spoolRemoveDelivered(home, deliveredKeys);
   const cap = spoolCapacity(home);
   process.stdout.write(
     `observe-replay: ${delivered} delivered, ${survivors.length} still pending` +
-    `${rewrote ? "" : " (WARNING: could not rewrite the spool — pending entries may repeat)"}\n` +
+    `${removed >= delivered ? "" : ` (WARNING: removed ${removed} of ${delivered} delivered entries — spool may repeat)`}\n` +
     `observe-replay: ${cap.summary}\n`,
   );
 }

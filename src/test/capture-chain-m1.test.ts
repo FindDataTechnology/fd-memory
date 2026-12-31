@@ -19,7 +19,7 @@ import { mkdtempSync, rmSync, statSync, readFileSync, mkdirSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
-  spoolAppend, spoolRead, spoolPath, tokenRefFor,
+  spoolAppend, spoolRead, spoolPath, tokenRefFor, spoolRemoveDelivered,
 } from "../connect/observe-spool.js";
 import {
   observeRateGuard, observeRateKey, observeRateLimit,
@@ -258,6 +258,30 @@ test("parseObserveEvent accepts session_id and rejects a non-string one", async 
 });
 
 // ── us-mkf-secret-hygiene.A1 (round-trip) ────────────────────────────────────
+
+test("replay removes only delivered entries, preserving concurrent hook appends", () => {
+  // Measured defect: replay read the spool at start, then rewrote it from that
+  // snapshot at the end. Draining ≥4000 entries takes tens of minutes; during
+  // that time live hooks append new events, and the final rewrite erased every
+  // one of them — capture loss caused by the repair itself.
+  const home = mkdtempSync(join(tmpdir(), "fd-spool-concurrent-"));
+  try {
+    const a = { url: "http://svc", tokenRef: "abc", event: mkEvent({ idempotency_key: "a" }), at: "2026-12-31T00:00:00.000Z" };
+    const b = { url: "http://svc", tokenRef: "abc", event: mkEvent({ idempotency_key: "b" }), at: "2026-12-31T00:00:01.000Z" };
+    spoolAppend(home, a);
+    spoolAppend(home, b);
+    // Simulate a hook appending while a long replay is in flight.
+    const fresh = { url: "http://svc", tokenRef: "abc", event: mkEvent({ idempotency_key: "fresh" }), at: "2026-12-31T00:10:00.000Z" };
+    spoolAppend(home, fresh);
+    const delivered = new Map([[JSON.stringify(a), 1]]);
+    const out = spoolRemoveDelivered(home, delivered);
+    assert.equal(out.removed, 1);
+    assert.deepEqual(spoolRead(home).map((e) => (e.event as { idempotency_key: string }).idempotency_key), ["b", "fresh"]);
+    assert.equal(statSync(spoolPath(home)).mode & 0o777, 0o600);
+  } finally {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
 
 test("a spooled entry carries tokenRef, and the secret is not on disk", () => {
   const home = mkdtempSync(join(tmpdir(), "fd-spool-ref-"));
