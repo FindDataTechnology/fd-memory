@@ -69,9 +69,17 @@ const eid = (i: number): string => `e${String(i).padStart(2, "0")}`;
 const factPath = (e: string, v: number): string => `${PROJECT}/facts/fact-${e}-v${v}.md`;
 const currentPath = (e: string): string => `${PROJECT}/facts/current-${e}.md`;
 
-function page(type: string, title: string, body: string, extra: Record<string, unknown> = {}): OkfPage {
+// 每页一个确定性的生成时间：updated_at 从 generated.at 派生（us-mkf-long-term-durability），
+// 若所有页共用同一时刻，recency 排序就退化成并列、基准不再可复现。序号即写入顺序，
+// 与旧基准「updated_at=写入时刻」的先后关系逐页一致。
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+// 纯整数算术，不碰时钟：seq 秒加到 2026-01-01T00:00:00.000Z 上（基准规模 seq < 86400）。
+const benchAt = (seq: number): string =>
+  `2026-01-01T${pad2(Math.floor(seq / 3600))}:${pad2(Math.floor((seq % 3600) / 60))}:${pad2(seq % 60)}.000Z`;
+
+function page(type: string, title: string, body: string, extra: Record<string, unknown> = {}, seq = 0): OkfPage {
   return {
-    frontmatter: { type, title, generated: { by: "bench:fd-memory", at: BENCH_FIXED_AT }, ...extra },
+    frontmatter: { type, title, generated: { by: "bench:fd-memory", at: benchAt(seq) }, ...extra },
     body: `${body}\n`,
   };
 }
@@ -105,7 +113,7 @@ export function runBench(dataDir: string, opts: BenchOptions = {}): BenchReport 
     const next = eid((i + 1) % n.entities);
     for (let v = 0; v < n.versions; v++) {
       root.writePage(PROJECT, "facts", `fact-${e}-v${v}`,
-        page("fact", `entity-${e} 版本 v${v}`, `entity-${e} 版本 v${v}：值为 ${i * n.versions + v}。关联 entity-${next}。`));
+        page("fact", `entity-${e} 版本 v${v}`, `entity-${e} 版本 v${v}：值为 ${i * n.versions + v}。关联 entity-${next}。`, {}, i * n.versions + v));
     }
   }
 
@@ -117,7 +125,7 @@ export function runBench(dataDir: string, opts: BenchOptions = {}): BenchReport 
       page("fact", `entity-${e} 现行结论`,
         // 实体词重复三次：现行页必须稳定压过旧版与邻实体交叉引用，否则 temporal 干净跑就亮红。
         `entity-${e} 现行结论：entity-${e} 的最终值为 ${i * n.versions + n.versions}；再次确认 entity-${e}。关联 entity-${next}。`,
-        { supersedes: [`fact-${e}-v${last}`] }));
+        { supersedes: [`fact-${e}-v${last}`] }, n.entities * n.versions + i));
   }
 
   // 噪声源：一条笔记引述某实体的 v2 短语，但主体是别的记录——族外页。它必然命中
@@ -128,7 +136,7 @@ export function runBench(dataDir: string, opts: BenchOptions = {}): BenchReport 
     const neighbour = eid((q + 1) % n.entities);
     root.writePage(PROJECT, "notes", `xref-${e}`,
       page("note", `会议纪要：提及 entity-${e} 与 entity-${neighbour}`,
-        `会议纪要（主体：排期）—— 顺带引述 entity-${e} 版本 v2 的表述，并与 entity-${neighbour} 版本 v2 对照。`));
+        `会议纪要（主体：排期）—— 顺带引述 entity-${e} 版本 v2 的表述，并与 entity-${neighbour} 版本 v2 对照。`, {}, n.entities * n.versions + n.entities + q));
   }
 
   // 删：逻辑删除每个实体的最早版本，删掉的内容不得再出现。删不动就整轮失败——
