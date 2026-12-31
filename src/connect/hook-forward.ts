@@ -15,6 +15,16 @@ export interface ObserveEvent {
   body: string;
   harness: string;
   ts: string;
+  /**
+   * The harness's own session id (2026-12-31).
+   *
+   * Every harness hook payload already carries one (`session_id`); it was only
+   * ever interpolated into the free-text body, where nothing could query it and
+   * where the service's coalescer — which keys on type, not session — happily
+   * merged three sessions' events into one page. Sent as a field so the service
+   * can key on it and the read face can attribute each observation.
+   */
+  session_id?: string;
   metadata?: Record<string, unknown>;
 }
 
@@ -112,13 +122,38 @@ export function mapHookEvent(harness: string, event: string, payload: Record<str
     body: extractBody(payload ?? {}),
     harness,
     ts: new Date().toISOString(),
+    ...(sessionIdOf(payload) ? { session_id: sessionIdOf(payload)! } : {}),
   };
+}
+
+/**
+ * The harness's session id, from whichever spelling its hook payload uses.
+ *
+ * Claude Code sends `session_id`; the ACP-family harnesses send `sessionId`.
+ * Both were already being printed into the body by `extractBody` (it reads
+ * `session_id`), so this reads the same source rather than inventing a third
+ * convention (2026-12-31).
+ */
+function sessionIdOf(payload: Record<string, unknown> | null): string | undefined {
+  const raw = payload?.session_id ?? payload?.sessionId;
+  if (typeof raw !== "string") return undefined;
+  const s = raw.trim();
+  return s ? s.slice(0, 128) : undefined;
 }
 
 export interface ForwardResult {
   delivered: boolean;
   status?: number;
   error?: string;
+  /**
+   * The server's own `retry_after_ms` on a 429 (2026-12-31).
+   *
+   * The replay used to wait a flat 60 s after every 429. The guard's window is
+   * anchored at the token's FIRST hit, not at the wall clock, so the correct
+   * wait is "until that window ends" — which only the server knows. Waiting a
+   * full minute regardless made a drain take arbitrarily long.
+   */
+  retryAfterMs?: number;
 }
 
 // POST to /observe with a bounded timeout; every failure is swallowed into a
@@ -138,7 +173,17 @@ export async function forwardHookEvent(
       signal: controller.signal,
     });
     if (res.ok) return { delivered: true, status: res.status };
-    return { delivered: false, status: res.status, error: `observe returned ${res.status}` };
+    // A 429 carries `retry_after_ms`; surface it so the replay waits exactly as
+    // long as the guard asked instead of guessing.
+    let retryAfterMs: number | undefined;
+    if (res.status === 429) {
+      try {
+        const body = (await res.json()) as { retry_after_ms?: unknown };
+        const n = Number(body?.retry_after_ms);
+        if (Number.isFinite(n) && n >= 0) retryAfterMs = n;
+      } catch { /* body already consumed or unparseable — fall back to a window */ }
+    }
+    return { delivered: false, status: res.status, error: `observe returned ${res.status}`, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
   } catch (e) {
     return { delivered: false, error: e instanceof Error ? e.message : String(e) };
   } finally {

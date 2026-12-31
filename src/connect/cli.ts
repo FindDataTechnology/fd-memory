@@ -5,7 +5,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { readFileSync, writeFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import { rootKeyForRef } from "../auth.js";
-import { spoolAppend, spoolRead, spoolRewrite, spoolCapacity } from "./observe-spool.js";
+import { OBSERVE_RATE_WINDOW_MS, observeRateLimit } from "../observe.js";
+import { spoolAppend, spoolRead, spoolRewrite, spoolCapacity, tokenRefFor, type SpoolEntry } from "./observe-spool.js";
 import { readInjectionState, recordInjection, stalenessNote } from "./injection-state.js";
 import {
   applyClaudeCode,
@@ -830,6 +831,27 @@ export async function buildSessionContext(binding: Binding): Promise<string> {
  * a replay is a maintenance action, not a gate. A caller that wants a verdict
  * can read the counts.
  */
+/**
+ * How long `observe-replay` sleeps between deliveries.
+ *
+ * Exported and pure so the relation it encodes is testable: the pace must never
+ * exceed the service's own rate guard, or replay re-creates the 429 wall that
+ * kept this machine's backlog alive for 23 days (measured 2026-12-31: 200 ms
+ * between entries = 300/min against a 120/min ceiling).
+ *
+ * The 1.2 margin is deliberate: live hook traffic shares the same bucket, so
+ * replay must leave room for the harnesses that are still running. An explicit
+ * `YONGYI_REPLAY_PACE_MS` wins outright — an operator draining a sick service
+ * may want it slower, or 0 for a local no-service test.
+ */
+export function replayPaceMs(): number {
+  const override = process.env.YONGYI_REPLAY_PACE_MS;
+  if (override !== undefined) return Number(override) || 0;
+  const perWindow = Math.max(1, observeRateLimit());
+  // 1.2× the exact interval, so the resulting rate sits just UNDER the limit.
+  return Math.ceil((OBSERVE_RATE_WINDOW_MS / perWindow) * 1.2);
+}
+
 export async function runObserveReplay(): Promise<void> {
   const home = spoolHome();
   const entries = spoolRead(home);
@@ -837,7 +859,43 @@ export async function runObserveReplay(): Promise<void> {
     process.stdout.write("observe-replay: spool is empty — nothing to deliver\n");
     return;
   }
-  const survivors: typeof entries = [];
+  // Resolve token references to real tokens at replay time (2026-12-31).
+  //
+  // Entries written before this fix carry `token` (the literal); entries after
+  // carry `tokenRef` (a sha256 prefix). Both must replay. The reference is
+  // looked up against the credential file — 0600 — so the secret is read from
+  // the place that is supposed to hold it and is never copied into the spool.
+  // An unresolvable reference means the harness was re-connected to a different
+  // identity, or disconnected: the entry cannot be delivered under the right
+  // namespace, so it is reported and kept rather than sent under someone else's
+  // token.
+  const creds = loadCredentials(credentialPaths(home).creds);
+  const tokenByRef = new Map<string, string>();
+  for (const b of Object.values(creds.bindings)) if (b?.token) tokenByRef.set(tokenRefFor(b.token), b.token);
+  const unresolved: SpoolEntry[] = [];
+  const resolvable: SpoolEntry[] = [];
+  const resolvedToken = new Map<SpoolEntry, string>();
+  for (const e of entries) {
+    if (typeof e.token === "string" && e.token) { resolvable.push(e); resolvedToken.set(e, e.token); continue; }
+    const ref = typeof e.tokenRef === "string" ? e.tokenRef : "";
+    const tok = ref ? tokenByRef.get(ref) : undefined;
+    if (tok) { resolvable.push(e); resolvedToken.set(e, tok); }
+    else unresolved.push(e);
+  }
+  if (unresolved.length > 0) {
+    // Legacy entries also migrate here: a resolved entry is rewritten below
+    // without the literal, so one successful replay purges the plaintext.
+    process.stderr.write(
+      `observe-replay: ${unresolved.length} entr${unresolved.length === 1 ? "y" : "ies"} cannot be resolved to a current credential ` +
+      `(harness re-connected or disconnected) — left on the spool, not sent under another identity\n`,
+    );
+  }
+  if (resolvable.length === 0) {
+    const cap = spoolCapacity(home);
+    process.stdout.write(`observe-replay: 0 delivered, ${unresolved.length} still pending\nobserve-replay: ${cap.summary}\n`);
+    return;
+  }
+  const survivors: SpoolEntry[] = [...unresolved];
   let delivered = 0;
   // Pace the replay (2026-11-19). Measured: 612 backlogged events replayed
   // back-to-back delivered only 114 — the service saturated partway through and
@@ -864,7 +922,18 @@ export async function runObserveReplay(): Promise<void> {
   // service retires them. 200ms is still ~700 entries/minute, well above the
   // ~16/min the backlog grows at, so it drains — just gently enough that the
   // service keeps up.
-  const paceMs = Number(process.env.YONGYI_REPLAY_PACE_MS ?? 200) || 0;
+  //
+  // Pace is now DERIVED from the service's own rate limit (2026-12-31). The
+  // 200 ms above is 300 deliveries/minute against a 120/min guard: the replay
+  // ate a 429 every 24 seconds by construction, and the give-up rule below
+  // (5 × 60 s of waiting, unconditional) aborted every run at the same place.
+  // Measured consequence: 4,104 entries sat on a 5,000-line spool for 23 days,
+  // new failures evicting the oldest, while the entries themselves re-delivered
+  // in 1.2 s / 0.36 s / 9 ms when probed by hand.
+  //
+  // One limit, two readers: the guard consumes OBSERVE_RATE_*; the replay
+  // derives its pace from the same numbers (see replayPaceMs).
+  const paceMs = replayPaceMs();
 
   // Health gate before replaying (2026-11-19). Measured: a replay against an
   // already-stalled service pushed `stalls` from 118 to 123 and GREW the backlog
@@ -877,7 +946,7 @@ export async function runObserveReplay(): Promise<void> {
   // replaying will land. Using the service's OWN counter avoids inventing a
   // timing threshold, and avoids the trap of a probe that itself writes a page
   // (which is what a "deliver one and see" check would do).
-  const healthUrl = entries[0].url.replace(/\/+$/, "") + "/healthz";
+  const healthUrl = resolvable[0].url.replace(/\/+$/, "") + "/healthz";
   const stallsNow = async (): Promise<number | null> => {
     try {
       // 20s, not 8s (2026-11-19): the service answers /healthz in ~1ms when healthy
@@ -918,31 +987,51 @@ export async function runObserveReplay(): Promise<void> {
   // compare against this. A pre-flight check alone is not enough — see the
   // comment at that call site.
   const baselineStalls: number = s2 ?? s1;
-  // The service rate-limits /observe at 120/min per token, and replay trips it:
-  // measured 114 delivered then a wall of 429s. That is the guard doing its job,
-  // not a failure — so WAIT OUT the window instead of counting those entries as
-  // undeliverable. Without this, every replay run re-fetches the same 114 and
-  // the backlog never drains.
+  // The service rate-limits /observe at 120/min per (token, harness), and replay
+  // used to trip it: measured 114 delivered then a wall of 429s. That is the
+  // guard doing its job, not a failure — so WAIT OUT the window instead of
+  // counting those entries as undeliverable. Without this, every replay run
+  // re-fetches the same 114 and the backlog never drains.
+  //
+  // Give-up rule rewritten (2026-12-31). It used to be `rateLimitedMs >
+  // 5 * 60_000` — five waits, then abort, no matter what. Combined with a pace
+  // 2.5× over the limit, that meant EVERY run aborted at the same point and the
+  // backlog never moved. The rule is now "are we still making progress": a full
+  // window with zero deliveries means the limit is not the obstacle. As long as
+  // each wait is followed by at least one delivery, keep going — that is exactly
+  // what draining a backlog looks like.
   let rateLimitedMs = 0;
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
+  let deliveredSinceLast429 = 0;
+  for (let i = 0; i < resolvable.length; i++) {
+    const entry = resolvable[i];
     const result = await forwardHookEvent({
       url: entry.url,
-      token: entry.token,
+      token: resolvedToken.get(entry)!,
       event: entry.event as never,
       timeoutMs: 8000,
     });
     if (result.delivered) {
       delivered += 1;
+      deliveredSinceLast429 += 1;
     } else if (result.status === 429) {
-      // Wait a full window, then retry THIS entry rather than losing it.
-      rateLimitedMs += 60_000;
-      if (rateLimitedMs > 5 * 60_000) {
-        survivors.push(entry, ...entries.slice(i + 1));
-        process.stderr.write("observe-replay: still rate-limited after 5 minutes of waiting — leaving the rest on the spool\n");
+      // A 429 after real deliveries means the window is simply full: wait it
+      // out and retry THIS entry. A 429 with nothing delivered in between means
+      // waiting is not helping — stop rather than spin all night.
+      if (deliveredSinceLast429 === 0 && rateLimitedMs > 0) {
+        survivors.push(entry, ...resolvable.slice(i + 1));
+        process.stderr.write(
+          `observe-replay: rate-limited with no delivery since the last wait (${rateLimitedMs / 1000}s waited) — ` +
+          `leaving ${survivors.length} on the spool; run again later or raise FD_MEMORY_OBSERVE_RATE_LIMIT\n`,
+        );
         break;
       }
-      await new Promise((r) => setTimeout(r, 60_000));
+      rateLimitedMs += OBSERVE_RATE_WINDOW_MS;
+      deliveredSinceLast429 = 0;
+      // Honour the server's own retry hint when it gives one; a bare 60s window
+      // otherwise. Waiting longer than the server asked is pure latency.
+      const hint = Number((result as { retryAfterMs?: number }).retryAfterMs);
+      const wait = Number.isFinite(hint) && hint > 0 ? Math.min(hint + 250, OBSERVE_RATE_WINDOW_MS) : OBSERVE_RATE_WINDOW_MS;
+      await new Promise((r) => setTimeout(r, wait));
       i -= 1; // same entry again, next window
       continue;
     } else {
@@ -952,7 +1041,7 @@ export async function runObserveReplay(): Promise<void> {
     // rate-limiting: continuing to push while it is failing just deepens the
     // outage.
     if (!result.delivered && result.status !== 429 && survivors.length >= 3 && delivered === 0) {
-      survivors.push(...entries.slice(i + 1));
+      survivors.push(...resolvable.slice(i + 1));
       process.stderr.write("observe-replay: service is not accepting events — stopped early, spool unchanged for the remainder\n");
       break;
     }
@@ -974,7 +1063,7 @@ export async function runObserveReplay(): Promise<void> {
     if ((i + 1) % 20 === 0) {
       const during = await stallsNow();
       if (during !== null && during - baselineStalls >= INFLIGHT_STALL_LIMIT) {
-        survivors.push(...entries.slice(i + 1));
+        survivors.push(...resolvable.slice(i + 1));
         process.stderr.write(
           `observe-replay: stalls climbed ${baselineStalls}→${during} over ${delivered} deliveries ` +
           `(limit +${INFLIGHT_STALL_LIMIT}) — replaying is making it worse. Stopped; ${survivors.length} left on the spool.\n`,
@@ -1072,7 +1161,14 @@ export async function runHook(argv: string[], readStdin: () => Promise<string>):
     // `yongyi observe-replay` drains the spool once the service is back.
     // The hook still exits 0 either way — a capture hook must never block a
     // harness turn, and losing the spool write is not worth failing a turn for.
-    const spooled = spoolAppend(spoolHome(), { url: binding.url, token, event: mapped, at: new Date().toISOString() });
+    //
+    // `tokenRef`, not the token (2026-12-31). The literal used to be written
+    // here, which made the spool the only world-readable copy of a credential —
+    // 4,099 entries on this machine carried a working `fdm_…` in a 0644 file
+    // while the credential files beside it are 0600. The reference is resolved
+    // by `observe-replay` against the credential file (itself 0600), so the
+    // secret never leaves the file that is supposed to hold it.
+    const spooled = spoolAppend(spoolHome(), { url: binding.url, tokenRef: tokenRefFor(token), event: mapped, at: new Date().toISOString() });
     // Say how full the spool is, and shout when it is close to evicting
     // (2026-11-19). "spooled locally" alone told nobody anything: the backlog sat
     // at 40-50% for hours across dozens of runs and the only way to know it was

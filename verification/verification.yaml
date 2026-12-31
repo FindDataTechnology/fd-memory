@@ -1,0 +1,42 @@
+schema: verification-bindings/v1
+bindings:
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-capture-no-loss
+    scenario: A2
+    tests:
+      - src/test/capture-chain-m1.test.ts::replay pace is derived from the service limit, not a hard-coded 200ms
+      - src/test/capture-chain-m1.test.ts::the default pace is under the default limit with a live-traffic margin
+      - src/test/capture-chain-m1.test.ts::an explicit pace override still wins
+    evidenceMode: real
+    note: Replay pace is derived from OBSERVE_RATE_WINDOW_MS / observeRateLimit(); compiled and executed against real node --test.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-event-provenance
+    scenario: A1
+    tests:
+      - src/test/capture-chain-m1.test.ts::three sessions' stop events in one coalesce window land as three pages
+      - src/test/capture-chain-m1.test.ts::same-session events still coalesce — the fix must not disable batching
+    evidenceMode: real
+    note: Three distinct sessionIds land as three pages via real StoreRoot + PG + wiki writes; same-session batching preserved.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-event-provenance
+    scenario: A2
+    tests:
+      - src/test/capture-chain-m1.test.ts::parseObserveEvent accepts session_id and rejects a non-string one
+    evidenceMode: real
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-secret-hygiene
+    scenario: A1
+    tests:
+      - src/test/capture-chain-m1.test.ts::the spool file is created 0600, never world-readable
+      - src/test/capture-chain-m1.test.ts::an existing 0644 spool is tightened on the next append
+      - src/test/capture-chain-m1.test.ts::tokenRefFor is stable and non-reversible, and distinguishes tokens
+      - src/test/capture-chain-m1.test.ts::a spooled entry carries tokenRef, and the secret is not on disk
+    evidenceMode: real
+    note: Real chmod on tmpdir files; spool holds sha256 prefix instead of literal token.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-secret-hygiene
+    scenario: A2
+    tests:
+      - src/test/capture-chain-m1.test.ts::the rate bucket is per (token, harness): one busy harness cannot shed its siblings
+      - src/test/capture-chain-m1.test.ts::the rate key degrades to the bare token when no harness is present
+    evidenceMode: real

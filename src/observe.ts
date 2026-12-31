@@ -28,6 +28,8 @@ export const OBSERVE_BODY_CAP_BYTES = 32 * 1024;
 export const OBSERVE_TITLE_MAX_CHARS = 200;
 const OBSERVE_IDEM_MAX_CHARS = 256;
 const OBSERVE_FIELD_MAX_CHARS = 128;
+/** Harness session ids are uuids or short slugs; 128 is generous and bounded. */
+const OBSERVE_SESSION_ID_MAX_CHARS = 128;
 
 // Per-kind body budget for shell-command captures (2026-11-20).
 //
@@ -60,6 +62,17 @@ export interface NormalizedObserveEvent {
   subject?: string;
   ts?: string;
   harness?: string;
+  /**
+   * The originating session (2026-12-31).
+   *
+   * Why it is a first-class field and not just a line in the body: the coalescer
+   * merged on `root+project+type`, so three different sessions' `stop` events
+   * landing inside one 5 s window became ONE page with no way to tell them
+   * apart — measured on this machine, `e6c8b836.md` held stops from
+   * `acp-handshake-ws-qwen`, `paas-acp-rollout` and `chengsishi` together. An
+   * observation you cannot attribute to a session is not an observation.
+   */
+  sessionId?: string;
   metadata?: Record<string, unknown>;
   // add-observe-project-field: caller-chosen ROOT-INTERNAL project name the
   // event should land under (person tokens only — http.ts applies the token
@@ -106,6 +119,10 @@ export function parseObserveEvent(raw: unknown): ObserveParseResult {
   if (subject === null) return { ok: false, status: 400, error: "invalid_subject", code: "invalid_subject" };
   const harness = optString(b.harness, OBSERVE_FIELD_MAX_CHARS);
   if (harness === null) return { ok: false, status: 400, error: "invalid_harness", code: "invalid_harness" };
+  // Optional, like every other descriptive field: a capture that predates the
+  // field still lands, it just cannot be attributed (2026-12-31).
+  const sessionId = optString(b.session_id, OBSERVE_SESSION_ID_MAX_CHARS);
+  if (sessionId === null) return { ok: false, status: 400, error: "invalid_session_id", code: "invalid_session_id" };
   let ts: string | undefined;
   if (b.ts !== undefined && b.ts !== null) {
     const s = String(b.ts).trim();
@@ -142,6 +159,7 @@ export function parseObserveEvent(raw: unknown): ObserveParseResult {
       ...(subject ? { subject: sanitize(subject) } : {}),
       ...(ts ? { ts } : {}),
       ...(harness ? { harness: sanitize(harness) } : {}),
+      ...(sessionId ? { sessionId: sanitize(sessionId) } : {}),
       ...(meta && Object.keys(meta).length ? { metadata: meta } : {}),
       ...(project ? { project } : {}),
     },
@@ -285,7 +303,17 @@ export function landObserveEvent(root: StoreRoot, project: string, ev: Normalize
   // Keyed per root as well as project+type: two different roots can both hold a
   // "default" project, and merging across roots would drop one owner's events
   // into another's page.
-  const key = `${root.rootDir}\u0000${project}\u0000${ev.type}`;
+  //
+  // …and per SESSION (2026-12-31). It used to be root+project+type only, so
+  // every session's `stop` inside one 5-second window landed in a single page:
+  // measured `e6c8b836.md` holding stops from acp-handshake-ws-qwen,
+  // paas-acp-rollout and chengsishi at once. Coalescing is a write-batching
+  // optimisation, not a claim that two sessions are the same actor — batching
+  // within a session still works, batching across sessions destroys provenance.
+  // Events with no session id keep the old key, so un-attributed captures still
+  // batch (nothing regresses for harnesses that do not report one).
+  const sessionPart = ev.sessionId ?? "";
+  const key = `${root.rootDir}\u0000${project}\u0000${ev.type}\u0000${sessionPart}`;
   let entry = windowMs > 0 ? coalesce.get(key) : undefined;
   if (entry && entry.expiresAt <= now) {
     endWindow(key, entry);
@@ -303,6 +331,10 @@ export function landObserveEvent(root: StoreRoot, project: string, ev: Normalize
   const metadata: Record<string, unknown> = { ...(ev.metadata ?? {}) };
   if (ev.harness) metadata.harness = ev.harness;
   if (ev.subject) metadata.subject = ev.subject;
+  // session_id rides the structured metadata, not the body: the body is free
+  // text a harness fills, and a caller that also prints "session: …" there
+  // would produce two sources of truth (2026-12-31).
+  if (ev.sessionId) metadata.session_id = ev.sessionId;
   const observe = { type: ev.type, idempotency_key: ev.idempotencyKey, ...(ev.ts ? { ts: ev.ts } : {}) };
   const item = { title: sanitize(ev.title), body: sanitize(body) };
   if (entry) {
@@ -332,8 +364,23 @@ export function landObserveEvent(root: StoreRoot, project: string, ev: Normalize
 // noisy harness is shed HERE with a retry hint instead of dragging the write
 // path — and because the state is per-token in memory, every other face
 // (/digest, /pages, /mcp) is untouched by definition.
-const RATE_WINDOW_MS = 60_000;
-const DEFAULT_RATE_PER_WINDOW = 120;
+//
+// Exported (2026-12-31) because `observe-replay` used to hard-code a 200 ms
+// pace between deliveries — 300/min against this 120/min limit. The replay
+// therefore ate a 429 every 24 seconds, and its give-up rule (5 minutes of
+// waiting, unconditionally) aborted the run every time. Measured: 4,104 entries
+// sat on a 5,000-line spool for 23 days while single entries re-delivered in
+// 1.2 s / 0.36 s / 9 ms when probed by hand. One limit, two readers: the guard
+// consumes it, the replay derives its pace from it.
+export const OBSERVE_RATE_WINDOW_MS = 60_000;
+export const OBSERVE_DEFAULT_RATE_PER_WINDOW = 120;
+
+/** The effective per-window ceiling, honouring the operator override. */
+export function observeRateLimit(): number {
+  const raw = Number(process.env.FD_MEMORY_OBSERVE_RATE_LIMIT ?? OBSERVE_DEFAULT_RATE_PER_WINDOW);
+  return Math.max(1, raw || OBSERVE_DEFAULT_RATE_PER_WINDOW);
+}
+
 const rateWindows = new Map<string, { start: number; count: number }>();
 
 export interface ObserveRateVerdict {
@@ -342,23 +389,40 @@ export interface ObserveRateVerdict {
   limit: number;
 }
 
+/**
+ * Rate-limit bucket key.
+ *
+ * Was `tokenId` alone (2026-12-31 fix). One person token is routinely bound to
+ * several harnesses — on this machine `claude-code` and `opencode` share one
+ * token, and another covers four more — so every harness drew from ONE bucket.
+ * A busy session in one harness then pushed its siblings into 429 through no
+ * fault of their own, and the capture hook's 250 ms budget turned that into
+ * `capture dropped` lines in the siblings' transcripts. Harness identity is
+ * already on every event (`event.harness`), so bucketing on it costs nothing
+ * and isolates the noise where it started.
+ */
+export function observeRateKey(tokenId: string, subject?: string): string {
+  const s = typeof subject === "string" ? subject.trim().slice(0, 64) : "";
+  return s ? `${tokenId}\u0000${s}` : tokenId;
+}
+
 export function observeRateGuard(tokenId: string, now = Date.now()): ObserveRateVerdict {
-  const limit = Math.max(1, Number(process.env.FD_MEMORY_OBSERVE_RATE_LIMIT ?? DEFAULT_RATE_PER_WINDOW) || DEFAULT_RATE_PER_WINDOW);
+  const limit = observeRateLimit();
   // 窗口从该 token 的第一次命中起算，而不是对齐整分钟。对齐墙钟的固定窗口
   // 有两个问题：(1) 跨分钟边界的连发会重置计数——实测全量套件里第三条请求
   // 恰好落在边界后，本该 429 却 202，用例随机红；(2) 边界两侧各打满一窗 =
   // 瞬时放行 2×limit。从首条起算后，连发必然落在同一窗内。
   if (rateWindows.size > 10_000) {
-    for (const [k, w] of rateWindows) if (now - w.start >= RATE_WINDOW_MS) rateWindows.delete(k);
+    for (const [k, w] of rateWindows) if (now - w.start >= OBSERVE_RATE_WINDOW_MS) rateWindows.delete(k);
   }
   const w = rateWindows.get(tokenId);
-  if (!w || now - w.start >= RATE_WINDOW_MS) {
+  if (!w || now - w.start >= OBSERVE_RATE_WINDOW_MS) {
     rateWindows.set(tokenId, { start: now, count: 1 });
     return { ok: true, retryAfterMs: 0, limit };
   }
   w.count += 1;
   if (w.count > limit) {
-    return { ok: false, retryAfterMs: Math.max(0, w.start + RATE_WINDOW_MS - now), limit };
+    return { ok: false, retryAfterMs: Math.max(0, w.start + OBSERVE_RATE_WINDOW_MS - now), limit };
   }
   return { ok: true, retryAfterMs: 0, limit };
 }

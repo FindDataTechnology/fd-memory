@@ -14,7 +14,7 @@ import { PgLocalStoragePlugin } from "./plugins/storage.js";
 import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { PageFilter, RootDb } from "./db.js";
 import { CaptureIngest, CaptureEvent } from "./capture.js";
-import { parseObserveEvent, landObserveEvent, observeRateGuard } from "./observe.js";
+import { parseObserveEvent, landObserveEvent, observeRateGuard, observeRateKey } from "./observe.js";
 import { handlePortal } from "./portal-server.js";
 import { buildTools, writeNotePage } from "./mcp.js";
 import { DistillScheduler, hybridCandidatesDetailed, sidecarEmbed } from "./distill-scheduler.js";
@@ -692,11 +692,6 @@ export class Service {
         res.writeHead(403, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "service_tokens_carry_no_data_plane_identity", code: "service_tokens_carry_no_data_plane_identity" }));
       }
-      const guard = observeRateGuard(scope.tokenId);
-      if (!guard.ok) {
-        res.writeHead(429, { "content-type": "application/json" });
-        return void res.end(JSON.stringify({ error: "rate_limited", code: "rate_limited", retry_after_ms: guard.retryAfterMs, limit: guard.limit, hint: "discard the event or retry after retry_after_ms — a harness turn must not wait on memory" }));
-      }
       let raw: unknown;
       try { raw = JSON.parse(await this.rawBody(req)); } catch {
         res.writeHead(400, { "content-type": "application/json" });
@@ -706,6 +701,17 @@ export class Service {
       if (!parsed.ok) {
         res.writeHead(parsed.status, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: parsed.error, code: parsed.code, ...(parsed.extra ?? {}) }));
+      }
+      // The guard moved BELOW the parse (2026-12-31) so it can bucket per
+      // harness. One person token is routinely shared by several harnesses on
+      // this machine, and a per-token bucket meant one busy harness shed its
+      // siblings' captures. Parsing a bounded (≤32KB) body before shedding is
+      // far cheaper than the page write the guard is protecting — and a
+      // malformed body no longer consumes quota at all.
+      const guard = observeRateGuard(observeRateKey(scope.tokenId, parsed.event.harness));
+      if (!guard.ok) {
+        res.writeHead(429, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ error: "rate_limited", code: "rate_limited", retry_after_ms: guard.retryAfterMs, limit: guard.limit, hint: "discard the event or retry after retry_after_ms — a harness turn must not wait on memory" }));
       }
       // Namespace authority (spec: 不得静默改落他处): the landing partition is
       // derived from the token family alone, never from the payload — with ONE

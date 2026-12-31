@@ -19,18 +19,64 @@
 // by dropping the OLDEST entries. A spool that grows without limit would turn a
 // service outage into a disk-full outage, which is worse than losing events.
 
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, chmodSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 
 const MAX_LINES = 5000;
 /** Disk cap, independent of entry count — a few big events must not grow the file without bound. */
 const MAX_BYTES = 5 * 1024 * 1024; // ≈ 4MB at 800 bytes/event — a few hours of normal capture
 
+/** The spool sits next to the credential files; it gets the same mode. */
+const SPOOL_FILE_MODE = 0o600;
+
 export interface SpoolEntry {
   url: string;
-  token: string;
+  /**
+   * The person token — LEGACY field (2026-12-31).
+   *
+   * Measured on this machine: 4,099 of 4,104 spooled entries embedded a working
+   * token, in a file the hook created under the default umask (0644), while
+   * `~/.yongyi/env` and `credentials.json` — holding the same tokens — are both
+   * 0600. The spool was the one world-readable copy of a credential the rest of
+   * the directory deliberately protects (home is 0750, so a group member could
+   * read it and post as the user).
+   *
+   * New entries carry `tokenRef` INSTEAD. This field survives only so an
+   * existing spool still replays: at replay time the literal is resolved once
+   * and the survivor is rewritten without it.
+   */
+  token?: string;
+  /** sha256(token) prefix — identifies which credential an entry was captured under. */
+  tokenRef?: string;
   event: unknown;
   at: string;
+}
+
+/**
+ * A stable, non-reversible handle for a token.
+ *
+ * Not the harness name: `connect` can re-point a harness at a NEW identity,
+ * and a spooled entry must replay under the token it was captured with or it
+ * lands in the wrong namespace. The hash identifies the token without being
+ * usable as one.
+ */
+export function tokenRefFor(token: string): string {
+  return createHash("sha256").update(token).digest("hex").slice(0, 16);
+}
+
+/**
+ * Enforce 0600 on the spool, creating it if absent.
+ *
+ * Called on every append and inside rewrite/compaction: an existing file keeps
+ * whatever mode it was born with, so a spool created before this fix would stay
+ * 0644 forever without an explicit chmod. Making the call idempotent and cheap
+ * means the mode converges on the next write instead of needing a migration.
+ */
+function secureSpoolFile(file: string): void {
+  try {
+    chmodSync(file, SPOOL_FILE_MODE);
+  } catch { /* missing file or no permission — the append below will report it */ }
 }
 
 export function spoolPath(home: string): string {
@@ -76,6 +122,7 @@ export function spoolAppend(home: string, entry: SpoolEntry): boolean {
     const file = spoolPath(home);
     mkdirSync(home, { recursive: true });
     appendFileSync(file, JSON.stringify(entry) + "\n", { flag: "a" });
+    secureSpoolFile(file);
     // Compaction is triggered by SIZE but enforced by LINE COUNT (2026-11-19).
     //
     // These two used to disagree: the trigger was `size > MAX_LINES * 1024`
@@ -136,8 +183,9 @@ export function spoolRewrite(home: string, survivors: SpoolEntry[]): boolean {
   const tmp = `${file}.tmp`;
   try {
     mkdirSync(home, { recursive: true });
-    writeFileSync(tmp, survivors.map((s) => JSON.stringify(s) + "\n").join(""));
+    writeFileSync(tmp, survivors.map((s) => JSON.stringify(s) + "\n").join(""), { mode: SPOOL_FILE_MODE });
     renameSync(tmp, file);
+    secureSpoolFile(file);
     return true;
   } catch {
     return false;
@@ -199,8 +247,9 @@ function compact(file: string, opts: { force?: boolean } = {}): void {
     const keep = [...signals, ...fillers].sort((a, b) => a.idx - b.idx).map((p) => p.line);
 
     const tmp = `${file}.tmp`;
-    writeFileSync(tmp, keep.join("\n") + "\n");
+    writeFileSync(tmp, keep.join("\n") + "\n", { mode: SPOOL_FILE_MODE });
     renameSync(tmp, file);
+    secureSpoolFile(file);
   } catch { /* best-effort */ }
 }
 
