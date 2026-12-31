@@ -1162,6 +1162,40 @@ export class RootDb {
   }
 
   /**
+   * Union of keyword page hits for MANY terms in ONE statement.
+   *
+   * semanticRecall fires the expanded query + up to 16 expansion terms (and up
+   * to 24 broadened head words) per question. Calling searchPages per term is
+   * up to 4 synchronous round trips each — measured live 2027-01-01: 17 terms
+   * took 16.5s under load and stalled the server event loop for 18.2s
+   * (watchdog). The candidate pool only needs the union: pages whose title or
+   * body ILIKE any term, live-only (superseded excluded, same visibility as
+   * searchPages), project-filtered, newest first, capped.
+   */
+  searchPagesAny(terms: string[], cap = 120, projects: string[] | null = null): Array<{ path: string; title: string; snippet: string; project: string; type: string; sources: string; metadata?: string | null }> {
+    const clean = terms.map((t) => String(t ?? "").trim()).filter(Boolean);
+    if (clean.length === 0) return [];
+    const pats = clean.map((t) => `%${t}%`);
+    const pf = projectFilterSql(projects, "p.project");
+    const vis = RootDb.visibilitySql("p.");
+    try {
+      const rows = this.db
+        .prepare(
+          `SELECT p.path AS path, p.title AS title, p.project AS project, p.type AS type, p.sources AS sources, p.metadata AS metadata,
+                  substring(p.body from greatest(1, position(lower(?) in lower(p.body)) - 40) for 160) AS snippet
+           FROM pages p
+           WHERE (p.title ILIKE ANY(?::text[]) OR p.body ILIKE ANY(?::text[]))${pf.clause}${vis.clause}
+           ORDER BY p.updated_at DESC LIMIT ?`,
+        )
+        .all(clean[0], pats, pats, ...pf.args, ...vis.args, Math.max(1, cap | 0)) as unknown as Array<{ path: string; title: string; snippet: string; project: string; type: string; sources: string; metadata?: string | null }>;
+      this.notePagesRetrieved(rows.map((r) => String(r.path)));
+      return rows;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * updated_at for a set of page paths (memory profiles need each candidate's
    * age to evaluate retention windows/decay; searchPages does not return it).
    */

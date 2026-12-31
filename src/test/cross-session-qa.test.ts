@@ -184,6 +184,29 @@ test("broadenTerms slides 2-char windows over CJK phrases, keeps latin words, an
   assert.deepEqual(broadenTerms(["", "  "]), []);
 });
 
+test("searchPagesAny is one statement whose pool equals the union of the per-term keyword hits (live only, project-scoped, capped)", () => {
+  const { home, root } = freshRoot();
+  try {
+    writeCorpus(root);
+    root.ensureProject("other");
+    root.writePage("other", "notes", "elsewhere", newPage("note", "其他项目记录", "索尼相机维修点在华强北。", {}));
+    const terms = ["相机", "索尼", "富士", "镜头", "根本不存在的词"];
+    const perTerm = new Set<string>();
+    for (const t of terms) for (const r of root.db.searchPages(t, 50, ["default"])) perTerm.add(String(r.path));
+    const batch = root.db.searchPagesAny(terms, 500, ["default"]);
+    const batchPaths = new Set(batch.map((r) => String(r.path)));
+    assert.deepEqual(batchPaths, perTerm, "batched union must equal the per-term searchPages union");
+    assert.ok(perTerm.size >= 2, "the corpus must actually produce keyword hits");
+    assert.ok(!batchPaths.has("default/notes/camera-1.md"), "superseded conclusion must stay out of the pool");
+    assert.ok(batchPaths.has("default/notes/camera-2.md"));
+    assert.ok([...batchPaths].every((x) => x.startsWith("default/")), "project filter must hold");
+    assert.equal(root.db.searchPagesAny(terms, 1, ["default"]).length, 1, "cap is honoured");
+    assert.deepEqual(root.db.searchPagesAny([], 10, null), []);
+  } finally {
+    dispose(home, root);
+  }
+});
+
 test("parseTermList accepts a JSON array, a fenced one, or a plain list; drops junk and caps the list", () => {
   assert.deepEqual(parseTermList('["相机", "索尼", "机身"]'), ["相机", "索尼", "机身"]);
   assert.deepEqual(parseTermList('Here you go:\n```json\n["a b", "c"]\n```'), ["a b", "c"]);

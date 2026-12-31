@@ -188,32 +188,27 @@ export async function semanticRecall(root: StoreRoot, query: string, opts: Seman
   const limit = Math.max(1, Math.min(50, Math.floor(opts.limit ?? 10)));
   const terms = await expandQuery(opts.llm, query);
   const byPath = new Map<string, Record<string, unknown>>();
-  const collect = (t: string) => {
-    const rows = root.db.searchPages(t, 50, opts.projects ?? null) as unknown as Array<Record<string, unknown>>;
+  const collect = (ts: string[]) => {
+    // One synchronous round trip for the whole term list (searchPagesAny)
+    // instead of one searchPages per term: 17 terms × searchPages stalled the
+    // event loop 18s under load (watchdog, 2027-01-01).
+    const rows = root.db.searchPagesAny(ts, 120, opts.projects ?? null) as unknown as Array<Record<string, unknown>>;
     for (const r of rows) {
       const p = String(r.path ?? "");
       if (p && !byPath.has(p)) byPath.set(p, r);
     }
   };
-  for (const term of [query, ...terms]) {
-    const t = String(term ?? "").trim();
-    if (t) collect(t);
-  }
+  const firstPass = [query, ...terms].map((t) => String(t ?? "").trim()).filter(Boolean);
+  if (firstPass.length) collect(firstPass);
   // Zero candidates after the expansion means the terms did not match the
   // corpus' words — not that the memory is empty. Broaden once (see
   // broadenTerms) before giving up; the superseded exclusion still applies
-  // because every row still comes from searchPages.
+  // because every row still comes from searchPagesAny.
   let broadenedTerms: string[] | undefined;
   if (byPath.size === 0) {
-    const derived = broadenTerms([query, ...terms]);
-    const searched: string[] = [];
-    for (const t of derived) {
-      if (searched.includes(t)) continue;
-      searched.push(t);
-      collect(t);
-      if (byPath.size >= 20) break;
-    }
-    if (byPath.size > 0) broadenedTerms = searched;
+    const derived = [...new Set(broadenTerms([query, ...terms]))];
+    if (derived.length) collect(derived);
+    if (byPath.size > 0) broadenedTerms = derived;
   }
   const candidates = [...byPath.values()];
   if (candidates.length === 0) {
