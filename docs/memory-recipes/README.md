@@ -56,6 +56,7 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 
 - 索引落三张表：`code_files`（路径/sha/语言/相对导入）、`code_symbols`（file/class/function/method/interface/type/enum，签名、片段、callee、refs）、`code_edges`（`defines`、`contains`、`imports`、`calls`、`references`）。结构性符号图是随 commit 刷新的派生快照，不进衰减。
 - 带 `--embed` 时（或通过 MCP 服务配置 `FD_MEMORY_DISTILLER_URL`）把每个符号的 `name + signature + snippet` 嵌入并写入既有 `page_vectors`，键为 `code:<repo>@<sym_id>`。
+- 换嵌入模型或全量回填时带 `--reembed`：忽略文件 sha 增量跳过，把该 repo 当前全部符号重新嵌入；全批预计算成功后才删除并重写 `code:<repo>@%` 旧向量（任一批失败保留旧向量并报 `vectorError`；store 里其他前缀的向量模型不同会抛 `CodeVectorModelConflictError` / `code_vector_model_conflict`，同样不删旧向量）。`--reembed` 单独出现即开启 embedding。迁移步骤、冲突与回滚见 [`code-embed-migration.md`](./code-embed-migration.md)。
 - `memory_query { q, profile: "code-repo", repo?: <name>, budget?: 2000 }`：keyword（标识符/路径/签名/片段）∪ vector（余弦 ≥ 0.2 的种子）→ graph 沿 `code_edges` 扩 1–2 跳（callers/callees 分开计数）→ RRF 融合 → token 预算内输出 repo-map 视图（`ref`、`path`、`start_line/end_line`、`signature`、`snippet`、`sources`、`via`）。
 - 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
 - 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
