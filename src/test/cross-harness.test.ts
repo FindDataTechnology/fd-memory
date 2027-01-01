@@ -17,9 +17,21 @@ import { __resetEmbedGate } from "../embed-gate.js";
 import { __resetObserveRateLimiter } from "../observe.js";
 
 const dirs: string[] = [];
-afterEach(() => {
+afterEach(async () => {
   __resetObserveRateLimiter();
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  // PageStore commits in a background git child process; give it a brief
+  // retry window so fast CI cleanup does not race the commit and fail ENOTEMPTY.
+  for (const dir of dirs.splice(0)) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+        break;
+      } catch (err) {
+        if (attempt >= 9) throw err;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
 });
 
 async function boot() {

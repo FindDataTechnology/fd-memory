@@ -28,17 +28,18 @@ import { rootDbFor, hasPg } from "./pg-helpers.js";
 // 直接写进 SQL（SQLite 时代的 params 形参因此删掉）。
 function plan(db: RootDb, sql: string): string {
   // All test files share the same memory schema and run concurrently on CI;
-  // table stats include other roots, so PG may prefer a bitmap scan on
-  // pages_project + Sort even when pages_proj_type_updated is healthy. Disable
-  // bitmap scans for the probe so this test pins "the covering index is usable
-  // and chosen over a Seq Scan", not the planner's cost guess on a busy shared
-  // stats snapshot.
-  db.db.exec("SET enable_bitmapscan = off");
+  // table stats include other roots, so the planner can overestimate how many
+  // rows match project+type and fall back to pages_project + Sort when it
+  // assumes random I/O is expensive. The fleet runs on SSD-backed PG, where
+  // random_page_cost is ~1; probe with that same cost model so this test pins
+  // "the covering index is usable and chosen over a Seq Scan" instead of the
+  // planner's guess on a busy shared stats snapshot.
+  db.db.exec("SET random_page_cost = 1.1");
   try {
     const rows = db.db.prepare(`EXPLAIN (FORMAT TEXT) ${sql}`).all() as Array<Record<string, unknown>>;
     return rows.map((r) => String(Object.values(r)[0] ?? "")).join("\n");
   } finally {
-    db.db.exec("SET enable_bitmapscan = on");
+    db.db.exec("RESET random_page_cost");
   }
 }
 
