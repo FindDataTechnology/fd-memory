@@ -73,7 +73,7 @@
 
 ## 验证
 
-- 单元测试：`node --test dist/test/domain-verify.test.js`（17 个用例，覆盖四域正例/关键反例/边界）。
+- 单元测试：`node --test dist/test/domain-verify.test.js`（18 个用例，覆盖四域正例/关键反例/边界）。
 - Fixture 报告：`npm run build && node scripts/domain-verify.mjs` 读取 `bench/domain-verify-fixtures.json`（22 个 case），写 `bench/domain-verify-report.json`（`schema: domain-verify-report/1`，`summary.failed` 必须为 0）。
 
 ## 边界（未验证/非目标）
