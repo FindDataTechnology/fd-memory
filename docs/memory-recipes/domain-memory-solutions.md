@@ -1,0 +1,124 @@
+# 领域记忆方案矩阵：金融 / 法律 / ERP / 编程代码 / 自媒体
+
+> 状态：2027-01-01 设计稿（Tide change `memory-knowledge-fabric-m3`）。
+> 本文回答两件事：**现在到底有几类「记忆模式/方案」**（不夸大），以及**五个急需领域各自该怎么做**——其中「编程代码」是当前最弱、也最值得先做的一个。
+
+## 0. 现状清单（实测，2027-01-01）
+
+| 层 | 现在有什么 | 说明 |
+|---|---|---|
+| 全局预设 preset | 5 个：`agent-work`、`knowledge-curation`、`episodic-trace`、`graph-rag`、`vector-only` | `docs/presets-guide.md` 自述：五个预设的插件实现**都由同一组内置类按别名提供**，差异先落在知库策略、通知档案、蒸馏行为上；「专用的向量/图存储实现属于 P2 扩展」。所以它们不是五套领域方案。 |
+| 机制原语（`RECALL_MECHANISMS`） | 2 个：`keyword`、`semantic`（LLM 查询扩展 + 重排，**不是**向量） | `src/memory-profile.ts`；`semantic` 的候选仍来自关键词索引 |
+| 领域配方（`docs/memory-recipes/`） | 3 份样例：`content-preference`（decay 120d，keyword+semantic）、`research-snapshot`（window 30d，keyword）、`legal-dossier`（permanent，keyword） | 已可校验、可声明 |
+| 线上 root | 没有任何已声明剖面（`memory_profile_list=[]`） | 配方是「已设计可装载的样例」，尚未部署到业务 root |
+
+**五个急需领域的真实缺口：**
+
+| 领域 | 现有可用 | 缺什么 |
+|---|---|---|
+| 编程代码 | 无 | 符号/调用图、代码向量、增量索引、repo-map 预算、代码检索评测——**完全空白** |
+| 金融 / 投研 | `research-snapshot`（只是 30 天窗口 + 关键词） | 时点事实（period/as_of）、数值口径与出处、实体关系、修订双时态、复算评测 |
+| 法律 | `legal-dossier`（只是永久 + 关键词） | 法条版本/生效期、引证图（法条↔罪名↔判例）、引用前验证闸 |
+| ERP | 无 | 结构化数据**不拷贝进记忆**（走工具/只读查询）、主数据关系、期间/关账状态、服务端权限注入 |
+| 自媒体 | `content-preference` 沾一点边（偏好衰减 + 语义） | 选题→素材→成稿→发布→反馈链路、账号/风格维度 |
+
+结论：**真正设计好且能跑的只有 2 个机制原语 + 3 份样例配方；五个急需领域没有一个达到完整方案，编程代码是零。**
+
+## 1. 要补的机制原语（不是每个领域写一套代码）
+
+| 原语 | 做什么 | 现状 / 落点 |
+|---|---|---|
+| `keyword` | 全文索引 | 已实现 |
+| `semantic` | LLM 扩展 + 重排 | 已实现（非向量） |
+| `vector` | dense embedding 召回。`page_vectors` 表与 `embed-gate` 串行闸**已在仓库里**（`src/db.ts` 的 `setPageVector`/`vectorsByModel`、`src/embed-gate.ts`），但线上 `FD_MEMORY_EMBED=off`、`memory.page_vectors = 0` | 登记为机制原语：把向量召回接进 `memory_query profile=`，候选与 keyword/semantic 融合 |
+| `graph` | 图扩展。`page_links` 表（共享实体/关系边，含 `readPageNeighbors` 一跳遍历与 supersede 链）**已存在**；代码符号图（tree-sitter 抽 def/ref/call/import）需要新建索引 | 先接 `page_links` 一跳扩展，再加代码符号图 |
+| `temporal` | `as_of` 时点读取 + `superseded_edges` 双时态（`memory_query` 已有 `as_of` 参数与 `memory_read_page` 的 `with_links` + `as_of`） | 从「查询参数」升级为「配方可声明的机制」 |
+
+每个新机制必须先登记到 `RECALL_MECHANISMS`、在配方里可声明，并在它针对的题型上给出对照增益（负/零增益不写进配方）。
+
+## 2. 编程代码（优先做）
+
+### 2.1 主流做法（调研）
+
+- **Aider 风格 repo map**：tree-sitter 抽符号定义/引用 → 文件级带权有向图 → （可按对话中提到的文件加权做个性化）PageRank → 按 token 预算渲染签名级地图。多个独立复刻（repo-mapper、goldfish、repo-map、ctxrank）验证同一路线；ctxrank 还自称可按 query 个性化。
+- **RepoGraph（ICLR 2025）**：行级代码图，节点分 def/ref，边 `E_invoke` / `E_contain`；从关键词出发取 ego-graph 子图做检索；作为插件接到 4 个 SWE-bench 方法上都有提升，并在 CrossCodeEval 上验证。
+- **RepoHyper**：仓库级语义图（function/method、class、script 节点 + import/call/inherit 关系）+ Search-Expand-Refine 迭代补全。
+- **CoRet**：面向代码编辑的 dense retriever，把代码语义 + 仓库结构 + **调用图依赖**编进检索；在 SWE-bench 与 Long Code Arena bug localisation 上召回比现有模型提升 **≥15 个百分点**，调用图带来额外增益。
+- **RANGER**：图增强的仓库级 agentic retrieval（迭代式检索）；CodeSearchNet 上 NDCG@10 **0.786** 对最好 embedding 基线 0.725，RepoQA NDCG@10 0.741。
+- **Sourcegraph / Cody**：早期混合 dense + sparse；2024-02 公开表态**暂时离开 embeddings**，改用自身关键词搜索 + 代码图（精确代码导航靠 SCIP 索引，默认 search-based）；Cody 上下文引擎论文强调多种上下文来源（关键词、语义向量、代码图）要互补、先高召回再排序。
+- **CodeRAG-Bench**：评测 10 个检索器（BM25、BGE、codesage、jina-v2-code、voyage-code-2、OpenAI embedding 等，配 BGE-reranker-base 重排），用于仓库级代码检索选型。
+- **RACG 综述（arXiv:2510.04905）**：图基方法普遍用 tree-sitter AST 建图，从「建图」与「检索」两个维度对比。
+- **记忆层参考**：Graphiti/Zep 时序知识图谱（双时态，新事实让旧边失效而非删除）、Mem0 混合 vector+BM25+实体匹配（可选 graph/KV）、Cognee 知识图谱 + 向量；面向编程 agent 的 relate-coding-memory（图+向量，`supersedes/refines/contradicts/supports` 边）、total-agent-memory（BM25+dense+KG 的 RRF 融合 + cross-encoder 重排，带 `kg_at` 有效区间）、ChronosGraph（episodic/semantic/procedural 三层 + 衰减）。
+
+### 2.2 我们的设计：`code-repo` 配方 + 代码索引
+
+**两类对象**：
+1. **符号节点（结构性、由仓库派生）**：tree-sitter 解析出的 file / class / function / method，带 `defines`、`references`、`calls`、`imports`、`contains` 边；节点文本 = 签名 + docstring + 短片段（可嵌入）。
+2. **知识页（人为/agent 写入）**：decision / gotcha / convention / how-to-run，写到同一张图里，用 `page_links` 挂到符号或文件上；修订用 supersede 链，读取时 `as_of` 看到当时视图。
+
+**机制组合**：`keyword`（标识符、路径精确命中）+ `vector`（自然语言描述 → 相关符号/片段）+ `graph`（种子节点沿 callers/callees/def/ref 扩 1–2 跳，受帽）+ 可选 `semantic`（查询改写）。
+
+**检索流水线**：
+```
+q → keyword 候选 ∪ vector top-k → 种子符号
+  → graph 1–2 跳扩展（入边/出边分开计帽）
+  → 排序：RRF /（可选）个性化 PageRank /（可选）LLM rerank
+  → 输出：token 预算内的 repo-map 视图（签名级）+ 可下钻的片段
+```
+借鉴：repo map 的 token 预算与 PageRank 思路来自 aider/ctxrank 一系；行级 def/ref 图 + ego-graph 来自 RepoGraph；调用图增强 dense 召回来自 CoRet；多源互补、先召回后排序来自 Sourcegraph/Cody 上下文引擎；混合融合与双时态来自 Graphiti/Mem0/total-agent-memory。
+
+**配方草图**（设计稿；`vector`、`graph` 未登记前**校验会被拒**，现在不放进 `docs/memory-recipes/`，等机制落地再一起提交）：
+
+```json
+{
+  "schema": "memory-profile/1",
+  "name": "code-repo",
+  "domain": "code",
+  "description": "仓库级代码记忆：符号定义/引用/调用图 + 代码向量 + 标识符关键词",
+  "retention": { "kind": "decay", "halfLifeDays": 90, "floor": 0.1 },
+  "recallRelations": ["definition", "reference", "call", "import", "decision", "gotcha", "convention"],
+  "visibility": ["team"],
+  "mechanisms": ["keyword", "vector", "graph"]
+}
+```
+
+（结构性符号索引是随 commit 刷新的派生快照，不进衰减；衰减只作用于 decision/gotcha 等经验页。）
+
+**评测**（先立靶再实现，负增益的机制不许写进配方）：
+- 外部：RepoQA 风格「函数描述 → 找到该函数」、SWE-bench bug localisation 子集、CodeRAG-Bench 的检索器对比口径。
+- 内部：在 fd-memory / fd-knowledge / tide 三个仓库上出题（「谁调用 X」「改接口要动哪些文件」「上次这个坑怎么解的」）。
+- 消融：`keyword` 基线 vs `+vector` vs `+graph` vs `+vector+graph`，报 Recall@k / NDCG@10 与 token 预算（1k/2k/4k）。
+
+**实施顺序**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ② tree-sitter 符号图索引器 + 增量（按文件哈希）→ ③ `code-repo` 配方 + 检索融合 → ④ 评测集与消融 → ⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）。
+
+## 3. 其余四域的方案要点
+
+| 领域 | 对象模型 | 机制组合 | 保留 / 可见性 | 关键约束与评测 |
+|---|---|---|---|---|
+| **金融 / 投研** `finance-facts` | 事实记录：`{entity, metric, period, value, unit, source, as_of}` + 纪要/研报笔记 | keyword（代码/科目）+ temporal（as_of + supersede）+ graph（公司↔行业↔指标）+ semantic（纪要） | 事实页永久；笔记 window/decay；团队可见 | 时点正确（不得用未来修订答过去问题）、数值可回溯出处与口径、可复算；评测用带时点的问答 + 复算对账。参考：Amazon 企业会计多智能体用长期记忆跨 4 个月结账周期把首答正确率从 44.5% 提到 81.3% |
+| **法律** `legal-dossier` 升级 | 法条（带生效/修订日期、效力）、判例（案号、法院、援引）、案卷 | keyword（法条号/案号/术语）+ semantic（相似案情）+ graph（法条↔罪名↔判例引证链）+ temporal（法条版本） | 永久；律所可见 | **先验证再存**：LawThinker 的 Explore-Verify-Memorize 用三维度验证（知识准确性/事实与法条相关性/程序合规性）后才持久化；引用必须带版本与出处 |
+| **ERP** `erp-ops` | 结构化业务数据**不进记忆**：通过只读工具/参数化查询实时取；记忆只存 SOP、字段映射、主数据别名、关账状态 | keyword/semantic（SOP）+ graph（客户→订单→发票主数据关系）+ temporal（期间/关账） | 约定按团队；不存凭证原文 | 权限/租户由服务端强制注入不写 prompt；模型只产工具名与参数、不直连生产库（腾讯云 ERP 财务 RAG 实践）；写操作永不进记忆 |
+| **自媒体** `content-preference` 升级 | 偏好（风格/语气/禁区）+ 选题/素材/结构模板 + 发布记录与效果 | keyword + semantic + graph（选题→素材→成稿→发布→反馈）+ decay | 偏好 decay 120d floor 0.15；公开素材可共享 | 偏好漂移用衰减；发布前合规检查不进记忆（是闸）；评测看偏好召回与风格一致性 |
+
+## 4. 不在本设计内
+
+- 不把「全局 preset」重新包装成领域方案——preset 的专用图/向量存储仍是 P2 扩展。
+- 不把 5 个领域做成 5 套代码分支：全部走「机制原语 + 配方数据」。
+- ERP 的结构化数据不复制进记忆库（通道分离）。
+
+## 5. 依据（外部）
+
+- Aider repo map 机制：https://hooninedev.com/en/260526 ，复刻：https://github.com/mackenney/repo-mapper ，https://github.com/dereira/goldfish/ ，https://github.com/noambinabout-boop/repo-map ，https://gitlab.com/duncanmarcbentley/ctxrank/-/blob/main/README.md
+- RepoGraph (ICLR 2025)：https://proceedings.iclr.cc/paper_files/paper/2025/file/4a4a3c197deac042461c677219efd36c-Paper-Conference.pdf ，https://arxiv.org/pdf/2410.14684v1
+- RepoHyper：https://arxiv.org/html/2403.06095v3
+- CoRet：https://arxiv.org/pdf/2505.24715.pdf
+- RANGER：https://arxiv.org/pdf/2509.25257.pdf
+- RACG 综述：https://arxiv.org/html/2510.04905
+- CodeRAG-Bench：https://arxiv.org/html/2406.14497
+- Sourcegraph Cody：https://sourcegraph.com/blog/how-cody-understands-your-codebase ，https://sourcegraph.com/blog/anatomy-of-a-coding-assistant ，https://sourcegraph.com/docs/admin/architecture ，https://arxiv.org/pdf/2408.05344
+- Graphiti/Zep、Mem0、Cognee、coding memory 对比：https://agentpedia.codes/blog/best-ai-agent-memory-tools-2026 ，https://infranodus.com/docs/llm-memory-tools-comparison ，https://www.cognee.ai/ai-agent-memory-architecture
+- relate-coding-memory：https://towardsdatascience.com/graph-memory-for-coding-agents-explained-with-a-claude-code-plugin/
+- total-agent-memory：https://github.com/vbcherepanov/total-agent-memory
+- Amazon 企业会计分析智能体（长期记忆 44.5%→81.3%）：https://cdn.amazon.science/97/5d/d027be664fa2bfa38bb58adececa/building-analyst-like-agents-a-self-improving-multi-agent-framework-for-financial-reasoning-in-the-enterprise-updated.pdf
+- 腾讯云 ERP 财务 RAG 实践：https://cloud.tencent.cn/developer/article/2812211
+- LawThinker：https://arxiv.org/html/2602.12056v1 ，http://se-office.ruc.edu.cn/xwdt/cade2d604c0b4030a2644b25dbabbf75.htm

@@ -42,3 +42,5 @@ MCP 面等价工具：`memory_profile_declare`（`profile` 可带 `mechanisms`�
 ## 后续可加的机制（不属于当前已实现范围）
 
 `as_of` 时点读取（双时态）、关系图谱扩展、聚合/计数、衰减加权排序——每个新机制都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
+
+五个急需领域（金融 / 法律 / ERP / 编程代码 / 自媒体）的现状盘点、方案设计与机制原语缺口见 `domain-memory-solutions.md`（Tide change `memory-knowledge-fabric-m3`）。
