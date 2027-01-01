@@ -3,8 +3,8 @@
   "envelope": "spec-envelope/1",
   "id": "pkt-001-change-summary",
   "title": "变更摘要",
-  "version": "0.1.0",
-  "status": "draft",
+  "version": "1.0.0",
+  "status": "review",
   "owner": "tide",
   "objectType": "document",
   "kind": "change-summary",
@@ -14,15 +14,107 @@
     "digest": "sha256:95e0fec7433b391bb86f76ae330ecdbb23b91725dfa56634fc3db7f5049bb5e7"
   },
   "blocks": {
-    "summary": "",
-    "changes": [],
-    "verification": []
+    "summary": "为 code-index 增加全有或全无的代码向量模型迁移能力：indexCodeRepo 的 reembed 选项与 CLI --reembed 全量重嵌入本 repo 全部符号（含未变化文件），遇到其他前缀模型冲突或任一批 embedding 失败时保留旧向量，并补齐四类测试与迁移 runbook。",
+    "changes": [
+      {
+        "area": "src/code-index.ts",
+        "description": "indexCodeRepo 新增 reembed?: boolean 选项：忽略文件 sha 增量跳过、把该 repo 当前全部符号（loadCodeSymbols）重新嵌入，先按 32 条/批在内存预计算全部向量，全部成功且无冲突后删除旧 code:<repo>@% 向量再写入；新增导出 CodeVectorModelConflictError（code=code_vector_model_conflict，带 dominantModel/requestedModel），冲突检查在删除任何旧向量之前执行；CodeIndexStats 新增 reembed/vectorsCleared/vectorModel/vectorError 可选字段；reembed+embed 时延迟删除 changed/removed 文件的旧向量，任一批失败返回 vectorError/vectorsSkipped 且旧向量原样保留；非 reembed 增量语义保持不变。"
+      },
+      {
+        "area": "src/index.ts",
+        "description": "yongyi code-index 命令行增加 --reembed 解析与 usage 文本（--reembed 单独出现即要求 embedding provider，缺失打印可读错误并退出 2）；捕获 CodeVectorModelConflictError 打印 dominantModel/requestedModel 并以退出码 1 结束；stats.vectorError 时向 stderr 提示中止并置退出码 1。"
+      },
+      {
+        "area": "src/test/code-memory.test.ts",
+        "description": "新增 5 条测试覆盖四类验收场景：model-A→model-B reembed 全量重写（含未变化文件符号，旧模型向量清零）、非 reembed 增量被 guard 拒绝的既有行为、其他前缀模型冲突抛 CodeVectorModelConflictError 且保留全部旧向量、第二个 batch embedding 失败保留旧向量，以及 CLI --reembed 的 usage/缺 provider 退出 2/--reembed 单独可用/冲突退出 1。"
+      },
+      {
+        "area": "docs/memory-recipes/code-embed-migration.md",
+        "description": "新增代码向量模型迁移 runbook：前置条件、停写→npm run build→配置 provider→yongyi code-index --reembed→code-eval --embed 复核步骤、code_vector_model_conflict 冲突处理、失败语义与回滚方式、实测边界；并在 docs/memory-recipes/README.md 增加入口。"
+      },
+      {
+        "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-001-change-summary/instance.json",
+        "description": "补全 Tide 初始化的 doc-change-summary@1.0.0 对象实例：写入 summary/changes/verification/risks/followUps 与指向实现、测试、文档和 change 规格的 refs 相对路径；version 置 1.0.0、status 置 review，并在 changelog 追加记录；保留 id/template/objectType/kind 不变。"
+      },
+      {
+        "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-001-architecture-impact/instance.json",
+        "description": "新增 doc-architecture-spec@1.1.0 对象实例，记录 reembed 迁移机制的不变量（全批预计算后切换、冲突先检、只删本 repo 前缀、全量覆盖、增量语义不变、CLI 错误退出）、组件与接口、边界、ADR、真实验证结果与风险，status=review。"
+      }
+    ],
+    "verification": [
+      {
+        "command": "npm run build",
+        "result": "exit 0；tsc -p tsconfig.json 编译通过并复制 pg-schema.sql 到 dist",
+        "status": "passed"
+      },
+      {
+        "command": "node --test dist/test/code-memory.test.js",
+        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（含新增 5 条 reembed 测试，真实 PG + 本地 mock embed sidecar，约 186s）",
+        "status": "passed"
+      },
+      {
+        "command": "node dist/index.js code-index",
+        "result": "exit 2；usage: yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]",
+        "status": "passed"
+      },
+      {
+        "command": "git diff --check",
+        "result": "exit 0，无空白错误输出",
+        "status": "passed"
+      }
+    ],
+    "risks": [
+      "全批预计算在内存中暂存该 repo 全部新向量（32 条/批），超大仓库（10 万+ 符号）需要后续 staging 表或双写代际方案。",
+      "本变更不接生产 embedding 网关：provider 不可用时如实报错退出，尚未在真实生产 embedding 模型上执行迁移。",
+      "reembed 先刷新代码符号/边投影再替换向量；若向量阶段冲突或失败，符号图已更新而旧向量仍保留，需按 runbook 修复后重跑 --reembed 幂等恢复。"
+    ],
+    "followUps": [
+      "生产 embedding 模型就绪后按 docs/memory-recipes/code-embed-migration.md 复跑迁移，并用 yongyi code-eval --embed 复核。",
+      "若符号规模增长到 10 万+，评估 staging 表或双写代际替代全内存预计算。"
+    ]
   },
-  "refs": [],
+  "refs": [
+    {
+      "id": "code-index",
+      "path": "../../../../../src/code-index.ts"
+    },
+    {
+      "id": "cli-index",
+      "path": "../../../../../src/index.ts"
+    },
+    {
+      "id": "code-memory-test",
+      "path": "../../../../../src/test/code-memory.test.ts"
+    },
+    {
+      "id": "migration-runbook",
+      "path": "../../../../../docs/memory-recipes/code-embed-migration.md"
+    },
+    {
+      "id": "recipes-readme",
+      "path": "../../../../../docs/memory-recipes/README.md"
+    },
+    {
+      "id": "change-proposal",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/proposal.md"
+    },
+    {
+      "id": "change-design",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/design.md"
+    },
+    {
+      "id": "change-acceptance",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/acceptance.yaml"
+    }
+  ],
   "changelog": [
     {
       "version": "0.1.0",
       "change": "由模板 doc-change-summary@1.0.0 初始化"
+    },
+    {
+      "version": "1.0.0",
+      "change": "pkt-001 完成 memory-code-embed-reembed：补全变更摘要（reembed 实现、四类测试、迁移 runbook 与真实构建/测试/CLI 验证结果），status 设为 review"
     }
   ]
 }
