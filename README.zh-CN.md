@@ -385,7 +385,7 @@ distiller/             # Python sidecar（LLM/嵌入调用——可以装起来�
 ### 外部对照：LongMemEval 检索面
 
 自建 bench 证明的是「不退化」，证明不了「与业界可比」。[LongMemEval](https://github.com/xiaowu0162/LongMemEval)
-（ICLR 2025）是公开参照；本仓只测它的**检索面**，不冒充论文的端到端判答分——那需要模型判答。
+（ICLR 2025）是公开参照。本仓测它的两个面：**检索面**（本节）与论文口径的**端到端判答分**（下一节）。
 
 ```
 node scripts/longmemeval-retrieval.mjs --dataset s --data-dir <放 json 的目录>
@@ -408,6 +408,47 @@ haystack 里检索）：
 
 `longmemeval_oracle.json`（只有答案会话）：会话级召回 0.987 @5、问题级 0.996——这个高分是
 结构性的，oracle 文件的 haystack **就是**答案集，所以它只当下限，不当对照。
+
+### LongMemEval 端到端判答分（官方口径）
+
+`scripts/longmemeval-qa.mjs` 把整条链跑通——问题 → 每题自己的 haystack → 关键词检索（k=5）
+→ 作答 → LLM 判答——提示词逐字取自 LongMemEval@9e0b455f：作答模板（`run_generation.py`
+无 CoT 的 nl 历史格式，含 `Session Date` 段与 `Current Date`）和 `evaluate_qa.py`
+`get_anscheck_prompt` 的逐题型判答模板（含弃答模板）。全部 500 题计入（30 道 `_abs` 弃答题
+留在各自原题型里统计）。
+
+```
+node scripts/longmemeval-qa.mjs --dataset <longmemeval_s_cleaned.json> \
+  --answer-model <模型> --judge-model <模型> --concurrency 6 \
+  --out bench/longmemeval-s-qa-report.json [--stale-control]
+```
+
+报告钉住 `dataset_sha256`、`answer_model`、`judge_model`、`PROMPT_VERSION` /
+`answer_prompt_version` / `judge_prompt_version`、`k`、逐题型分数与每题一行。
+`--resume` 每 5 行写一次 `<out>.partial.json` 断点；`--stale-control` 跑 A2 对照：把生成的
+错误答案伪装成被 supersede 的更早会话轮次（与证据会话同形，作答提示词与 clean 完全一致）。
+
+2027-01-01 实测 `longmemeval_s_cleaned.json`（作答与判答模型均为 deepseek-v4.1-flash，
+k=5，trigram 关键词检索，每题只在自身 haystack 内检索）：**判答准确率 342/500 = 0.684**，
+0 条错误、0 条判词解析失败。
+
+| 题型 | 准确率 |
+|---|---|
+| single-session-assistant | 54/56 = 0.964 |
+| single-session-user | 66/70 = 0.943 |
+| knowledge-update | 62/78 = 0.795 |
+| temporal-reasoning | 76/133 = 0.571 |
+| multi-session | 72/133 = 0.541 |
+| single-session-preference | 12/30 = 0.400 |
+| 弃答（`_abs`，已含在上面各题型内） | 25/30 = 0.833 |
+
+读每题明细：答案所在会话进入前 5 条摘录的比例在 multi-session 是 97%、temporal-reasoning 90%、knowledge-update 96%，但在已命中的前提下准确率只有 0.56 / 0.63 / 0.81；preference 题相反（召回 57%，命中后 0.71）。也就是说计数和日期推算上卡住的是 k=5 的摘录窗口，不是检索。
+
+`--stale-control` 对照把每题生成的错误答案伪装成更早的被 supersede 会话轮次、再判答同样 500 题：**0.020（10/500）**，clean 是 0.684，差 -0.664，333 题从对翻错、1 题相反。写得笃定的过期记忆会被照信。
+
+判答模型与作答模型同族，不是论文用的 GPT-4o 裁判：口径可比，不是排行榜成绩。第一版
+harness（没有会话日期、强制「不知道就答 I don't know」、一条通用 correct/incorrect 判词、
+丢掉弃答题）在 470 题上只有 0.468——差的是口径，不是记忆。
 
 这条 runner 现在防住三个都曾产出「看着合理的数」的坑：
 

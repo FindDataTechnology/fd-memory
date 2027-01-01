@@ -394,8 +394,8 @@ Evaluation suite: `node scripts/eval-continue.mjs` (21 synthetic scenarios; gate
 
 Self-built benches prove the engine does not regress; they cannot show it is
 comparable to the field. [LongMemEval](https://github.com/xiaowu0162/LongMemEval)
-(ICLR 2025) is the public reference, and its retrieval dimension is what this
-project measures — not the paper's end-to-end QA score, which needs LLM judging.
+(ICLR 2025) is the public reference. Two faces are measured: its retrieval
+dimension (below) and the paper's end-to-end QA score (next section).
 
 ```
 node scripts/longmemeval-retrieval.mjs --dataset s --data-dir <dir-with-the-json>
@@ -420,6 +420,54 @@ query, each question searched inside its own haystack):
 On `longmemeval_oracle.json` (answer sessions only): session recall 0.987 @5,
 question recall 0.996 — this high number is structural, because the oracle file's
 haystack *is* its answer set, which is why it is a floor and not a comparison.
+
+### LongMemEval end-to-end QA accuracy (official protocol)
+
+`scripts/longmemeval-qa.mjs` closes the whole chain — question → per-question
+haystack → keyword retrieval (k=5) → answer → LLM judge — with the benchmark's
+own prompts copied verbatim from LongMemEval@9e0b455f: the answer template
+(`run_generation.py`, no-CoT nl history with `Session Date` blocks and
+`Current Date`) and the per-type judge templates from `evaluate_qa.py`
+(`get_anscheck_prompt`), abstention template included. All 500 questions count
+(the 30 `_abs` abstention questions stay inside their base question type).
+
+```
+node scripts/longmemeval-qa.mjs --dataset <longmemeval_s_cleaned.json> \
+  --answer-model <model> --judge-model <model> --concurrency 6 \
+  --out bench/longmemeval-s-qa-report.json [--stale-control]
+```
+
+The report pins `dataset_sha256`, `answer_model`, `judge_model`,
+`PROMPT_VERSION` / `answer_prompt_version` / `judge_prompt_version`, `k`,
+per-type scores and one row per question. `--resume` checkpoints every 5 rows
+to `<out>.partial.json`. `--stale-control` adds the A2 control: a generated
+wrong answer is injected as a superseded earlier session turn in the same
+shape as an evidence session (same answer prompt as clean).
+
+Measured 2027-01-01 on `longmemeval_s_cleaned.json` (deepseek-v4.1-flash as
+answer and judge model, k=5, trigram keyword retrieval, each question searched
+inside its own haystack): **QA accuracy 342/500 = 0.684**, 0 errors, 0
+unparsed verdicts.
+
+| question type | accuracy |
+|---|---|
+| single-session-assistant | 54/56 = 0.964 |
+| single-session-user | 66/70 = 0.943 |
+| knowledge-update | 62/78 = 0.795 |
+| temporal-reasoning | 76/133 = 0.571 |
+| multi-session | 72/133 = 0.541 |
+| single-session-preference | 12/30 = 0.400 |
+| abstention (`_abs`, inside the types above) | 25/30 = 0.833 |
+
+Reading the per-question rows: the gold evidence session is among the top-5 excerpts for 97% of multi-session, 90% of temporal-reasoning and 96% of knowledge-update questions, yet accuracy given a hit is only 0.56 / 0.63 / 0.81. Preference questions are the other way round (57% recall, 0.71 accuracy on a hit). So on counting and date arithmetic the k=5 excerpt window, not retrieval, is the binding constraint.
+
+`--stale-control` plants a generated wrong answer per question as a superseded earlier session turn and re-scores the same 500 questions: **0.020 (10/500)** against 0.684 clean, delta -0.664, with 333 questions flipping from correct to wrong and 1 the other way. A confident stale memory is followed, not doubted.
+
+The judge is the same model as the answerer, not the paper's GPT-4o judge:
+comparable in protocol, not a leaderboard entry. The first harness (no session
+dates, a forced "I don't know" instruction, one generic correct/incorrect judge,
+abstention questions dropped) scored 0.468 on 470 questions — the gap was
+protocol, not memory.
 
 Two measurement traps this runner now guards against, both of which produced
 believable-looking numbers before:
