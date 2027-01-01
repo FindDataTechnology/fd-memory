@@ -1,0 +1,403 @@
+{
+  "schema": "domain-verify-report/1",
+  "generated_at": "2027-01-01T10:27:59.005Z",
+  "fixtures_sha256": "7a32596daf26a7f0b831402127600cd8078b5fefbf53ac471e719f8a7794b35f",
+  "summary": {
+    "total": 22,
+    "passed": 22,
+    "failed": 0
+  },
+  "cases": [
+    {
+      "id": "fin-sum-pass",
+      "domain": "finance",
+      "kind": "finance",
+      "expected": {
+        "verdict": "pass",
+        "findings_include": []
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [],
+        "computed": {
+          "total": 150
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "fin-unit-fail",
+      "domain": "finance",
+      "kind": "finance",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "unit_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "unit_mismatch",
+          "unit_mismatch"
+        ],
+        "computed": {
+          "total": 150
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "fin-missing-insufficient",
+      "domain": "finance",
+      "kind": "finance",
+      "expected": {
+        "verdict": "insufficient_evidence",
+        "findings_include": [
+          "missing_fact"
+        ]
+      },
+      "actual": {
+        "verdict": "insufficient_evidence",
+        "findings": [
+          "missing_fact"
+        ],
+        "computed": {
+          "total": null
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "fin-ratio-percent-pass",
+      "domain": "finance",
+      "kind": "finance",
+      "expected": {
+        "verdict": "pass",
+        "findings_include": []
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [],
+        "computed": {
+          "share": 50
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "fin-basis-fail",
+      "domain": "finance",
+      "kind": "finance",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "basis_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "basis_mismatch",
+          "basis_mismatch"
+        ],
+        "computed": {
+          "total": 150
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "fin-stale-fail",
+      "domain": "finance",
+      "kind": "finance",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "stale_fact"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "stale_fact",
+          "stale_fact"
+        ],
+        "computed": {
+          "sum": 3
+        }
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-effective-pass",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "pass",
+        "findings_include": []
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": []
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-not-found-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "citation_not_found"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "citation_not_found"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-not-yet-effective-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "not_yet_effective"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "not_yet_effective"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-repealed-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "repealed"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "repealed"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-superseded-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "superseded"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "superseded"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-quote-mismatch-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "quote_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "quote_mismatch"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "legal-quote-missing-source-insufficient",
+      "domain": "legal",
+      "kind": "legal",
+      "expected": {
+        "verdict": "insufficient_evidence",
+        "findings_include": [
+          "quote_missing_source"
+        ]
+      },
+      "actual": {
+        "verdict": "insufficient_evidence",
+        "findings": [
+          "quote_missing_source"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "erp-read-allow",
+      "domain": "erp",
+      "kind": "erp",
+      "expected": {
+        "decision": "allow",
+        "findings_include": []
+      },
+      "actual": {
+        "decision": "allow",
+        "findings": []
+      },
+      "pass": true
+    },
+    {
+      "id": "erp-readonly-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "expected": {
+        "decision": "deny",
+        "findings_include": [
+          "read_only_policy"
+        ]
+      },
+      "actual": {
+        "decision": "deny",
+        "findings": [
+          "read_only_policy"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "erp-closed-period-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "expected": {
+        "decision": "deny",
+        "findings_include": [
+          "closed_period_write"
+        ]
+      },
+      "actual": {
+        "decision": "deny",
+        "findings": [
+          "closed_period_write"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "erp-approval-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "expected": {
+        "decision": "deny",
+        "findings_include": [
+          "approval_required"
+        ]
+      },
+      "actual": {
+        "decision": "deny",
+        "findings": [
+          "approval_required"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "erp-approved-allow",
+      "domain": "erp",
+      "kind": "erp",
+      "expected": {
+        "decision": "allow",
+        "findings_include": []
+      },
+      "actual": {
+        "decision": "allow",
+        "findings": []
+      },
+      "pass": true
+    },
+    {
+      "id": "erp-unknown-effect-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "expected": {
+        "decision": "deny",
+        "findings_include": [
+          "unknown_effect_fail_closed"
+        ]
+      },
+      "actual": {
+        "decision": "deny",
+        "findings": [
+          "unknown_effect_fail_closed"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "pref-latest-wins-pass",
+      "domain": "preferences",
+      "kind": "preferences",
+      "expected": {
+        "verdict": "pass",
+        "findings_include": []
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [
+          "superseded_preference"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "pref-same-timestamp-conflict",
+      "domain": "preferences",
+      "kind": "preferences",
+      "expected": {
+        "verdict": "conflict",
+        "findings_include": [
+          "conflicting_preferences"
+        ]
+      },
+      "actual": {
+        "verdict": "conflict",
+        "findings": [
+          "conflicting_preferences"
+        ]
+      },
+      "pass": true
+    },
+    {
+      "id": "pref-as-of-filters-future",
+      "domain": "preferences",
+      "kind": "preferences",
+      "expected": {
+        "verdict": "pass",
+        "findings_include": []
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": []
+      },
+      "pass": true
+    }
+  ]
+}

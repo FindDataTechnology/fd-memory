@@ -1,0 +1,123 @@
+{
+  "schema": "object-instance/1",
+  "envelope": "spec-envelope/1",
+  "id": "pkt-003-change-summary",
+  "title": "变更摘要",
+  "version": "1.0.0",
+  "status": "review",
+  "owner": "tide",
+  "objectType": "document",
+  "kind": "change-summary",
+  "template": {
+    "id": "doc-change-summary",
+    "version": "1.0.0",
+    "digest": "sha256:95e0fec7433b391bb86f76ae330ecdbb23b91725dfa56634fc3db7f5049bb5e7"
+  },
+  "blocks": {
+    "summary": "新增四个领域记忆确定性校验器（金融数值复算、法律引证、ERP 只读动作、内容偏好一致性）：纯函数、无 IO/网络、输入输出可 JSON 序列化，用 finding code 把「排除了什么/为什么」说清楚，并补齐契约文档、22 条 fixture 报告与 18 条单测。",
+    "changes": [
+      {
+        "area": "src/domain-verify.ts",
+        "description": "导出 FINDING_CODES 单一事实源与 verifyFinanceRestatement / verifyLegalCitations / verifyErpReadOnlyAction / verifyContentPreferences；实现容差复算、单位/期间/口径与 as_of 校验、法规生效/失效/废止/替代与引文逐字校验、ERP 固定优先级 fail-closed、偏好按时间戳与会话字典序确定性胜出。"
+      },
+      {
+        "area": "src/test/domain-verify.test.ts",
+        "description": "新增 18 条单测覆盖四域正例、关键反例与边界：finance 单位/期间/口径/stale/除零/缺事实，legal 未找到/未生效/废止/替代/引文不符/缺原文，erp read allow/只读/关账/审批/unknown deny，preferences 覆盖/同时间戳冲突/as_of 过滤/同值并列，以及 FINDING_CODES 完整性。"
+      },
+      {
+        "area": "bench/domain-verify-fixtures.json + scripts/domain-verify.mjs + bench/domain-verify-report.json",
+        "description": "新增 22 条四域 fixture，脚本调用编译后的 dist/domain-verify.js，比较 expect.verdict/decision 与 findings_include，写 domain-verify-report/1 报告并记录 fixtures_sha256；22/22 通过，failed=0 退出 0。"
+      },
+      {
+        "area": "docs/memory-recipes/domain-verifiers.md + docs/memory-recipes/README.md",
+        "description": "新增契约、finding code 表、验证命令与边界文档；README 增加领域记忆确定性校验原语入口，明确未接生产写路径、不联网核验。"
+      },
+      {
+        "area": "verification/verification.yaml",
+        "description": "为 us-mkf-domain-memory.A1 绑定真实测试名（FINDING_CODES 唯一性/unit_mismatch/not_yet_effective/erp deny/conflict）并记录 22/22 fixture 报告与 18/18 单测结果。"
+      },
+      {
+        "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-003-change-summary/instance.json",
+        "description": "补全 doc-change-summary@1.0.0 实例（summary/changes/verification/risks/followUps/refs），status=review，version=1.0.0。"
+      }
+    ],
+    "verification": [
+      {
+        "command": "npm run build",
+        "result": "exit 0；tsc -p tsconfig.json 编译通过并复制 pg-schema.sql 到 dist",
+        "status": "passed"
+      },
+      {
+        "command": "node --test dist/test/domain-verify.test.js",
+        "result": "exit 0；tests 18 / pass 18 / fail 0 / skipped 0（duration_ms 178.795375）",
+        "status": "passed"
+      },
+      {
+        "command": "node scripts/domain-verify.mjs",
+        "result": "exit 0；domain-verify: 22/22 passed, 0 failed；bench/domain-verify-report.json summary={total:22,passed:22,failed:0}",
+        "status": "passed"
+      }
+    ],
+    "risks": [
+      "校验器不联网核验真实法规库/会计科目/行情/ERP 状态，事实与条文来源由上层采集并承担真实性。",
+      "尚未接入生产写路径/HTTP/MCP 或领域 recipe 的自动调用，当前只是可调用原语与 fixture 证明。",
+      "偏好冲突胜者采用 session 字典序最后者的确定性规则，不声称语义上更正确。"
+    ],
+    "followUps": [
+      "把四个校验器接到对应领域 recipe 的写/召回后校验路径，并补真实业务样本验收。",
+      "为法律/金融接入权威 registry 快照来源与版本 pin，再评估自动更新。"
+    ]
+  },
+  "refs": [
+    {
+      "id": "domain-verify",
+      "path": "../../../../../src/domain-verify.ts"
+    },
+    {
+      "id": "domain-verify-test",
+      "path": "../../../../../src/test/domain-verify.test.ts"
+    },
+    {
+      "id": "domain-verify-fixtures",
+      "path": "../../../../../bench/domain-verify-fixtures.json"
+    },
+    {
+      "id": "domain-verify-script",
+      "path": "../../../../../scripts/domain-verify.mjs"
+    },
+    {
+      "id": "domain-verify-report",
+      "path": "../../../../../bench/domain-verify-report.json"
+    },
+    {
+      "id": "domain-verifiers-doc",
+      "path": "../../../../../docs/memory-recipes/domain-verifiers.md"
+    },
+    {
+      "id": "recipes-readme",
+      "path": "../../../../../docs/memory-recipes/README.md"
+    },
+    {
+      "id": "change-proposal",
+      "path": "../../../../../openspec/changes/memory-domain-verifiers/proposal.md"
+    },
+    {
+      "id": "change-design",
+      "path": "../../../../../openspec/changes/memory-domain-verifiers/design.md"
+    },
+    {
+      "id": "change-acceptance",
+      "path": "../../../../../openspec/changes/memory-domain-verifiers/acceptance.yaml"
+    }
+  ],
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "change": "由模板 doc-change-summary@1.0.0 初始化"
+    },
+    {
+      "version": "1.0.0",
+      "change": "填充 memory-domain-verifiers 的变更摘要、验证证据、风险与引用；status=review"
+    }
+  ]
+}
