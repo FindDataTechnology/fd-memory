@@ -258,17 +258,6 @@ function symbolFrom(node: SgNode, kind: CodeSymbolKind, file: string, name: stri
   };
 }
 
-function isTopLevel(node: SgNode): boolean {
-  const p = node.parent();
-  if (!p) return true;
-  if (kindOf(p) === "program") return true;
-  if (kindOf(p) === "export_statement") {
-    const gp = p.parent();
-    return !gp || kindOf(gp) === "program";
-  }
-  return false;
-}
-
 /**
  * Parse one TS/JS/TSX file into symbols, callee names, referenced identifiers
  * and relative import specifiers. AST-based (ast-grep), synchronous.
@@ -296,20 +285,28 @@ export function parseCodeFile(relPath: string, source: string): ParsedCodeFile |
     if (s) symbols.push(s);
   };
 
-  for (const [nodeKind, symKind] of [
-    ["function_declaration", "function"],
-    ["generator_function_declaration", "function"],
-    ["class_declaration", "class"],
-    ["abstract_class_declaration", "class"],
-    ["interface_declaration", "interface"],
-    ["type_alias_declaration", "type"],
-    ["enum_declaration", "enum"],
-  ] as Array<[string, CodeSymbolKind]>) {
-    for (const node of root.findAll({ rule: { kind: nodeKind } })) {
-      if (!isTopLevel(node)) continue;
-      const name = node.field("name")?.text() ?? "";
-      push(node, symKind, name);
+  const TOP_KINDS: Record<string, CodeSymbolKind> = {
+    function_declaration: "function",
+    generator_function_declaration: "function",
+    class_declaration: "class",
+    abstract_class_declaration: "class",
+    interface_declaration: "interface",
+    type_alias_declaration: "type",
+    enum_declaration: "enum",
+  };
+  const topNodes: SgNode[] = [];
+  for (const stmt of root.children()) {
+    if (kindOf(stmt) === "export_statement") {
+      for (const ch of stmt.children()) topNodes.push(ch);
+    } else {
+      topNodes.push(stmt);
     }
+  }
+  for (const node of topNodes) {
+    const symKind = TOP_KINDS[kindOf(node)];
+    if (!symKind) continue;
+    const name = node.field("name")?.text() ?? "";
+    if (name) push(node, symKind, name);
   }
 
   // const foo = (...) => ... / const foo = function (...) {}
@@ -320,18 +317,21 @@ export function parseCodeFile(relPath: string, source: string): ParsedCodeFile |
     const stmt = decl.parent();
     const holder = stmt?.parent();
     const top = holder && (kindOf(holder) === "program" || (kindOf(holder) === "export_statement" && kindOf(holder.parent()) === "program"));
-    if (!top) continue;
+    if (!top || !stmt) continue;
     const name = decl.field("name")?.text() ?? "";
     if (!name || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
-    push(holder!, "function", name);
+    // For `export const foo = ...` keep the export statement span; for a plain
+    // top-level `const foo = ...` use the declaration, not the whole program.
+    push(kindOf(holder) === "export_statement" ? holder! : stmt, "function", name);
   }
 
   // Methods belong to their class (class → contains → method).
-  for (const cls of root.findAll({ rule: { kind: "class_declaration" } })) {
+  const classKinds = new Set(["class_declaration", "abstract_class_declaration"]);
+  for (const cls of topNodes.filter((n) => classKinds.has(kindOf(n)))) {
     const clsName = cls.field("name")?.text() ?? "";
     if (!clsName) continue;
     for (const m of cls.findAll({ rule: { kind: "method_definition" } })) {
-      const owner = m.ancestors().find((a) => kindOf(a) === "class_declaration" || kindOf(a) === "abstract_class_declaration");
+      const owner = m.ancestors().find((a) => classKinds.has(kindOf(a)));
       if (owner?.id() !== cls.id()) continue;
       const mName = m.field("name")?.text() ?? "";
       if (!mName || mName === "constructor") continue;

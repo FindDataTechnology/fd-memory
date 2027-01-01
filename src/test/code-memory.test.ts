@@ -22,7 +22,7 @@ import { newPage } from "../okf.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
 import { validateMemoryProfile } from "../memory-profile.js";
-import { indexCodeRepo, loadCodeSymbols, codeVectorKey } from "../code-index.js";
+import { indexCodeRepo, loadCodeSymbols, codeVectorKey, parseCodeFile } from "../code-index.js";
 
 const PG = () => (process.env.FD_MEMORY_PG_URL ||= "postgresql://fd@127.0.0.1:5432/fd_memory");
 const RECIPES_DIR = fileURLToPath(new URL("../../docs/memory-recipes", import.meta.url));
@@ -440,4 +440,42 @@ test("a code profile surfaces symbol-attached knowledge pages and as_of brings b
   } finally {
     rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
+});
+
+test("parseCodeFile handles TS-only declarations and JS files without invalid ast-grep kinds", () => {
+  const ts = parseCodeFile(
+    "src/abstract.ts",
+    `import { util } from "./util.js";
+export abstract class BaseClient {
+  abstract send(): void;
+  close() { return util(); }
+}
+export interface Options { retries: number }
+export type Retry = (n: number) => number;
+export enum Mode { Fast, Safe }
+const localArrow = (x: number) => x + 1;
+export const exportedArrow = (y: number) => y * 2;
+`,
+  );
+  assert.ok(ts, "TS file parses");
+  const names = ts!.symbols.map((x) => x.kind + ":" + x.name).sort();
+  assert.ok(names.includes("class:BaseClient"));
+  assert.ok(names.includes("interface:Options"));
+  assert.ok(names.includes("type:Retry"));
+  assert.ok(names.includes("enum:Mode"));
+  assert.ok(names.includes("function:localArrow"));
+  assert.ok(names.includes("function:exportedArrow"));
+  const method = ts!.symbols.find((x) => x.kind === "method" && x.name === "close");
+  assert.ok(method && method.parent === "BaseClient");
+  const local = ts!.symbols.find((x) => x.name === "localArrow")!;
+  assert.ok(local.endLine - local.startLine <= 2, "plain const arrow span is the declaration, not the whole file");
+
+  const js = parseCodeFile("src/plain.js", `import x from "./a.js";
+export class B { n() { return x; } }
+const f = function () { return 1; };
+`);
+  assert.ok(js, "JS file parses");
+  assert.ok(js!.symbols.some((x) => x.kind === "class" && x.name === "B"));
+  assert.ok(js!.symbols.some((x) => x.kind === "method" && x.name === "n"));
+  assert.ok(js!.symbols.some((x) => x.kind === "function" && x.name === "f"));
 });
