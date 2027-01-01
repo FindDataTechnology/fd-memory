@@ -1,0 +1,123 @@
+{
+  "schema": "object-instance/1",
+  "envelope": "spec-envelope/1",
+  "id": "pkt-004-change-summary",
+  "title": "变更摘要",
+  "version": "1.0.0",
+  "status": "review",
+  "owner": "tide",
+  "objectType": "document",
+  "kind": "change-summary",
+  "template": {
+    "id": "doc-change-summary",
+    "version": "1.0.0",
+    "digest": "sha256:95e0fec7433b391bb86f76ae330ecdbb23b91725dfa56634fc3db7f5049bb5e7"
+  },
+  "blocks": {
+    "summary": "新增 LongMemEval-S 错误归因：把已提交的 k=5 QA 报告（500 题，0.684）与 k=5/10 检索明细（470 非 abstention）按 question_id join，分成 retrieval_only_at_10 / retrieval_miss_k10 / context_present_answer_wrong / retrieval_record_missing 四类，输出 JSON+Markdown 报告；明确 k10_qa_executed=false，检索上限不等于 k=10 QA 分数。",
+    "changes": [
+      {
+        "area": "src/longmemeval-analysis.ts",
+        "description": "实现纯函数 analyzeLongMemEval： join QA 与 retrieval 明细（支持 per_question 列表/对象形态），保留 question_id、by_type、abstention 口径，做 totals/by_type/overall_modes 恒等校验，并对检索报告缺失/错位 fail loudly；输出 longmemeval-error-analysis/1 且 k10_qa_executed:false。"
+      },
+      {
+        "area": "src/test/longmemeval-analysis.test.ts",
+        "description": "新增 4 条测试：合成 8 题覆盖四类错因+abstention 与恒等断言、无检索记录记 retrieval_record_missing、接受 per_question 列表并拒绝错位报告、读取真实两份 bench 报告断言 questions=500/correct=342/wrong=158/by_type=500/abstention=30。"
+      },
+      {
+        "area": "scripts/longmemeval-analysis.mjs",
+        "description": "默认读取 bench/longmemeval-s-qa-report.json 与 bench/longmemeval-s-report.json，生成 bench/longmemeval-s-error-analysis.json 与 .md（按题型表、错因分布、4 个 k=10 retrieval-only 样例、边界声明）。"
+      },
+      {
+        "area": "docs/memory-recipes/longmemeval-k10-attribution.md + docs/memory-recipes/README.md",
+        "description": "记录数据 sha256 d6f21ea9…a442、口径与边界、复跑命令、下一步用 scripts/longmemeval-qa.mjs --k 10 执行真实 k=10 QA 的命令模板（凭据只写环境变量名）。"
+      },
+      {
+        "area": "verification/verification.yaml",
+        "description": "为 us-mkf-frontier-score.A4 绑定 4 条真实测试名与 join 数字、k10_qa_executed=false 说明。"
+      },
+      {
+        "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-004-change-summary/instance.json",
+        "description": "补全 doc-change-summary@1.0.0 实例；status=review、version=1.0.0。"
+      }
+    ],
+    "verification": [
+      {
+        "command": "npm run build",
+        "result": "exit 0；tsc -p tsconfig.json 编译通过并复制 pg-schema.sql 到 dist",
+        "status": "passed"
+      },
+      {
+        "command": "node --test dist/test/longmemeval-analysis.test.js",
+        "result": "exit 0；tests 4 / pass 4 / fail 0 / skipped 0（duration_ms 1301.774458）",
+        "status": "passed"
+      },
+      {
+        "command": "node scripts/longmemeval-analysis.mjs",
+        "result": "exit 0；QA k=5 342/500 (0.684)、wrong 158、abstention 30（25 对 5 错）；non-abstention 错因 retrieval_only_at_10=4 / retrieval_miss_k10=8 / context_present_answer_wrong=141 / retrieval_record_missing=0；k10_qa_executed=false，k10_retrieval_upside.count=4",
+        "status": "passed"
+      }
+    ],
+    "risks": [
+      "未执行 k=10 端到端 QA，报告只给检索上限（4 题在 k=10 才出现答案），不得解读为 k=10 QA 分数或增益。",
+      "归因基于既有报告里的检索记录与答案判分；若原始检索报告字段缺失会落入 retrieval_record_missing 或报错，不静默猜测。",
+      "scripts/longmemeval-analysis.mjs 只重算分析报告，不会重新跑 LongMemEval 检索或判答。"
+    ],
+    "followUps": [
+      "在配置 LLM 凭据后用 scripts/longmemeval-qa.mjs --k 10 实跑 500 题端到端 QA，再把真实 k=10 分数与当前检索上限对照。",
+      "把 context_present_answer_wrong 的 141 题进一步按题型/答案抽取失败原因细分。"
+    ]
+  },
+  "refs": [
+    {
+      "id": "longmemeval-analysis",
+      "path": "../../../../../src/longmemeval-analysis.ts"
+    },
+    {
+      "id": "longmemeval-analysis-test",
+      "path": "../../../../../src/test/longmemeval-analysis.test.ts"
+    },
+    {
+      "id": "longmemeval-analysis-script",
+      "path": "../../../../../scripts/longmemeval-analysis.mjs"
+    },
+    {
+      "id": "longmemeval-error-json",
+      "path": "../../../../../bench/longmemeval-s-error-analysis.json"
+    },
+    {
+      "id": "longmemeval-error-md",
+      "path": "../../../../../bench/longmemeval-s-error-analysis.md"
+    },
+    {
+      "id": "k10-attribution-doc",
+      "path": "../../../../../docs/memory-recipes/longmemeval-k10-attribution.md"
+    },
+    {
+      "id": "recipes-readme",
+      "path": "../../../../../docs/memory-recipes/README.md"
+    },
+    {
+      "id": "change-proposal",
+      "path": "../../../../../openspec/changes/memory-longmemeval-k10-attribution/proposal.md"
+    },
+    {
+      "id": "change-design",
+      "path": "../../../../../openspec/changes/memory-longmemeval-k10-attribution/design.md"
+    },
+    {
+      "id": "change-acceptance",
+      "path": "../../../../../openspec/changes/memory-longmemeval-k10-attribution/acceptance.yaml"
+    }
+  ],
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "change": "由模板 doc-change-summary@1.0.0 初始化"
+    },
+    {
+      "version": "1.0.0",
+      "change": "填充 memory-longmemeval-k10-attribution 的变更摘要、验证证据、风险与引用；status=review"
+    }
+  ]
+}

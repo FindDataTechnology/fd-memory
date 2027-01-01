@@ -348,6 +348,25 @@ bindings:
       keyword k=10 — no net gain). Reports: bench/longmemeval-s-pref-{keyword-k10,semantic-k10,
       semantic-k10-filtered,ablation}.json. Not part of this unit test.
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-frontier-score
+    scenario: A4
+    tests:
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval classifies a synthetic 8-question report into the 4 modes and keeps every identity"
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval counts a non-abstention wrong answer with no retrieval record as retrieval_record_missing"
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval accepts the retrieval per_question list shape and rejects reports that disagree"
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval joins the real LongMemEval-S k=5 QA report with the k=5/10 retrieval report"
+    evidenceMode: real
+    note: >-
+      memory-longmemeval-k10-attribution: src/longmemeval-analysis.ts adds pure analyzeLongMemEval joining the
+      committed LongMemEval-S k=5 QA report with the 470-question k=5/10 retrieval detail into
+      longmemeval-error-analysis/1. A synthetic 8-question fixture covers context_present_answer_wrong /
+      retrieval_only_at_10 / retrieval_miss_k10 plus abstention and asserts totals / by_type / overall_modes
+      identities; separate fixtures cover retrieval_record_missing and reject mis-aligned reports. Real report
+      join: questions 500 = 342 correct + 158 wrong, abstention 30 (25 correct / 5 wrong), non-abstention
+      470 = 317 + 153, modes context_present_answer_wrong 141, retrieval_only_at_10 4, retrieval_miss_k10 8,
+      retrieval_record_missing 0, k10_qa_executed false (no k=10 QA score is fabricated). Reports:
+      bench/longmemeval-s-error-analysis.json and .md; doc docs/memory-recipes/longmemeval-k10-attribution.md.
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-cross-session-qa
     scenario: A1
     tests:

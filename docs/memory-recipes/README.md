@@ -100,6 +100,10 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 
 结论：**k=5→10 是可复现的增益（+0.267）**；语义面（LLM 扩展+重排）首轮只返回约 3 条摘录导致 -0.10，`semanticRecall` 改为「重排结果在前、剩余 keyword 候选补到 limit」后追平到 20/30（5 题翻转获益、5 题翻转变差），相对 keyword k=10 没有净增益。因此 preference 题型的默认建议是 **keyword k=10**，semantic 保留为可声明机制，但不把「语义召回提升偏好 QA」写成已证实结论。报告：`bench/longmemeval-s-pref-keyword-k10.json`、`bench/longmemeval-s-pref-semantic-k10-filtered.json`、`bench/longmemeval-s-pref-semantic-k10.json`、`bench/longmemeval-s-pref-ablation.json`。
 
+### LongMemEval-S 全量错题归因与 k=10 检索上限（2027-01-01 离线分析）
+
+`scripts/longmemeval-analysis.mjs` 把全量 500 题 k=5 QA 报告（0.684，342/500）与 470 题 k=5/10 检索明细逐题连接，输出 `bench/longmemeval-s-error-analysis.json` / `.md`（schema `longmemeval-error-analysis/1`）。非 abstention 的 153 道错因：`context_present_answer_wrong` 141（92.2%，k=5 已命中仍答错）、`retrieval_only_at_10` 4（k=10 检索上限）、`retrieval_miss_k10` 8、`retrieval_record_missing` 0；abstention 30 题（25 对 / 5 错）单列。**口径**：`k10_qa_executed=false`，k=10 端到端 QA 未实跑，`k10_retrieval_upside=4` 只是检索可达上限，不是 k=10 QA 分数。数据 sha256、复跑命令与下一步 `scripts/longmemeval-qa.mjs --k 10` 模板见 `docs/memory-recipes/longmemeval-k10-attribution.md`。
+
 ## 后续可加的机制（不属于当前已实现范围）
 
 `vector`、`graph`（`page_links` 共享实体一跳/两跳）、`temporal`（`as_of`）已登记并接入 `memory_query profile=`（`src/profile-recall.ts`，测试 `src/test/memory-mechanisms.test.ts`）。
