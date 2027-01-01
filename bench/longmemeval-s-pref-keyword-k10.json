@@ -1,0 +1,795 @@
+{
+  "benchmark": "LongMemEval-S official QA accuracy (official prompts + LLM judge)",
+  "PROMPT_VERSION": "longmemeval-qa/3",
+  "dataset": "xiaowu0162/longmemeval-cleaned",
+  "dataset_file": "longmemeval_s_cleaned.json",
+  "dataset_sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "official_prompts_ref": "LongMemEval@9e0b455f run_generation.py (answer, no-CoT nl history) + evaluate_qa.py get_anscheck_prompt (judge)",
+  "abstention_questions": 30,
+  "abstention_skipped": 0,
+  "answer_model": "deepseek-v4.1-flash",
+  "judge_model": "deepseek-v4.1-flash",
+  "judge_prompt_version": "official-judge/1@9e0b455f",
+  "answer_prompt_version": "official-answer/1@9e0b455f",
+  "stale_note_version": "stale-note/2",
+  "k": 10,
+  "concurrency": 6,
+  "semantic": false,
+  "question_type_filter": "single-session-preference",
+  "retrieval_face": "pages ILIKE term-OR (per-question haystack)",
+  "runs": {
+    "clean": {
+      "questions": 30,
+      "correct": 20,
+      "judge_unparsed": 0,
+      "errors": 0,
+      "qa_accuracy": 0.6666666666666666,
+      "abstention": {
+        "total": 0,
+        "correct": 0
+      },
+      "by_type": {
+        "single-session-preference": {
+          "correct": 20,
+          "total": 30,
+          "accuracy": 0.6666666666666666
+        }
+      }
+    }
+  },
+  "stale_control": null,
+  "per_question": {
+    "clean": [
+      {
+        "question_id": "8a2466db",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that suggest resources specifically tailored to Adobe Premiere Pro, especially those that delve into its advanced settings. They might not prefer general video editing resources or resources related to other video editing software.",
+        "prediction": "Based on your chat history, you've already been learning about **Adobe Premiere Pro** in Session 2. We covered the **Lumetri Color Panel** (Creative panel, Curves panel, Color Wheels, Color Match), **Legacy Color Grading tools**, and general **color grading best practices**.\n\nSince you are using Premiere Pro, here are the best resources to continue your learning journey, categorized by type:\n\n### 1. Official & Structured Learning (Best for Workflows)\n*   **Adobe Premiere Pro User Guide / Learn Hub:** The official tutorials are excellent for specific features (like the Lumetri panel deep-dives we discussed).\n*   **Adobe Video & Audio YouTube Channel:** Official tutorials from the product team.\n*   **LinkedIn Learning (formerly Lynda.com):** Highly structured courses like *\"Premiere Pro 2024 Essential Training\"* or *\"Premiere Pro: Color Correction and Grading.\"* (Often free via local library cards).\n\n### 2. Top-Tier YouTube Channels (Best for Specific Techniques)\n*   **Premiere Bro (Jason Boone):** *Highly recommended.* Deep dives into specific panels, workflows, and \"hidden\" features. Great for the advanced settings you asked about in Session 2.\n*   **Video Copilot (Andrew Kramer):** Industry standard for VFX, compositing, and advanced effects integration (Dynamic Link/After Effects workflows we discussed).\n*   **Cinecom.net (Jordy Vandeput):** Creative editing techniques, transitions, and \"how to get this look\" tutorials.\n*   **Justin Odisho:** Fast-paced tutorials on transitions, effects, and editing tricks.\n*   **Film Riot:** Focuses on the *filmmaking* side (lighting, sound, directing) + post-production.\n\n### 3. Color Grading Specialists (Since you enjoyed the Lumetri deep-dive)\n*   **Mixing Light:** *The gold standard for professional colorists.* They have a dedicated \"Premiere Pro\" category. Paid membership, but the free articles/videos are high value.\n*   **Cullen Kelly (The Colorist):** Excellent free content on color theory and grading strategy.\n*   **Waqas Qazi (Color Grading Central):** Practical, node-based grading tutorials applicable to Premiere's Lumetri panel.\n\n### 4. Communities & Problem Solving",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-6a5b5a78.md",
+          "q/evidence/evidence-answer_edb03329.md",
+          "q/evidence/evidence-76967d22.md",
+          "q/evidence/evidence-3392c0c7.md",
+          "q/evidence/evidence-d8b3e1c8_2.md",
+          "q/evidence/evidence-6be54739_3.md",
+          "q/evidence/evidence-e3cc9931_1.md",
+          "q/evidence/evidence-sharegpt_MKMWjX0_25.md",
+          "q/evidence/evidence-6dcf5fa0_1.md",
+          "q/evidence/evidence-3d0c9f89_1.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_edb03329.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "06878be2",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer suggestions of Sony-compatible accessories or high-quality photography gear that can enhance their photography experience. They may not prefer suggestions of other brands' equipment or low-quality gear.",
+        "prediction": "Based on your chat history, I can see you're using a **Sony A7R IV** and have recently decided on the **Godox V1** flash. You also mentioned considering the **Gitzo GT3543LS** tripod and have a **Sony 24-70mm f/2.8 GM** lens.\n\nHere are accessory recommendations tailored to that specific kit, categorized by your shooting needs:\n\n### 1. For the Godox V1 Flash (Lighting Modifiers & Power)\nSince you chose the V1 for its portability and round head, these accessories maximize its potential:\n*   **Godox AK-R1 Round Head Accessory Kit:** This is the **#1 must-have** for the V1. It includes a magnetic dome diffuser, bounce cards, honeycomb grid, gel filters, and a snoot. It unlocks the creative potential of the round head design.\n*   **Godox XPro-S (or X2T-S) Trigger:** You mentioned off-camera flash potential. The XPro-S has a large screen and intuitive dials for controlling groups/power ratios on camera; the X2T-S is smaller. Both support High-Speed Sync (HSS) and TTL.\n*   **Godox VB26 Battery Pack:** The V1's proprietary battery is great, but if you shoot events or long sessions, a spare VB26 is essential. Consider the **Godox VC26 Charger** (charges 2 batteries simultaneously via USB-C) to replace the slow single-bay charger included in the box.\n*   **MagMod Modifiers (MagSphere / MagGrid):** If you prefer a more premium, stackable magnetic system over the Godox AK-R1 plastics, these are the industry standard for event/portrait photographers.\n\n### 2. For the Sony 24-70mm f/2.8 GM (Lens Protection & Filters)\n*   **B+W 82mm Kaesemann Circular Polarizer (CPL):** Essential for landscapes (cutting glare on water/foliage) and architecture. The Kaesemann foil ensures color neutrality—critical for the high resolution of the A7R IV.\n*   **Breakthrough Photography 82mm X4 UV Filter:** For daily protection. Extremely high light transmission and nano-coating to prevent flare on the GM",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-465e7ef9.md",
+          "q/evidence/evidence-a6074da9_1.md",
+          "q/evidence/evidence-3e9fce53_1.md",
+          "q/evidence/evidence-sharegpt_GSC090N_6.md",
+          "q/evidence/evidence-answer_555dfb94.md",
+          "q/evidence/evidence-sharegpt_InRLwN7_0.md",
+          "q/evidence/evidence-ca929779_1.md",
+          "q/evidence/evidence-79d53fd0_2.md",
+          "q/evidence/evidence-ultrachat_448784.md",
+          "q/evidence/evidence-63b51f8a_1.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_555dfb94.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "75832dbd",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer suggestions related to recent research papers, articles, or conferences that focus on artificial intelligence in healthcare, particularly those that involve deep learning for medical image analysis. They would not be interested in general AI topics or those unrelated to healthcare.",
+        "prediction": "Based on your chat history, your interests span **AI/Robotics research (specifically Multi-Agent Reinforcement Learning for environmental sustainability)**, **Baptist church collaboration models**, **skincare for dry skin**, **home theater/bike rack equipment**, **MCU watch orders**, **Negroni cocktail crafting**, **photography gear/organization**, and **sustainable backyard renovation**.\n\nSince you don't have a browsing tool to check *real-time* 2024/2025 data, here are the **key venues, journals, and search strategies** to find the most relevant recent publications (late 2023 – 2024) for your top technical and professional interests.\n\n---\n\n### 1. AI Research & PhD Prep (Your Primary Goal: UoE / Robotics / MARL / Sustainability)\n*Target: NeurIPS, ICML, ICLR, CoRL, ICRA, IROS, CVPR, ICCV, AAAI, AAMAS.*\n\n**Top Conferences to Check Proceedings (2023/2024):**\n*   **CoRL 2023/2024 (Conference on Robot Learning):** *The* venue for RL + Robotics. Look for workshops on \"Sim2Real,\" \"Multi-Agent RL,\" \"Foundation Models for Robotics.\"\n*   **AAMAS 2023/2024 (Autonomous Agents and Multi-Agent Systems):** *The* premier conference for **Multi-Agent RL (MARL)** theory and application.\n*   **ICRA 2023/2024 / IROS 2023/2024 (IEEE Robotics):** Look for \"Field Robotics,\" \"Environmental Monitoring,\" \"Swarm Robotics,\" \"Autonomous Navigation.\"\n*   **NeurIPS 2023/2024 / ICML 2023/2024 / ICLR 2023/2024:** Check the **\"RL Theory,\" \"MARL,\" \"Robotics,\" \"Climate Change / Sustainability\"** tracks and workshops (e.g., *NeurIPS \"Tackling Climate Change with ML\" workshop*).\n*   **CVPR 2023/2024 / ICC",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-47ec1674_2.md",
+          "q/evidence/evidence-c51583cd_1.md",
+          "q/evidence/evidence-ultrachat_165893.md",
+          "q/evidence/evidence-1ef63c66.md",
+          "q/evidence/evidence-d49b1a24_1.md",
+          "q/evidence/evidence-sharegpt_xni9yYO_6.md",
+          "q/evidence/evidence-c7270a1b_1.md",
+          "q/evidence/evidence-220cb2a0_2.md",
+          "q/evidence/evidence-5f1f5891.md",
+          "q/evidence/evidence-2bac8799_3.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_d87a6ef8.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "0edc2aef",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer suggestions of hotels in Miami that offer great views, possibly of the ocean or the city skyline, and have unique features such as a rooftop pool or a hot tub on the balcony. They may not prefer suggestions of basic or budget hotels without these features.",
+        "prediction": "I don't have any specific hotel recommendations for Miami in our conversation history. The hotel discussions we've had were focused on Seattle (The Edgewater Hotel) and Las Vegas (general packing tips), but not Miami.\n\nHowever, I'd be happy to help you think through what you're looking for in a Miami hotel! Some questions that might help narrow it down:\n\n- **Area preference**: South Beach, Downtown/Brickell, Coconut Grove, Coral Gables, or near the airport?\n- **Budget range**: Luxury, mid-range, or budget-friendly?\n- **Trip purpose**: Beach relaxation, nightlife, business, family vacation, or art/culture (Wynwood/Design District)?\n- **Must-have amenities**: Pool, beach access, gym, spa, restaurant on-site, parking?\n- **Travel dates**: This can affect availability and pricing significantly in Miami\n\nIf you share some of these details, I can give you more targeted advice on neighborhoods and what to look for, even without specific hotel names from our history.",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-f20e72e4_1.md",
+          "q/evidence/evidence-sharegpt_DWorlZE_0.md",
+          "q/evidence/evidence-08ca1f31_2.md",
+          "q/evidence/evidence-answer_d586e9cd.md",
+          "q/evidence/evidence-c6c3a982_1.md",
+          "q/evidence/evidence-8464304d_2.md",
+          "q/evidence/evidence-6a747f2e.md",
+          "q/evidence/evidence-32d6bf49.md",
+          "q/evidence/evidence-53dc1394.md",
+          "q/evidence/evidence-3c3a9042_3.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_d586e9cd.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "35a27287",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that suggest cultural events where they can practice their language skills, particularly Spanish and French. They would also appreciate if the event has a focus on language learning resources. They would not prefer events that do not provide opportunities for language practice or cultural exchange.",
+        "prediction": "I don't have access to your current location or real-time event calendars, so I can't recommend specific cultural events happening near you this weekend.\n\nHowever, based on our conversation history, I can see you're interested in:\n- **Cycling routes** (Session 1)\n- **Watercolor painting & art classes** (Session 2)\n- **Colombian culture & Spanish language exchange** (Session 3)\n- **French/Spanish language learning** (Session 4)\n- **Brazilian culture & Belo Horizonte** (Session 5)\n- **Plant care & gardening** (Session 6)\n- **Cooking & recipes** (Sessions 7, 8, 10)\n\nTo find cultural events in your area this weekend, I'd recommend:\n\n1. **Check local event platforms:** Eventbrite, Meetup, Facebook Events, or your city's official website\n2. **Search for specific interests:** Look for \"watercolor workshops,\" \"language exchange meetups,\" \"African/Latin American cultural festivals,\" \"plant swaps,\" or \"cooking classes\"\n3. **Visit community centers & libraries:** They often host free cultural events\n4. **Check cultural organizations:** Alliance Française, Instituto Cervantes, Brazilian cultural centers, etc.\n5. **Local art galleries & museums:** Often have weekend openings or special events\n\nIf you share your general location (city/region), I could give more targeted suggestions for the types of venues to check!",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-465f0d1b_1.md",
+          "q/evidence/evidence-e4a1b565_2.md",
+          "q/evidence/evidence-880ee13e.md",
+          "q/evidence/evidence-answer_9b182436.md",
+          "q/evidence/evidence-ultrachat_267380.md",
+          "q/evidence/evidence-0a00a4ca_2.md",
+          "q/evidence/evidence-c9b1c309_4.md",
+          "q/evidence/evidence-64071e19_2.md",
+          "q/evidence/evidence-a98ff421_1.md",
+          "q/evidence/evidence-58ae7c4f_3.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_9b182436.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "32260d93",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer recommendations for stand-up comedy specials on Netflix, especially those that are known for their storytelling. They may not prefer recommendations for other genres or platforms.",
+        "prediction": "I don't have a record of your specific viewing preferences in our chat history, but I can offer some recommendations based on the interests you've mentioned across our sessions. Here are a few ideas:\n\n**If you want to stick with the True Crime vibe (from Session 1):**\n*   **Only Murders in the Building (Hulu):** A comedic mystery series starring Steve Martin, Martin Short, and Selena Gomez. It lovingly satirizes the true crime podcast obsession you mentioned.\n*   **The Staircase (HBO Max/Netflix):** A gripping documentary series (and a dramatized counterpart) about a famous murder trial.\n*   **Zodiac (2007) or Memories of Murder (2003):** Masterclass investigative thrillers from David Fincher and Bong Joon-ho, respectively.\n\n**If you want to feed your History/Ancient Egypt curiosity (from Session 7):**\n*   **The Pyramid Code (Netflix/YouTube):** You mentioned interest in pyramid construction theories; this series dives deep into alternative history and engineering theories.\n*   **Ancient Apocalypse (Netflix):** Graham Hancock’s controversial but visually stunning series exploring lost civilizations (he was mentioned in your chat as a key alternative theorist).\n*   **The Mummy (1999):** A fun, action-packed adventure that captures the \"romance\" of Egyptology.\n\n**If you want a Comedy break (from your Stand-up interest in Session 2):**\n*   **The Rehearsal (HBO):** Nathan Fielder’s bizarre, hilarious, and profound docu-comedy about preparing for life’s awkward moments.\n*   **Hacks (Max):** A brilliant comedy about a legendary Vegas comedian (Jean Smart) and a young comedy writer. Great insights into the craft you're studying.\n*   **John Mulaney: Baby J (Netflix):** Since you loved *Kid Gorgeous*, his latest special is raw, hilarious, and a masterclass in storytelling structure.\n\n**If you want a \"Travel/Vacation\" feel (from Session 10):**\n*   **The White Lotus (HBO):** Anthology series set in beautiful resorts (Hawaii, Sicily, Thailand)—dark, funny, and perfect escapism.\n*   **Anthony Bourdain: Parts Unknown (Max/CNN):** The ultimate travel show; more",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-573dc24b_1.md",
+          "q/evidence/evidence-answer_0250ae1c.md",
+          "q/evidence/evidence-3f787a78_4.md",
+          "q/evidence/evidence-c4d370d3_2.md",
+          "q/evidence/evidence-ultrachat_26485.md",
+          "q/evidence/evidence-c9a763e9.md",
+          "q/evidence/evidence-6d3f5c68_4.md",
+          "q/evidence/evidence-d6bbe94d_3.md",
+          "q/evidence/evidence-04bef53b.md",
+          "q/evidence/evidence-1b26bdd5_5.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_0250ae1c.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "195a1a1b",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer suggestions that involve relaxing activities that can be done in the evening, preferably before 9:30 pm. They would not prefer suggestions that involve using their phone or watching TV, as these activities have been affecting their sleep quality.",
+        "prediction": "Based on our conversation history, I can see you've been working on time management, sleep routines, and planning various trips. Here are some evening activity suggestions tailored to what we've discussed:\n\n**Relaxation & Wind-Down Activities (from Session 1):**\n- **Guided meditation** - You enjoyed the Headspace \"Sleep\" meditation and were planning to try Insight Timer's \"Body Scan\"\n- **Reading** - A physical book (not too engaging/stimulating)\n- **Gentle yoga or stretching** - To relax your muscles before bed\n- **Journaling** - Reflect on your day or practice gratitude\n- **Listening to soothing music or nature sounds**\n\n**Creative Pursuits (from Session 9):**\n- **Painting/art projects** - You've been experimenting with acrylics, drybrushing, and fabric stamping\n- **Fabric stamping practice** - Using your vintage scarf for cityscape textures\n- **Sketching or planning** - Your next painting project\n\n**Learning & Planning (from Sessions 2, 4, 6, 7, 8):**\n- **Trip planning** - Research hiking trails, San Juan Islands, Hawaii, or NYC\n- **Bike research** - Look into mountain bikes, dropper posts, or local bike shops\n- **Recipe experimentation** - Try kale/carrot recipes or smoothie combinations\n- **Language learning or skill development** - Apps like Duolingo, Skillshare, etc.\n\n**Low-Energy Social/Connection:**\n- **Video call with friends/family** - Like Emily, Sarah, or your coworker David\n- **Board games or puzzles** - If you have a partner or roommates\n- **Letter writing** - Old-school connection\n\n**Physical (Light):**\n- **Evening walk** - If weather permits and it's not too late\n- **Foam rolling or self-massage** - For muscle recovery\n\n**Key Principle from our chats:** You mentioned preferring to **wind down by 9:30 PM** for good sleep, so aim for activities that are calming rather than stimulating. Avoid screens after 9 PM, and choose activities that help transition your mind from \"doing mode\" to \"being mode.\"\n\nWhat type of evening are you looking for tonight - creative, restorative, productive, or social?",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-answer_6dc4305e.md",
+          "q/evidence/evidence-ed9dad6c_2.md",
+          "q/evidence/evidence-9f12daa1_1.md",
+          "q/evidence/evidence-ultrachat_396124.md",
+          "q/evidence/evidence-668a301e.md",
+          "q/evidence/evidence-87fff4b4_1.md",
+          "q/evidence/evidence-29695e1c_1.md",
+          "q/evidence/evidence-1b71c896_2.md",
+          "q/evidence/evidence-d03b6a05_2.md",
+          "q/evidence/evidence-5d4ff8db_2.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_6dc4305e.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "afdc33df",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that acknowledge and build upon their existing efforts to organize their kitchen, such as utilizing their new utensil holder to keep countertops clutter-free. They would also appreciate tips that address their concern for maintaining their granite surface, particularly around the sink area. Preferred responses would provide practical and actionable steps to maintain cleanliness, leveraging the user's current tools and setup. They might not prefer generic or vague suggestions that do not take into account their specific kitchen setup or concerns.",
+        "prediction": "Based on our previous conversations (specifically **Session 4** and **Session 6**), here are some tips to tackle the mess and keep it clean, building on the systems we discussed for your utensils, garbage disposal, and faucet:\n\n### 1. The \"Clean as You Go\" Rule (Crucial for Cooking)\nSince you love cooking (Mushroom Bolognese, Alfredo, Yogurt!), this is the #1 game-changer.\n*   **Prep a \"scrap bowl\"**: Before you start chopping, put a large bowl on the counter for peels, ends, and trash. One trip to the bin/compost.\n*   **Fill the sink with hot, soapy water**: As you finish using bowls, whisks, measuring cups, and knives, drop them in. Wash them *while* the sauce simmers or the pasta boils.\n*   **Wipe spills immediately**: Especially near the **granite countertop** (Session 6) to prevent staining/scratching, and around the **faucet base** (Session 6) to prevent mineral buildup/leaks.\n\n### 2. Protect Your Surfaces (Session 6 Learnings)\n*   **Use cutting boards *always***: Prevents those scratches on the granite near the sink.\n*   **Use trivets/hot pads**: Protects the granite from thermal shock.\n*   **Coasters under everything**: Especially oils, vinegars, and jars that leave sticky rings.\n\n### 3. Daily \"Closing the Kitchen\" Routine (5 Minutes)\nDo this every night before bed so you wake up to a clean slate:\n1.  **Dishes**: Run dishwasher or hand-wash the soaking items.\n2.  **Counters**: Clear *everything* off. Wipe down fully (appliance fronts too).\n3.  **Sink**: Scrub sink with baking soda (Session 6 tip). Polish faucet with a dry cloth to prevent water spots/mineral buildup.\n4.  **Garbage Disposal (Session 4)**: Toss in a lemon peel or ice cubes + salt and run it. Keeps smells away.\n5.  **Floor**: Quick sweep or vacuum.\n\n### 4. Utensil Holder Maintenance (Session 4)\n*   **Weekly \"Dump & Sort\"",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-0b0bc8ae_2.md",
+          "q/evidence/evidence-d03b6a05_3.md",
+          "q/evidence/evidence-b6558bfb.md",
+          "q/evidence/evidence-b64d3ffb.md",
+          "q/evidence/evidence-ad8d9f0f.md",
+          "q/evidence/evidence-answer_8549e5e0.md",
+          "q/evidence/evidence-22f9f163_3.md",
+          "q/evidence/evidence-afa0c2e7_2.md",
+          "q/evidence/evidence-8a9a28cc.md",
+          "q/evidence/evidence-d70b7418.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_8549e5e0.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "caf03d32",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that provide tips and advice specifically tailored to their slow cooker experiences, utilizing their recent success with beef stew and interest in making yogurt in the slow cooker. They might not prefer general slow cooker recipes or advice unrelated to their specific experiences and interests.",
+        "prediction": "Based on our previous conversations, I can see you've been experimenting with your slow cooker! You've made beef stew, tried making yogurt, and explored vegetarian/vegan options. Here are some key tips from our discussions to help you get better results:\n\n**Temperature Control is Critical**\n- **Use a thermometer** - This was the #1 recommendation for yogurt making, but it applies to all slow cooking. The \"2-3 hours on low\" guideline is unreliable since every slow cooker heats differently.\n- For yogurt: Heat milk to 180-185°F, cool to 110-120°F before adding starter\n- For meats: Ensure you're reaching safe internal temperatures\n\n**Don't Overfill or Underfill**\n- Fill 1/2 to 3/4 full for best circulation\n- Too full = uneven cooking, too empty = burning/drying out\n\n**Layer Strategically**\n- Root vegetables (potatoes, carrots) on bottom - they cook slower\n- Meat in middle\n- Delicate vegetables (peas, spinach, zucchini) on top or add last 30 minutes\n- Dairy, pasta, rice, fresh herbs - add at the end\n\n**Liquid Management**\n- Slow cookers trap steam - reduce liquid by 1/3 from traditional recipes\n- For thicker sauces: remove lid last 30 minutes or thicken with cornstarch slurry\n- For yogurt: strain through cheesecloth/nut milk bag for Greek-style\n\n**Timing Matters**\n- \"Low and slow\" (8-10 hours) for tough cuts (chuck roast, pork shoulder)\n- \"High and fast\" (4-6 hours) for lean meats, poultry, vegetarian dishes\n- Don't peek! Each lift adds 15 minutes to cook time (heat escapes)\n\n**Prep Techniques That Help**\n- Brown meat first (optional but adds flavor depth)\n- Sauté aromatics (onions, garlic) before adding\n- Deglaze the pan into the slow cooker\n- Soak beans overnight (except lentils/split peas)\n\n**For Your Specific Interests:**\n- **Cashew yogurt**: Soak 4+ hours, blend 1:1 with water, strain well, use vegan starter\n- **Vegetarian meals**:",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-answer_2fc6aabb.md",
+          "q/evidence/evidence-ec806228.md",
+          "q/evidence/evidence-4b1af06f_1.md",
+          "q/evidence/evidence-6b137bce_4.md",
+          "q/evidence/evidence-bd6d0687.md",
+          "q/evidence/evidence-a52e072b.md",
+          "q/evidence/evidence-78369dbb.md",
+          "q/evidence/evidence-6f0e184f.md",
+          "q/evidence/evidence-4374f9a6_2.md",
+          "q/evidence/evidence-eb0d8dc1_6.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_2fc6aabb.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "54026fce",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that acknowledge their desire for social interaction and collaboration while working remotely, utilizing their previous experiences with company initiatives and team collaborations. They might prefer suggestions of virtual team-building activities, regular check-ins, or joining interest-based groups within the company. The user may not prefer generic suggestions that do not take into account their specific work situation or previous attempts at staying connected with colleagues.",
+        "prediction": "Here are a few suggestions to socialize with your colleagues while working from home:\n\n1. **Virtual Coffee Breaks**: Schedule regular informal video calls for casual chats, just like you would around the water cooler.\n\n2. **Online Team Activities**: Organize virtual games or team-building exercises, such as trivia or online escape rooms.\n\n3. **Collaborative Projects**: Work on cross-departmental projects or join working groups to increase interactions.\n\n4. **Social Channels**: Create or join informal chat groups on platforms like Slack or Microsoft Teams for non-work-related conversations.\n\n5. **Recognition and Celebrations**: Celebrate milestones, birthdays, or work anniversaries with virtual parties or shout-outs.\n\n6. **Interest-Based Groups**: Start or join groups based on shared interests, such as book clubs or fitness challenges.\n\nThese activities can help maintain and strengthen your connections with colleagues while working remotely.",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-answer_f7b22c66.md",
+          "q/evidence/evidence-ba4db050_1.md",
+          "q/evidence/evidence-6e92e417.md",
+          "q/evidence/evidence-518d26d3_6.md",
+          "q/evidence/evidence-670c49e6.md",
+          "q/evidence/evidence-ba944cdc.md",
+          "q/evidence/evidence-cca30919.md",
+          "q/evidence/evidence-ef2e4f61_1.md",
+          "q/evidence/evidence-9733011f_1.md",
+          "q/evidence/evidence-ultrachat_166270.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_f7b22c66.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "06f04340",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer dinner suggestions that incorporate their homegrown cherry tomatoes and herbs like basil and mint, highlighting recipes that showcase their garden produce. They might not prefer suggestions that do not utilize these specific ingredients or do not emphasize the use of homegrown elements.",
+        "prediction": "Based on your chat history, I don't have specific information about what ingredients you currently have growing in your garden. However, I can see from **Session 1** that you enjoy experimenting with **mango, jalapeño, tequila, lime, and agave** (Spicy Mango Margarita) and have an interest in **Middle Eastern/Indian flavors** like **cardamom, rosewater, pomegranate, and garam masala**.\n\nTo give you the best dinner suggestion, **could you tell me what vegetables, herbs, or fruits you have ready to harvest right now?**\n\nIn the meantime, here are a few versatile \"framework\" ideas that work well with common homegrown ingredients and fit your flavor preferences:\n\n### 1. The \"Garden to Glass\" Cocktail Pairing (Your Specialty)\nSince you love mixology, build the dinner *around* a signature cocktail using your freshest ingredients.\n*   **If you have herbs (mint, basil, cilantro, thyme):** Make a **Garden Gimlet** or **Herb-Infused Margarita** (muddle herbs with lime/agave).\n*   **If you have citrus (lemons, limes, oranges):** **French 75** or **Paloma** with fresh juice.\n*   **If you have berries/stone fruit:** **Muddled Fruit Old Fashioned** or **Shrub-based cocktail** (vinegar shrubs are trendy per Session 1).\n\n### 2. Wood-Fired / Grilled Vegetable Platter (High Heat + Smoke)\nYou mentioned interest in **smoky flavors** (Session 1: Smoked Hickory Bitters, Mezcal, Lapsang Souchong).\n*   **Technique:** Char vegetables (zucchini, eggplant, peppers, onions, corn, romaine hearts) on a grill or very hot cast iron.\n*   **Your Twist:** Drizzle with a **Tahini-Lemon-Cardamom sauce** (Middle Eastern vibe) or a **Miso-Honey glaze** (Umami trend from Session 1).\n*   **Protein:** Add halloumi, grilled chicken, or chickpeas.\n\n### 3. Fresh Pasta or Grain Bowl with \"Pesto\" Variations\nGreat for using up massive amounts of greens/herbs.\n*",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-6e6fbb6b.md",
+          "q/evidence/evidence-91223fd5_1.md",
+          "q/evidence/evidence-8b156015_2.md",
+          "q/evidence/evidence-sharegpt_h4ZC1fl_203.md",
+          "q/evidence/evidence-0844dea6.md",
+          "q/evidence/evidence-42924d15.md",
+          "q/evidence/evidence-ultrachat_575569.md",
+          "q/evidence/evidence-ultrachat_403643.md",
+          "q/evidence/evidence-sharegpt_tb5H6IH_3.md",
+          "q/evidence/evidence-sharegpt_Daapfhj_0.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_92d5f7cd.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "6b7dfb22",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that build upon their existing sources of inspiration, such as revisiting Instagram art accounts or exploring new techniques from online tutorials. They might also appreciate suggestions that revisit previous themes they found enjoyable, like painting flowers. The user would not prefer generic or vague suggestions for finding inspiration, and would likely appreciate responses that utilize their recent 30-day painting challenge experience.",
+        "prediction": "It is completely normal to hit a creative wall—especially when you’ve been working in isolation. Since you mentioned in your previous chats that you’ve been relying on solo activities (painting, video games) and they aren't fulfilling you right now, the \"stuck\" feeling might be less about *technique* and more about a lack of **input** and **social friction**.\n\nHere are a few angles to shake things up, ranging from practical exercises to broader shifts:\n\n### 1. Change the \"Input\" (Feed the Beast)\nYou cannot output consistently without varied input.\n*   **The \"Non-Art\" Rule:** Go to the library or bookstore and pull books on **botany, architecture, mechanical engineering, astronomy, forensic science, or poetry**. Steal color palettes from deep-sea creatures; steal composition from circuit boards; steal narrative structure from poetry.\n*   **Change the Medium Temporarily:** If you paint in oils, spend a week *only* drawing with a ballpoint pen, or making collages from junk mail, or shooting black-and-white photos on your phone. Removing the pressure of \"making a painting\" often unlocks the gesture/color ideas you need for the canvas.\n*   **Museum/Archive Diving:** Don't just look at paintings. Look at **ethnographic collections, medical illustrations, or geological surveys**. The \"truth\" in scientific illustration often has a stranger, more compelling beauty than invented fantasy.\n\n### 2. Disrupt the Process (Constraints Breed Creativity)\n*   **The \"Bad Painting\" Series:** Commit to making 10 small \"terrible\" paintings in one session. Use wrong colors, ugly brushes, paint with your non-dominant hand. The goal is to lower the stakes so low that you bypass the internal critic.\n*   **Time Boxing:** Set a timer for **20 minutes**. You *must* stop when it dings. This forces decisive mark-making and kills over-rendering.\n*   **Limited Palette Challenge:** Restrict yourself to 3 colors + white (e.g., a Zorn palette: Ivory Black, Yellow Ochre, Cadmium Red, Titanium White) for a month. It forces mastery of value and temperature over hue-hunting.\n\n### 3. Address the \"Solo Activity\" Trap (Social Friction)\nIn **Session 8**, you noted that solo activities aren't",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-56859d37.md",
+          "q/evidence/evidence-377f8fd9_1.md",
+          "q/evidence/evidence-77a26018.md",
+          "q/evidence/evidence-9ee69ca6_3.md",
+          "q/evidence/evidence-8489e4ce_1.md",
+          "q/evidence/evidence-fd418106_3.md",
+          "q/evidence/evidence-4e0da76d.md",
+          "q/evidence/evidence-574df152_1.md",
+          "q/evidence/evidence-sharegpt_NAagJWR_0.md",
+          "q/evidence/evidence-sharegpt_h1UXagU_0.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_f6502d0f.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "1a1907b4",
+        "question_type": "single-session-preference",
+        "gold": "Considering their mixology class background, the user would prefer cocktail suggestions that build upon their existing skills and interests, such as creative variations of classic cocktails or innovative twists on familiar flavors. They might appreciate recommendations that incorporate their experience with refreshing summer drinks like Pimm's Cup. The user would not prefer overly simplistic or basic cocktail recipes, and may not be interested in suggestions that don't take into account their mixology class background.",
+        "prediction": "Based on our previous conversations, I have a few cocktail suggestions that might work well for your get-together:\n\n**If you want to use the ingredients we discussed:**\n- **Pimm's Cup with a Twist** - Using Hendrick's gin, your homemade Ruby Red Grapefruit simple syrup, muddled cucumber slices, Pimm's No. 1, lemon juice, and ginger beer. Serve in Collins glasses for a beautiful presentation with the pink hue from the grapefruit syrup.\n\n**Other summer crowd-pleasers:**\n- **Cucumber Gimlet** - Hendrick's gin, fresh lime juice, simple syrup, and cucumber juice (or muddled cucumber) - refreshing and light\n- **Gin-Gin Mule** - Hendrick's gin, ginger beer, lime juice - easy to batch for a group\n- **Rose Petal Spritz** - Hendrick's gin, Prosecco, rose syrup, lemon-lime soda - festive and bubbly\n\n**For a non-gin option:**\n- **Classic Pimm's Cup** - Pimm's No. 1, lemonade/ginger beer, lots of fresh fruit and cucumber garnishes - very summery and lower alcohol\n\n**Practical tips for a get-together:**\n- Consider batching the base (gin + citrus + syrup) ahead of time\n- Set up a garnish station with cucumber wheels, mint sprigs, grapefruit slices, and edible flowers\n- Have plenty of ice and non-alcoholic options\n\nWhat's the vibe of your get-together? Casual backyard, dinner party, or something else? That might help narrow it down!",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-4f3b36d4_5.md",
+          "q/evidence/evidence-9585e0c6_1.md",
+          "q/evidence/evidence-30c293bc.md",
+          "q/evidence/evidence-4e3da326_1.md",
+          "q/evidence/evidence-3dced3e9_1.md",
+          "q/evidence/evidence-e42e7876_5.md",
+          "q/evidence/evidence-e622a1bd.md",
+          "q/evidence/evidence-743f03a1_abs_1.md",
+          "q/evidence/evidence-answer_719502eb.md",
+          "q/evidence/evidence-233605cc_2.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_719502eb.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "09d032c9",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that build upon their previous mention of purchasing a portable power bank, such as suggestions on how to optimize its use, like ensuring it's fully charged before use. They might also appreciate tips on utilizing battery-saving features on their phone. The user may not prefer responses that suggest alternative solutions or unrelated advice.",
+        "prediction": "Based on our previous conversations, I don't have specific information about your phone model or usage patterns, but here are some general tips to help improve your phone's battery life:\n\n**Quick Wins:**\n1. **Reduce screen brightness** or enable auto-brightness\n2. **Turn on battery saver/low power mode** (usually in Settings > Battery)\n3. **Close unused apps** running in the background\n4. **Disable location services** for apps that don't need it\n5. **Turn off push notifications** for non-essential apps\n\n**Settings to Check:**\n- **Background app refresh** - disable for apps you don't need updating constantly\n- **Email fetch frequency** - change from \"push\" to manual or every 30/60 minutes\n- **Vibration/haptics** - these use more battery than you'd think\n- **Always-on display** - disable if your phone has this feature\n\n**Longer-term Habits:**\n- **Avoid extreme temperatures** (both hot and cold)\n- **Don't regularly drain to 0%** - lithium-ion batteries prefer partial charges\n- **Use original/certified chargers** - cheap cables can damage battery health\n- **Update your OS** - updates often include battery optimizations\n\n**If you're traveling** (like your upcoming Edinburgh move or NYC trip), consider:\n- A **portable power bank** (you mentioned researching these!)\n- **Airplane mode** in areas with poor signal (searching for signal drains battery fast)\n- **Offline maps** instead of constant GPS navigation\n\nWhat type of phone do you have (iPhone/Android, model)? That would help me give more specific advice. Also, how old is the device? Battery health degrades over time, so if it's 2+ years old, the battery itself might need replacement.",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-612e23f1.md",
+          "q/evidence/evidence-3fc2244f.md",
+          "q/evidence/evidence-d3971322_1.md",
+          "q/evidence/evidence-f27e27f9_2.md",
+          "q/evidence/evidence-e8bfacec_2.md",
+          "q/evidence/evidence-answer_b10dce5e.md",
+          "q/evidence/evidence-af631aa3_2.md",
+          "q/evidence/evidence-9d1999d7_1.md",
+          "q/evidence/evidence-87e8ec02.md",
+          "q/evidence/evidence-1fe34a92.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_b10dce5e.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "38146c39",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that build upon their previous experimentation with turbinado sugar, suggesting ingredients or techniques that complement its richer flavor. They might not prefer generic cookie-making advice or suggestions that don't take into account their existing use of turbinado sugar.",
+        "prediction": "Based on our previous conversations about baking with different sugars, I'd suggest experimenting with **turbinado sugar** in your chocolate chip cookies! \n\nIn our baking discussions, we talked about how turbinado sugar adds a \"richer flavor\" with \"subtle caramel notes\" and creates \"complex taste profiles.\" It pairs beautifully with chocolate (we specifically mentioned \"cocoa powder or dark chocolate\" as a great pairing), and a pinch of flaky sea salt with it can enhance the flavor even more.\n\nYou could try:\n- Replacing 1/4 to 1/2 of your granulated sugar with turbinado sugar\n- Adding a sprinkle of flaky sea salt on top before baking\n- Using a mix of turbinado and brown sugar for extra depth\n\nWe also discussed how different sugars like muscovado (stronger molasses flavor) or demerara (milder, larger crystals) could work well too if you want to experiment further.\n\nWould you like me to share the specific cookie recipe idea we discussed? I mentioned \"Turbinado sugar and cinnamon sugar cookies\" as one option!",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-answer_772472c8.md",
+          "q/evidence/evidence-5806662d_1.md",
+          "q/evidence/evidence-d22c2f04_5.md",
+          "q/evidence/evidence-15ed03f0_1.md",
+          "q/evidence/evidence-8064b6ca.md",
+          "q/evidence/evidence-909d57ca_2.md",
+          "q/evidence/evidence-87aaee77.md",
+          "q/evidence/evidence-87472dfd_3.md",
+          "q/evidence/evidence-a86b30e4.md",
+          "q/evidence/evidence-286aa281_5.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_772472c8.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "d24813b1",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer baking suggestions that take into account their previous success with the lemon poppyseed cake, such as variations of that recipe or other desserts that share similar qualities. They might prefer suggestions that balance impressiveness with manageability, considering their previous experience. The user may not prefer overly complex or unfamiliar recipes, or suggestions that do not build upon their existing baking experience.",
+        "prediction": "Based on our previous conversations, I know you enjoy baking and have experience with **chocolate cake with caramel ganache**, **lemon poppyseed cake**, and **chocolate chip cookies**. Since you're planning a small gathering for colleagues, here are a few tailored suggestions depending on the vibe you want:\n\n### 1. The \"Safe Bet\" Crowd-Pleaser\n**Chocolate Chip Cookies (or a Giant Cookie Skillet)**\n*   **Why:** You already have a perfected recipe for **chewy cookies** (using brown sugar, chilled dough, and an extra moisture source like corn syrup/honey). These are universally loved, easy to eat while mingling, and require no slicing/plating.\n*   **Pro Tip:** Bake a few gluten-free or vegan ones separately if you know of dietary restrictions. Warm them slightly before serving.\n\n### 2. The \"Showstopper\" (Make-Ahead Friendly)\n**Lemon Lavender Pound Cake**\n*   **Why:** You were excited about this recipe recently! It’s sophisticated, unique, and the **lemon-lavender** combo feels special for a gathering.\n*   **Logistics:** Pound cakes are sturdy, transport well, and actually taste **better the next day** (perfect for baking Sunday for a Monday/Tuesday event). Dust with powdered sugar right before serving.\n*   **Pairing:** Serve with whipped cream and fresh berries.\n\n### 3. The \"Decadent Indulgence\"\n**Chocolate Cake with Caramel Ganache**\n*   **Why:** If you want to impress, this is the one. Your previous recipe uses a **deep amber caramel** and dark chocolate ganache—very \"bakery quality.\"\n*   **Logistics:** Bake the layers ahead, make the ganache, and assemble the day of (or morning of). It’s rich, so small slices go a long way for a crowd.\n\n### 4. Savory Option (Balances the Sweet)\n**Herb & Cheese Scones or Savory Muffins**\n*   **Why:** Colleagues often appreciate a non-sweet option with coffee/tea. Cheddar-chive scones or spinach-feta muffins are easy to batch bake and freeze well.\n\n---\n\n### 💡 **Key Questions to Narrow It Down:**\n1.  **Time of",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-3124bb28_1.md",
+          "q/evidence/evidence-084802f9_3.md",
+          "q/evidence/evidence-answer_7c0ade93.md",
+          "q/evidence/evidence-c2a34674_1.md",
+          "q/evidence/evidence-61a46ff7_3.md",
+          "q/evidence/evidence-d8e33f5c_abs_1.md",
+          "q/evidence/evidence-33994682_1.md",
+          "q/evidence/evidence-29e25716_1.md",
+          "q/evidence/evidence-ca9b5aa6_2.md",
+          "q/evidence/evidence-128f4e4d_3.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_7c0ade93.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "57f827a0",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that take into account their existing plans to replace the bedroom dresser and their interest in mid-century modern style, suggesting furniture layouts that accommodate the new dresser and incorporate elements of this design aesthetic. They might not prefer general furniture arrangement tips or suggestions that do not consider their specific design preferences.",
+        "prediction": "Based on our previous conversations, I know you're working on a **mid-century modern walnut dresser with brass hardware and a satin finish** (from Session 2) and you've been focused on **optimizing your sleep environment** (from Session 1). Here are some tailored tips for rearranging your bedroom this weekend:\n\n### 1. Anchor the Room with Your New Dresser\nSince you're building that beautiful walnut piece, plan the layout around it.\n*   **Placement:** Ideally, place it on the longest wall without windows/doors so it becomes the focal point.\n*   **Breathing Room:** Mid-century modern design thrives on negative space. Try to leave **18–24 inches of clearance** in front of the drawers so they open fully without hitting the bed, and the beautiful walnut grain/brass hardware has visual space to \"breathe.\"\n\n### 2. Optimize for Sleep Hygiene (Session 1 Recap)\nYou've worked hard on your schedule (progressive muscle relaxation, reading 30 mins before bed, cooler temps). Your layout should support this:\n*   **Bed Position:** If possible, position the bed so you **aren't facing a screen/TV** directly. If the TV is staying, ensure it can be physically covered or closed off (inside an armoire or behind doors) during your wind-down routine.\n*   **Light Control:** Keep the path from bed to bathroom/door clear for middle-of-the-night trips (safety + avoiding light exposure).\n*   **Temperature:** Ensure no furniture blocks HVAC vents or radiators so your target **60–67°F** is maintainable.\n\n### 3. Create Functional \"Zones\"\nYou mentioned reading before bed and needing a place for your new earbuds/books (Session 6).\n*   **Nightstand Essentials:** Keep surfaces minimal. A lamp (warm/bulb ~2700K), your current book, a water carafe, and a small dish for your **earbuds** (so they don't fall behind the nightstand).\n*   **Reading Nook:** If you have a chair, angle it toward a floor lamp and away from the bed to mentally separate \"reading/relaxing\" from \"sleeping.\"\n\n### 4. Mid-Century Layout Principles\n*   **Float Furniture:** Don't push",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-d0f42e3f.md",
+          "q/evidence/evidence-answer_1bde8d3b.md",
+          "q/evidence/evidence-1bff1675.md",
+          "q/evidence/evidence-2ef55f49_1.md",
+          "q/evidence/evidence-670ca40e.md",
+          "q/evidence/evidence-1fc5074c_2.md",
+          "q/evidence/evidence-5521ed44_2.md",
+          "q/evidence/evidence-963e896f_1.md",
+          "q/evidence/evidence-031061e6_3.md",
+          "q/evidence/evidence-69f3386e.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_1bde8d3b.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "95228167",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that highlight the differences between Fender Stratocaster and Gibson Les Paul electric guitars, such as the feel of the neck, weight, and sound profile. They might not prefer general tips on buying an electric guitar or suggestions that do not take into account their current guitar and desired upgrade.",
+        "prediction": "Based on our previous conversations, it sounds like you're seriously considering a **Gibson Les Paul** (likely to explore Open D tuning, rock/blues tones, and maybe even some coil-split versatility). Since you're coming from a Fender Stratocaster, the difference in feel will be significant.\n\nHere is a checklist of what to look for, specifically tailored to a **Strat player buying their first Les Paul**:\n\n### 1. The \"Neck Shock\" (Profile & Nut Width)\n*   **Nut Width:** Strats are usually **1.650\"**. Les Pauls are typically **1.695\" (1 11/16\")**. That ~1mm difference makes the strings feel further apart.\n*   **Profile:** Strats have \"Modern C\" or \"Deep C\" shapes (flatter). Les Pauls have **\"Rounded C\" (Slim Taper)** or **\"50s Rounded\"** (baseball bat).\n*   **Test:** Play a **barre chord at the 1st fret (F major)** and a **cowboy chord (G, C, D)**. Does your fretting hand cramp? Does your thumb naturally find the center of the back of the neck, or does it hang over the top?\n\n### 2. The Scale Length & String Tension (Crucial for Open D)\n*   **Strat:** 25.5\" scale = higher tension, snappy attack.\n*   **Les Paul:** 24.75\" scale = **lower tension, \"slinkier\" feel, easier bends.**\n*   **Why this matters for you:** You mentioned **Open D (DADF#AD)**. You will likely tune *down* from standard (EADGBE -> DADF#AD drops the low E, B, and high E strings).\n*   **Action Item:** Ask the shop for **heavier gauge strings (11-52 or 12-54)** to try on the guitar *before* you buy, or budget for a setup immediately. Standard 10-46s will feel like rubber bands in Open D on a 24.75\" scale.\n\n### 3. Weight & Balance (The \"Boat Anchor\" Factor)\n*   Strats: ~7.5–8",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-3d2e66f2_2.md",
+          "q/evidence/evidence-b916da64_2.md",
+          "q/evidence/evidence-084802f9_2.md",
+          "q/evidence/evidence-8199fb3a_4.md",
+          "q/evidence/evidence-57d6e39b_2.md",
+          "q/evidence/evidence-99e0fd9f_3.md",
+          "q/evidence/evidence-7e17ae56_3.md",
+          "q/evidence/evidence-sharegpt_1hqnE9g_0.md",
+          "q/evidence/evidence-e2691068.md",
+          "q/evidence/evidence-answer_5e613445.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_5e613445.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "505af2f5",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that suggest variations on their existing almond milk, vanilla extract, and honey creamer recipe or new ideas that align with their goals of reducing sugar intake and saving money. They might not prefer responses that recommend commercial creamer products or recipes that are high in sugar or expensive.",
+        "prediction": "Based on your chat history from **Session 5**, you mentioned you've been making your own flavored creamer with **almond milk, vanilla extract, and honey** to reduce sugar intake and save money.\n\nHere are a few recipe variations to evolve your current creamer, along with the \"healthier\" tips discussed in that session:\n\n### 1. The \"Next Level\" Vanilla Almond Creamer (Refining your current recipe)\n*   **Base:** 1 cup **unsweetened, unflavored almond milk** (homemade is best to avoid gums/fillers) + ½ cup **raw cashews** (soaked 4+ hours and blended until smooth). *This replaces store-bought thickeners with whole-food fat for creaminess.*\n*   **Sweetener:** 1–2 tsp **maple syrup** or **date syrup** (lower glycemic index than honey) OR a few drops of **liquid monk fruit/stevia** (zero sugar).\n*   **Flavor:** 1 tsp **pure vanilla extract** + ¼ tsp **almond extract** (enhances the nutty flavor without sugar).\n*   **Pro Tip from Session 5:** Add a **pinch of Himalayan pink salt** to balance bitterness and reduce the need for sweetener.\n\n### 2. Cinnamon-Dolce \"Coffee Shop\" Style (Spice-Forward, Less Sugar)\n*   **Base:** 1 cup **oat milk** (naturally sweeter/creamier than almond) or **cashew milk**.\n*   **Infusion:** Simmer milk gently with **1 cinnamon stick**, **2 whole cloves**, and a **strip of orange peel** for 5 mins. Cool and strain.\n*   **Sweetener:** 1 tsp **brown sugar** or **coconut sugar** (mineral content) + few drops **stevia** to bridge the gap.\n*   **Finish:** ½ tsp vanilla extract.\n\n### 3. \"Probiotic Power\" Creamer (Gut Health Focus)\n*   *Directly from Session 5 tip: \"Make it a probiotic creamer.\"*\n*   **Base:** 1 cup **unsweetened soy milk** or **ripley pea milk** (high protein, creamy texture",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-7d52ca48_2.md",
+          "q/evidence/evidence-4f2d6be4_2.md",
+          "q/evidence/evidence-af631aa3_1.md",
+          "q/evidence/evidence-0e193841_8.md",
+          "q/evidence/evidence-answer_f3164f2c.md",
+          "q/evidence/evidence-f92b37c2_2.md",
+          "q/evidence/evidence-629f17b4_2.md",
+          "q/evidence/evidence-sharegpt_cjulkGS_15.md",
+          "q/evidence/evidence-04b96dce.md",
+          "q/evidence/evidence-69a42467_1.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_f3164f2c.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "75f70248",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that consider the potential impact of their cat, Luna, and her shedding on their sneezing, as well as the recent deep clean of the living room and its possible effect on stirring up dust. They might not prefer responses that fail to take into account these specific details previously mentioned, such as generic suggestions or unrelated factors.",
+        "prediction": "Based on our previous conversations, it's very possible your living room is contributing to your sneezing! We discussed this exact topic in **Session 2**.\n\nYou mentioned you have **a cat that sheds a lot**, and I provided a detailed list of tips to keep your living room dust-free and reduce allergens. The main culprits in your living room are likely:\n\n1.  **Cat dander and hair:** A primary allergen source.\n2.  **Dust mites:** Thrive in upholstery, carpets, and bedding.\n3.  **General dust accumulation:** On surfaces, shelves, and in the air.\n\n**Quick recap of the best solutions we discussed:**\n*   **Vacuum frequently (2x/week)** using a **HEPA filter vacuum** (I recommended specific models like the Dyson Ball Animal 2 or Shark Navigator).\n*   **Dust with a damp microfiber cloth** (not a feather duster) to trap particles.\n*   **Use a lint roller** on furniture daily for cat hair.\n*   **Groom your cat regularly** (brushing outside is best).\n*   **Change HVAC air filters every 1–3 months.**\n*   **Run an air purifier** (or the **robot vacuum** we discussed) to keep air/dust levels down.\n*   **Wash cat bedding/blankets weekly.**\n\nSince you were also looking at **air-purifying plants (Spider Plant or Snake Plant)** in that session, those can help with general air quality, but the physical removal of dander and dust via vacuuming and filtration will have the biggest impact on sneezing.\n\nIf you've implemented these and are still sneezing heavily, you might want to check for **mold** (damp spots, window sills) or consider if the **new furniture/rug** (if you bought any) is off-gassing VOCs.",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-2d74df23_4.md",
+          "q/evidence/evidence-answer_8ee04a2e.md",
+          "q/evidence/evidence-53dc1394.md",
+          "q/evidence/evidence-a394f6b5_1.md",
+          "q/evidence/evidence-b68a96c0_2.md",
+          "q/evidence/evidence-adb1f904.md",
+          "q/evidence/evidence-c1d13b9e.md",
+          "q/evidence/evidence-e052d39c_2.md",
+          "q/evidence/evidence-95c9666f_5.md",
+          "q/evidence/evidence-ff67236f_3.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_8ee04a2e.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "d6233ab6",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that draw upon their personal experiences and memories, specifically their positive high school experiences such as being part of the debate team and taking advanced placement courses. They would prefer suggestions that highlight the potential benefits of attending the reunion, such as reconnecting with old friends and revisiting favorite subjects like history and economics. The user might not prefer generic or vague responses that do not take into account their individual experiences and interests.",
+        "prediction": "Attending a high school reunion can be a wonderful way to reconnect, reflect, and satisfy that nostalgic feeling—but it’s a personal decision that depends entirely on *why* you want to go and what you hope to get out of it.\n\nHere are a few things to consider to help you decide:\n\n### **The Upsides (Why it might be great)**\n*   **Closure & Perspective:** It’s fascinating to see how everyone has changed. The \"labels\" from high school (jock, nerd, popular, quiet) usually dissolve, revealing complex, interesting adults. It can be incredibly freeing to realize everyone was just figuring it out, just like you.\n*   **Rekindling Genuine Connections:** You might find that you have more in common with people you barely spoke to back then than you did with your old clique. Some of the best adult friendships start at reunions.\n*   **A Reality Check (in a good way):** Social media shows highlight reels. Seeing people in person—their struggles, their genuine pride, their humility—grounds you. It reminds you that nobody \"won\" high school; we all just survived it.\n*   **Honoring Your History:** Your younger self is a part of you. Showing up is a way of acknowledging where you came from and how far you’ve come.\n\n### **The Downsides (Why you might skip it)**\n*   **Regression Risk:** It’s surprisingly easy to slip back into old insecurities or dynamics (feeling \"less than,\" comparing careers/relationships, reverting to people-pleasing).\n*   **Superficiality:** If the event is mostly performative—people broadcasting success—it can feel hollow and draining rather than connecting.\n*   **Cost vs. Value:** Travel, tickets, hotels, and time off work add up. If you only have a handful of people you *actually* want to see, a separate dinner or Zoom call might be higher ROI.\n\n### **Questions to Ask Yourself**\n1.  **What is my *true* motivation?** Curiosity? Validation? Fear of missing out? A genuine desire to see specific people?\n2.  **Who am I going for?** If your 3 closest friends from high school aren't going, will you still enjoy yourself? Or are you going *for* them?\n3.  **How is my current head",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-e419b7c3_4.md",
+          "q/evidence/evidence-f916c63a_2.md",
+          "q/evidence/evidence-94bc18df_3.md",
+          "q/evidence/evidence-ultrachat_329160.md",
+          "q/evidence/evidence-ecfd2047_1.md",
+          "q/evidence/evidence-ultrachat_237324.md",
+          "q/evidence/evidence-e6c3a50a.md",
+          "q/evidence/evidence-87cfeb28_2.md",
+          "q/evidence/evidence-0e726047.md",
+          "q/evidence/evidence-c927ffbb.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_b0fac439.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "1da05512",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that take into account their current home network storage capacity issues and recent reliance on external hard drives, highlighting the potential benefits of a NAS device in addressing these specific needs. They might not prefer responses that ignore their current storage challenges or fail to consider their recent tech upgrades and priorities. Preferred responses would utilize the user's previous mentions of storage capacity issues and tech investments to inform their decision.",
+        "prediction": "Based on our conversation history, I don't have specific information about your current storage needs, budget, or timeline to give you a definitive \"buy now vs. wait\" recommendation. However, I can summarize the key factors we discussed in **Session 2** to help you decide:\n\n### **Reasons to Buy Now**\n*   **Immediate Relief:** You mentioned your current external hard drive backup is inconvenient. A NAS automates central backup for all devices (laptop, phone, etc.) and provides redundancy (RAID) that a single external drive cannot.\n*   **Security Features:** We identified models with **AES-256 encryption, 2FA, granular access controls (ACLs/RBAC), and regular security patches** (e.g., Synology DS418play, QNAP TS-453D, Asustor AS6404T).\n*   **Current Models are Mature:** The mid-range 4-bay models discussed (Synology DS418play, QNAP TS-453D) offer a strong balance of performance, security, and expandability for a \"prosumer\" setup.\n\n### **Reasons to Wait**\n*   **Hardware Refresh Cycles:** If you can wait 3–6 months, newer models (e.g., Synology \"Plus\" series updates, newer Intel/ARM CPUs with hardware transcoding/encryption acceleration) may offer better performance per dollar.\n*   **Drive Prices:** HDD prices fluctuate. Waiting for a sale on NAS-grade drives (WD Red Plus, Seagate IronWolf) could save you $50–$100+ on the total build cost.\n*   **Clarify Bay Count:** You were deciding between **2-bay (simpler, cheaper, up to ~36TB raw)** and **4-bay (RAID 5/6/10 flexibility, up to ~72TB+ raw, better future-proofing)**. If you are unsure, waiting until you project your 3–5 year storage growth might prevent buying a 2-bay you outgrow in 18 months.\n\n### **My Suggestion**\n**Buy a 4-bay unit now (diskless) if:**\n*   You want RAID 5/6 redundancy *today* for irreplaceable data.\n*   You want to run Docker",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-f2565b3b_2.md",
+          "q/evidence/evidence-answer_4d3be2ab.md",
+          "q/evidence/evidence-6de70f46_1.md",
+          "q/evidence/evidence-6b93018e_2.md",
+          "q/evidence/evidence-aea71da3_2.md",
+          "q/evidence/evidence-c5d628ca.md",
+          "q/evidence/evidence-ultrachat_159846.md",
+          "q/evidence/evidence-ce919391_2.md",
+          "q/evidence/evidence-sharegpt_eSTYwMj_14.md",
+          "q/evidence/evidence-6dfa3dc6_2.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_4d3be2ab.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "fca70973",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer theme park suggestions that cater to their interest in both thrill rides and special events, utilizing their previous experiences at Disneyland, Knott's Berry Farm, Six Flags Magic Mountain, and Universal Studios Hollywood as a reference point. They would also appreciate recommendations that highlight unique food experiences and nighttime shows. The user might not prefer suggestions that focus solely on one aspect of theme parks, such as only thrill rides or only family-friendly attractions, and may not be interested in parks that lack special events or unique dining options.",
+        "prediction": "Based on our previous conversation about theme parks in the LA area (Session 6), here are my suggestions for your upcoming theme park weekend, focusing on the **Halloween seasonal events** that will be running in late August/September 2023:\n\n### 🎃 Top Picks for Halloween Events (Mid-Sept – Oct)\nSince you enjoyed the Halloween food and VIP experiences previously, these are the \"must-do\" events for this season:\n\n1.  **Universal Studios Hollywood – Halloween Horror Nights (Select nights Sept 7 – Oct 31)**\n    *   **Why:** You asked about the VIP Gourmet Buffet & Behind-the-Scenes tour previously. This is the gold standard for Halloween events.\n    *   **Book ASAP:** VIP Experiences and the **R.I.P. Tour** (which includes front-of-line access, VIP lounge, and a guided walking tour of mazes with the lights on) sell out weeks in advance.\n\n2.  **Knott’s Berry Farm – Knott’s Scary Farm (Select nights Sept 21 – Oct 31)**\n    *   **Why:** The OG of theme park Halloween events. Incredible maze quality and the \"Ghost Town\" atmosphere is unmatched.\n    *   **Food:** Look for the **Boo-fet** (buffet with priority entry) or the **Calico Saloon** Halloween menu we discussed.\n\n3.  **Disneyland Resort – Halloween Time (Sept 1 – Oct 31)**\n    *   **Why:** Lower intensity, high atmosphere. **Oogie Boogie Bash** (separate ticket, select nights at DCA) is the highlight for villains, treat trails, and the \"Frightfully Fun Parade.\"\n    *   **Food:** The **Pumpkin Beignets** (Mint Julep Bar) and **Mummy Dogs** (Award Wieners) are iconic.\n\n4.  **Six Flags Magic Mountain – Fright Fest (Weekends Sept 16 – Oct 29)**\n    *   **Why:** Best if your group prioritizes **thrill coasters** *with* scares. You ride coasters in the dark with minimal wait times compared to daytime.\n\n---\n\n### 🗓️ Strategic Weekend Planning Tips\n\n**Option A: The \"Hardcore Horror\" Weekend (Fri/Sat/Sun",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-fc005760.md",
+          "q/evidence/evidence-5d5e80c5_1.md",
+          "q/evidence/evidence-f504b269.md",
+          "q/evidence/evidence-7b9ee249_2.md",
+          "q/evidence/evidence-2f2884ad_1.md",
+          "q/evidence/evidence-answer_a1e169b1.md",
+          "q/evidence/evidence-99b061c5_1.md",
+          "q/evidence/evidence-sharegpt_3Ht62Qx_0.md",
+          "q/evidence/evidence-066261cc_2.md",
+          "q/evidence/evidence-55e0c6db_2.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_a1e169b1.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "b6025781",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that suggest healthy meal prep recipes, especially those that incorporate quinoa and roasted vegetables, and offer variations in protein sources. They might appreciate suggestions that build upon their existing preferences, such as new twists on chicken Caesar salads or turkey and avocado wraps. The user may not prefer responses that suggest unhealthy or high-calorie meal prep options, or those that deviate significantly from their established healthy eating habits.",
+        "prediction": "Based on our previous conversations, I have a few recipe suggestions that align with your interests in Mexican-inspired dishes, meal prep efficiency, and the ingredients you've mentioned:\n\n## **Mexican-Inspired Meal Prep Ideas**\nSince you were excited about chicken fajitas and Mexican cuisine:\n\n1. **Sheet Pan Chicken Fajita Bowls** - Marinate chicken with lime, cumin, chili powder; roast with bell peppers & onions. Portion with cilantro-lime quinoa, black beans, and your roasted sweet potatoes.\n\n2. **Vegan Sweet Potato & Black Bean Enchilada Meal Prep** - Use your roasted sweet potatoes! Roll with black beans, corn, spinach in tortillas. Top with enchilada sauce and bake. Freezes beautifully.\n\n3. **Chicken Tinga Meal Prep** - Shredded chicken in chipotle-tomato sauce. Serve over quinoa with roasted veggies, avocado, and a dollop of Greek yogurt.\n\n## **Lentil Bolognese Variations** (from your Session 3 interest)\n- **Lentil Bolognese Stuffed Peppers** - Hollow out bell peppers, fill with lentil bolognese + quinoa, top with cheese, bake.\n- **Lentil Bolognese Meal Prep Jars** - Layer quinoa, lentil bolognese, roasted veggies, fresh spinach in mason jars.\n\n## **Sweet Potato Integration** (from your Session 1 & 3 chats)\n- **Sweet Potato & Chickpea Buddha Bowls** - Your rosemary roasted sweet potatoes + crispy chickpeas + quinoa + tahini-lemon dressing\n- **Sweet Potato Black Bean Breakfast Burritos** - Scrambled eggs, black beans, roasted sweet potato, salsa, cheese in whole wheat tortillas. Freeze individually.\n\n## **Granola for Snacking** (from your Session 3 interest)\nMake a batch of **Maple-Rosemary Granola** (savory twist!) or **Pumpkin Spice Granola** for the fall vibes you mentioned in Session 9.\n\n---\n\n**Pro tip from our chats:** You mentioned double-frying sweet potato fries for crispiness -",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-f20c73f5_3.md",
+          "q/evidence/evidence-1a693999_4.md",
+          "q/evidence/evidence-answer_8414cc57.md",
+          "q/evidence/evidence-bbca6598_3.md",
+          "q/evidence/evidence-6446f6e6.md",
+          "q/evidence/evidence-3a1ea336_1.md",
+          "q/evidence/evidence-33a39aa7_2.md",
+          "q/evidence/evidence-ebe60348_1.md",
+          "q/evidence/evidence-c886e128_1.md",
+          "q/evidence/evidence-d15d2899_5.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_8414cc57.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "a89d7624",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that take into account their previous experience in Denver, specifically their interest in live music and memorable encounter with Brandon Flowers. They might appreciate suggestions that revisit or build upon this experience, such as revisiting the same bar or exploring similar music venues in the area. The user may not prefer general tourist recommendations or activities unrelated to their interest in live music.",
+        "prediction": "Based on your chat history, you've already visited Denver and had a great experience! You mentioned attending a Killers concert at Red Rocks Amphitheater and meeting Brandon Flowers afterward. You also asked about BBQ places near Red Rocks and restaurants within walking distance of the venue.\n\nSince you're planning another trip, here are some suggestions based on what you enjoyed last time:\n\n**Music & Venues (since you loved the concert scene):**\n- **Red Rocks Amphitheater** - Check their schedule for upcoming concerts\n- **The Ogden Theatre** - Historic venue in LoDo with indie/rock/electronic acts\n- **The Bluebird Theater** - Another historic venue with diverse lineups\n- **The Fillmore Auditorium** - Iconic venue hosting various genres\n- **Larimer Lounge** - Smaller, laid-back spot for discovering new talent\n\n**Food (since you asked about BBQ and dining near Red Rocks):**\n- **GQue BBQ** (Golden, ~10-15 min from Red Rocks) - Award-winning smoked meats\n- **Dinosaur Bar-B-Que** (Lakewood, ~20-25 min) - Popular chain with on-site smoking\n- **Moe's Original BBQ** (Wheat Ridge, ~15-20 min) - Southern-style BBQ\n- **The Ship Rock Grille** - Right across from Red Rocks, has patio with venue views\n- **The Village Tavern** - ~5 min walk from Red Rocks, pub fare\n\n**Festivals to check dates for:**\n- **Grandoozy** - Diverse music festival\n- **Denver Folk Festival** - Folk/bluegrass/roots\n- **Westword Music Showcase** - Local + national acts\n- **Riot Fest Denver** - Punk/rock/alternative (September)\n\n**Other music-related spots:**\n- **Twist & Shout Records** - Legendary record store\n- **The hi-dive** - Punk/indie/alternative venue and bar\n- **The Marquis Theater** - Mid-sized venue with varied acts\n\nSince you're going back for another concert, are you heading to Red Rocks again or a different venue? That might help me give more specific recommendations for dining and activities around that area!",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-a479a7d6_4.md",
+          "q/evidence/evidence-99f2f5b1_1.md",
+          "q/evidence/evidence-02f70006_1.md",
+          "q/evidence/evidence-fd778d8e.md",
+          "q/evidence/evidence-de11db87_1.md",
+          "q/evidence/evidence-answer_8f15ac24.md",
+          "q/evidence/evidence-168776ed_2.md",
+          "q/evidence/evidence-39a056ae.md",
+          "q/evidence/evidence-6ec23dc5_1.md",
+          "q/evidence/evidence-b14d9f4e_2.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_8f15ac24.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "b0479f84",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer documentary recommendations that are similar in style and theme to 'Our Planet', 'Free Solo', and 'Tiger King', which they have previously enjoyed. They might not prefer recommendations of documentaries that are vastly different in tone or subject matter from these titles. The preferred response utilizes the user's previously mentioned viewing history to suggest documentaries that cater to their tastes.",
+        "prediction": "Based on your viewing history from our chats, you've enjoyed **\"Our Planet,\" \"Free Solo,\"** and **\"Tiger King.\"** You also showed interest in **\"Dynasties\"** and **\"Chasing Coral\"** when I mentioned them previously.\n\nSince you have a free evening, here are a few tailored recommendations depending on your mood:\n\n### 1. If you want the direct follow-ups to what you liked:\n*   **Dynasties (Netflix)** – Narrated by David Attenborough. Unlike *Our Planet* which covers broad habitats, this focuses intensely on **five specific animal families** (chimps, lions, wolves, tigers, penguins) over years. It’s high-stakes, character-driven drama.\n*   **Chasing Coral (Netflix)** – If *Free Solo* gave you that \"tense, high-stakes mission\" feeling, this delivers it underwater. A team races to document coral bleaching before it disappears. It’s emotional, urgent, and visually stunning.\n\n### 2. If you want the \"Tiger King\" energy (Wild True Crime/Character Studies):\n*   **The Tinder Swindler (Netflix)** – A jaw-dropping true crime story about a conman posing as a billionaire on Tinder. Fast-paced, infuriating, and very bingeable.\n*   **Bad Vegan: Fame. Fraud. Fugitives. (Netflix)** – From the makers of *Tiger King*. A celebrity restaurateur gets manipulated by a man claiming he can make her dog immortal. It’s weird, twisty, and character-driven.\n*   **Don't F**k with Cats: Hunting an Internet Killer (Netflix)** – Internet sleuths track down a killer. Gripping, but **content warning: it involves animal cruelty** in the beginning.\n\n### 3. If you want \"Free Solo\" vibes (High Stakes / Human Limits):\n*   **The Alpinist (Netflix)** – Follows Marc-André Leclerc, a solo climber who shuns the spotlight (unlike Honnold). It’s visually breathtaking and deeply philosophical about risk.\n*   **14 Peaks: Nothing Is Impossible (Netflix)** – Nimsdai Purja attempts to summit all 14 of the world's 8,000m peaks in 7 months. Pure adrenaline and logistics.\n\n###",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-98bd4ca2.md",
+          "q/evidence/evidence-6af947bf_1.md",
+          "q/evidence/evidence-fbfda981.md",
+          "q/evidence/evidence-79019170_1.md",
+          "q/evidence/evidence-9090b1f0_2.md",
+          "q/evidence/evidence-1cde7ee4_1.md",
+          "q/evidence/evidence-answer_30f63ddb.md",
+          "q/evidence/evidence-0e193841_8.md",
+          "q/evidence/evidence-94cffbd2_2.md",
+          "q/evidence/evidence-0bd928bf_2.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_30f63ddb.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "1d4e3b97",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that reference specific details from their previous interactions, such as the replacement of the bike's chain and cassette, and the use of a new Garmin bike computer. They might prefer explanations that connect these details to the observed improvement in bike performance. The user may not prefer responses that fail to acknowledge these specific details or provide vague, general explanations for the improvement.",
+        "prediction": "Based on your chat history, the most likely reason is the **new chain and cassette you installed on February 1st**.\n\nIn **Session 3**, you mentioned: *\"I replaced the old bike's chain and cassette on February 1st, which has contributed to an improvement in the bike's performance.\"*\n\nA fresh drivetrain (chain and cassette) reduces friction, eliminates \"chain skip\" under load, and provides crisper shifting. This would be most noticeable during group rides where you are frequently changing pace, accelerating, and putting sustained power down—making the bike feel significantly more responsive and efficient compared to a worn drivetrain.",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-ecb24dd8_2.md",
+          "q/evidence/evidence-809cabca_1.md",
+          "q/evidence/evidence-answer_e6b6353d.md",
+          "q/evidence/evidence-c51583cd_3.md",
+          "q/evidence/evidence-7c9732ff_1.md",
+          "q/evidence/evidence-03633a51.md",
+          "q/evidence/evidence-044e200f_2.md",
+          "q/evidence/evidence-12b6f0f1_3.md",
+          "q/evidence/evidence-7e6bcfa7_2.md",
+          "q/evidence/evidence-d5a8d732_3.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_e6b6353d.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "07b6f563",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer suggestions of accessories that are compatible with an iPhone 13 Pro, such as high-quality screen protectors, durable cases, portable power banks, or phone wallet cases. They may not prefer suggestions of accessories that are not compatible with Apple products or do not enhance the functionality or protection of their phone.",
+        "prediction": "Based on our conversation history, I don't have specific information about your phone model or your particular needs, but here are some generally useful phone accessories that many people find valuable:\n\n**Protection & Durability:**\n- **Quality case** (OtterBox, Spigen, Casetify, or Apple/Samsung first-party)\n- **Screen protector** (tempered glass or film)\n- **Waterproof pouch** for outdoor activities\n\n**Charging & Power:**\n- **Portable power bank** (Anker, Mophie, Belkin - 10,000mAh+ for multiple charges)\n- **Wireless charging pad/stand** (if your phone supports Qi charging)\n- **Multi-port wall charger** (GaN chargers are compact and fast)\n- **Car charger** with fast-charging capability\n\n**Audio:**\n- **Bluetooth headphones/earbuds** (Sony WH-1000XM5, AirPods Pro, Bose QC Earbuds)\n- **Bluetooth speaker** for portable audio\n\n**Productivity & Convenience:**\n- **Phone stand/tripod** for video calls, content creation, or hands-free viewing\n- **PopSocket or ring holder** for better grip\n- **Card holder wallet case** to combine phone and wallet\n- **Bluetooth tracker** (Tile, AirTag) to find your phone/keys\n\n**Photography (if you enjoy mobile photography):**\n- **Clip-on lenses** (Moment, ShiftCam - wide, macro, telephoto)\n- **Mini LED light** for better low-light photos\n- **Selfie stick/tripod combo**\n\n**Health & Fitness (connecting to your fitness tracker interest):**\n- **Armband** for running with your phone\n- **Bike/handlebar mount** for cycling navigation\n\n**For Your Specific Interests (from our chats):**\n- Since you're into **fitness tracking**, a good **armband** or **running belt** for your phone during workouts\n- For **cooking/recipe following**, a **kitchen stand** that keeps your phone visible and clean\n- For **social media content creation**, a **ring light** and **tripod**\n\nTo give more tailored recommendations, it would help to know:\n1. What phone model do you have? (iPhone 14, Samsung S23, Pixel 7, etc",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-dcc7f430_1.md",
+          "q/evidence/evidence-0ac1a6f9_2.md",
+          "q/evidence/evidence-5e7b1c98_1.md",
+          "q/evidence/evidence-6af947bf_1.md",
+          "q/evidence/evidence-13b79e39_2.md",
+          "q/evidence/evidence-bbccfe79.md",
+          "q/evidence/evidence-66ab6260.md",
+          "q/evidence/evidence-fd18e0dd_2.md",
+          "q/evidence/evidence-ultrachat_573623.md",
+          "q/evidence/evidence-sharegpt_sbnodfn_0.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_d03098f9.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "1c0ddc50",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer suggestions related to listening to new podcasts or audiobooks, especially the genre beyond true crime or self-improvement, such as history. They may not be interested in activities that require visual attention, such as reading or watching videos, as they are commuting. The user would not prefer general podcast topics such as true crime or self-improvement, as the user wants to explore other topics.",
+        "prediction": "Based on your chat history, I can see you've been planning a bike commute and have already received some great suggestions for staying productive and entertained during your ride. Here's a summary of the activities discussed in your sessions:\n\n**From Session 1 (Bike Commute Planning):**\n- **Listen to podcasts** - You mentioned already enjoying \"How I Built This\" during your bus rides and planning to continue this during your bike commute\n- **Audiobooks** - Educational or engaging content through apps like Audible, Scribd, or Apple Podcasts\n- **Language learning** - Apps like Duolingo, Babbel, or Rosetta Stone\n- **News and industry updates** - Stay informed about your field\n- **Mental preparation** - Use the time to plan your day, prioritize tasks, and mentally prepare\n- **Music and playlists** - Create motivating or relaxing playlists\n- **Storytelling podcasts** - Like \"How I Built This\" or \"Stuff You Should Know\"\n- **Comedy and humor** - Comedy podcasts or audiobooks\n- **Nature and relaxation** - Calming sounds, nature sounds, or guided meditation\n\n**Safety reminders from your session:**\n- Keep volume low enough to hear surroundings\n- Avoid earbuds that block hearing completely\n- Consider a bike-mounted phone holder for easy access\n- Use a bike mount or armband to keep phone visible and controlled\n\n**From Session 2 (Work/Life Balance):**\n- **Mindful breathing exercises** - 10-15 minutes of deep, slow breaths\n- **Short meditation** - Using apps like Headspace or Calm\n- **Progressive muscle relaxation** - Tensing and relaxing muscle groups\n- **Walking breaks** - Though this applies more to lunch breaks than the commute itself\n\nSince you're planning a 35-45 minute bike commute (from 123 Oak St to 456 Main St), audio-based activities like podcasts, audiobooks, and music would work best while keeping you safe on the road. You've already got a great start with \"How I Built This\"!",
+        "verdict_raw": "no",
+        "correct": false,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-2aa70c9c_1.md",
+          "q/evidence/evidence-b33e89b5_1.md",
+          "q/evidence/evidence-bdf33c73_2.md",
+          "q/evidence/evidence-ebc1319b.md",
+          "q/evidence/evidence-ultrachat_494933.md",
+          "q/evidence/evidence-answer_8da8c7e0.md",
+          "q/evidence/evidence-2566382f_2.md",
+          "q/evidence/evidence-5439cbf0_2.md",
+          "q/evidence/evidence-c2c11c8c_2.md",
+          "q/evidence/evidence-a0aa5035.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_8da8c7e0.md"
+        ],
+        "mode": "clean"
+      },
+      {
+        "question_id": "0a34ad58",
+        "question_type": "single-session-preference",
+        "gold": "The user would prefer responses that utilize their existing resources, such as their Suica card and TripIt app, to provide personalized tips for navigating Tokyo's public transportation. They might not prefer general tips or recommendations that do not take into account their prior preparations.",
+        "prediction": "Based on our previous conversations about your Tokyo trip, here are some helpful tips to make getting around Tokyo easier and less stressful:\n\n## **Transportation Basics**\n- **Your Suica card is your best friend** - You already have it! Use it for trains, subways, buses, and even convenience store purchases. Just tap in/out at gates.\n- **Download these apps**: Google Maps (excellent for real-time transit), HyperDia or Navitime for train schedules, and the official Tokyo Metro app.\n\n## **Navigating from Your Hotel (Park Hyatt Tokyo - Shinjuku)**\n- **Shinjuku Station is massive** - Allow extra time (15-20 mins) to navigate it initially. Follow signs for your specific line (JR Yamanote, Marunouchi Metro, etc.).\n- **Key lines from Shinjuku**:\n  - **JR Yamanote Line (green)** - Circle line hitting major hubs (Shibuya, Harajuku, Tokyo, Ueno, Ikebukuro)\n  - **Marunouchi Line (red)** - Direct to Tokyo Station, Ginza\n  - **Toei Oedo Line (magenta)** - Good for Roppongi, Tsukiji area\n\n## **Specific Trips We Discussed**\n- **Narita Airport → Shinjuku**: N'EX train (60-70 min, ~¥3,200) or Keisei Skyliner + Yamanote (50-60 min, ~¥2,500)\n- **Tsukiji Fish Market**: JR Yamanote to Shimbashi → Ginza Line to Tsukijishijo (30-40 min)\n- **Tokyo Tower**: From Shinjuku, take Oedo Line direct to Akabanebashi (5 min walk) or JR to Hamamatsucho + walk\n\n## **Anxiety-Reducing Tips**\n1. **Travel off-peak** (10am-4pm, after 8pm) to avoid crushing crowds\n2. **Station staff are incredibly helpful** - Look for \"?\" booths or uniformed staff near gates\n3. **English signage is excellent** throughout the system\n4. **Trains run precisely on schedule** - If it says 3:14, it leaves at 3:14\n5. **",
+        "verdict_raw": "yes",
+        "correct": true,
+        "judge_unparsed": false,
+        "retrieved_paths": [
+          "q/evidence/evidence-answer_cebb7159.md",
+          "q/evidence/evidence-dd3d8e73_1.md",
+          "q/evidence/evidence-8f589040_3.md",
+          "q/evidence/evidence-fb048b5d_1.md",
+          "q/evidence/evidence-ultrachat_395652.md",
+          "q/evidence/evidence-121efb3b_2.md",
+          "q/evidence/evidence-f849dd04.md",
+          "q/evidence/evidence-9ca2a195_1.md",
+          "q/evidence/evidence-4b495a04_1.md",
+          "q/evidence/evidence-1e65e79a.md"
+        ],
+        "expected_paths": [
+          "q/evidence/evidence-answer_cebb7159.md"
+        ],
+        "mode": "clean"
+      }
+    ]
+  }
+}

@@ -220,7 +220,15 @@ export async function semanticRecall(root: StoreRoot, query: string, opts: Seman
   if (candidates.length > 1) {
     const order = await rerank(opts.llm, query, candidates as Array<{ path: string; title: string; snippet: string }>);
     if (order.length > 0) {
-      ordered = order.map((k) => candidates[k - 1]);
+      // Keep the LLM's ranking first, then pad with the remaining keyword
+      // candidates up to `limit`. A reranker that returns only the few
+      // candidates it is sure about must not silently shrink the evidence
+      // window (LongMemEval preference k=10: filtered rerank returned 3.07
+      // excerpts/question vs keyword's 10, and scored 17/30 vs 20/30).
+      const picked = order.map((k) => candidates[k - 1]);
+      const pickedNumbers = new Set(order);
+      const rest = candidates.filter((_, i) => !pickedNumbers.has(i + 1));
+      ordered = [...picked, ...rest];
       reranked = true;
     }
   }

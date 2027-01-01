@@ -295,3 +295,16 @@ bindings:
       question-type filter selects 1 of 2 tiny questions, accuracy 1 and 0 errors; frontier-score.test.js
       5/5 passes on Mac against real PG. Live preference-subset keyword vs semantic k=10 runs are recorded
       separately under bench/longmemeval-s-pref-*.json (not part of this unit test).
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-cross-session-qa
+    scenario: A1
+    tests:
+      - "src/test/cross-session-qa.test.ts::a selective reranker is padded with the remaining keyword candidates up to limit"
+    evidenceMode: real
+    note: >-
+      2027-01-01 LongMemEval preference k=10 semantic run showed the LLM reranker returning only
+      the candidates it was sure about (avg 3.07 excerpts/question vs keyword's 10) and scoring
+      17/30 vs keyword 20/30. semanticRecall now keeps the reranked hits first and pads with the
+      remaining keyword candidates up to `limit`; the regression test asserts the reranked answer
+      stays first, results reach the requested limit with no duplicate paths, and real PG is used.
+      Full padded semantic k=10 rerun report is recorded under bench/longmemeval-s-pref-*.json.

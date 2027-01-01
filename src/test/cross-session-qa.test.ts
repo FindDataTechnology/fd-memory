@@ -128,6 +128,34 @@ test("a zero-overlap paraphrase returns the latest conclusion attributed to its 
   }
 });
 
+test("a selective reranker is padded with the remaining keyword candidates up to limit", async () => {
+  const { home, root } = freshRoot();
+  try {
+    writeCorpus(root);
+    put(root, "camera-4", "sess-cam-4", "后来配了一个新镜头盖和相机背带。");
+    const selectiveLlm: LlmFn = async (prompt) => {
+      if (prompt.includes("recall assistant")) return JSON.stringify(["相机", "机身", "索尼", "富士", "镜头", "胶片"]);
+      if (prompt.includes("selecting memory notes")) {
+        const picks: number[] = [];
+        for (const line of prompt.split("\n")) {
+          const m = /^(\d+)\. /.exec(line);
+          if (m && /索尼|退掉/.test(line)) picks.push(Number(m[1]));
+        }
+        return JSON.stringify(picks);
+      }
+      return "[]";
+    };
+    const out = await semanticRecall(root, QUESTION, { llm: selectiveLlm, limit: 3 });
+    assert.equal(out.reranked, true);
+    assert.equal(out.results[0].path, "default/notes/camera-2.md");
+    assert.equal(out.results.length, 3, "reranked top hit plus keyword fallbacks fill the requested limit");
+    assert.ok(new Set(out.results.map((r) => r.path)).size === out.results.length, "no duplicate paths after padding");
+    assert.ok(out.results.some((r) => r.path !== "default/notes/camera-2.md"));
+  } finally {
+    dispose(home, root);
+  }
+});
+
 test("the exact-wording query returns the same verdict as the paraphrase (A2)", async () => {
   const { home, root } = freshRoot();
   try {
