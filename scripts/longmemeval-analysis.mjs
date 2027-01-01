@@ -178,7 +178,6 @@ function buildMarkdown(analysis, meta) {
   lines.push("## 备注（来自分析 notes）");
   lines.push("");
   for (const note of analysis.notes) lines.push(`- ${note}`);
-  lines.push("");
   return `${lines.join("\n")}\n`;
 }
 

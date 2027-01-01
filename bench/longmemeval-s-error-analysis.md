@@ -1,6 +1,6 @@
 # LongMemEval-S 错题归因与 k=10 检索上限（longmemeval-error-analysis/1）
 
-生成时间：2027-01-01T10:29:42.791Z
+生成时间：2027-01-01T12:17:56.604Z
 
 数据来源：
 - QA 报告：`bench/longmemeval-s-qa-report.json`（文件 sha256 `ff76d1ab2288d81f18bd5c4a2405f21a2dcb2be2f727f8820ec943f11cd08248`，dataset_sha256 `d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442`）
@@ -94,4 +94,3 @@ node scripts/longmemeval-analysis.mjs
 
 - k10_qa_executed=false：本分析只连接 k=5 端到端 QA 报告与 k=5/10 逐题检索明细；k=10 端到端 QA 尚未运行。k10_retrieval_upside 只是“证据在 k=10 才能被检索到”的检索可达上限，不代表 k=10 QA 会答对，也不是 k=10 QA 分数。
 - abstention 题（question_id 以 _abs 结尾，共 30 题，correct 25 / wrong 5）单列，不进入 4 类非 abstention 错因统计；总错题 158 = abstention 5 + 非 abstention 153。
-
