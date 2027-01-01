@@ -10,7 +10,12 @@ name: ci
 
 on:
   push:
-    branches: ["**"]
+    # Tide batch CI pushes the integration head to tide-ci/<sha12> and then
+    # dispatches this workflow explicitly; a push-triggered twin run would race
+    # the dispatched one under the concurrency group and produce cancelled
+    # duplicates. Normal branches and main still run on push.
+    branches-ignore:
+      - "tide-ci/**"
   pull_request:
   workflow_dispatch:
     inputs:
