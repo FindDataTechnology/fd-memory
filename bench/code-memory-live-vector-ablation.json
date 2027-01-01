@@ -1,7 +1,7 @@
 {
   "schema": "code-memory-live-vector-ablation/1",
   "date": "2027-01-01",
-  "root": "u-chengsishi@finddata",
+  "root": "live-root",
   "repo": "fd-memory",
   "dataset": "bench/code-memory-internal.json",
   "cases": 18,

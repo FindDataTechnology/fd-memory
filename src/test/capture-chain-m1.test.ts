@@ -172,7 +172,7 @@ test("tokenRefFor is stable and non-reversible, and distinguishes tokens", () =>
 test("three sessions' stop events in one coalesce window land as three pages", async () => {
   // Measured defect: the coalesce key was root+project+type, so every session's
   // `stop` inside one 5 s window became ONE page — `e6c8b836.md` on this machine
-  // held stops from acp-handshake-ws-qwen, paas-acp-rollout and chengsishi at
+  // held stops from acp-handshake-ws-qwen, paas-acp-rollout and the local user at
   // once. An observation that cannot be attributed is not an observation.
   const { landObserveEvent } = await import("../observe.js");
   const prevData = process.env.FD_MEMORY_DATA;

@@ -92,7 +92,7 @@ bindings:
       - src/test/cross-session-qa.test.ts::broadenTerms slides 2-char windows over CJK phrases, keeps latin words, and stays bounded
     evidenceMode: real
     note: >-
-      Real StoreRoot + PG; 3 sessions write conclusions, one superseded; the test asserts zero character-bigram overlap and zero keyword hits, then semanticRecall (scripted LLM double) returns camera-2 attributed sess-cam-2. Live run against the real gateway LLM: bench/cross-session-qa.json (pass=true, expanded terms, candidates=2, reranked). Live service 2026-12-31: yongyi-server plist now carries FD_MEMORY_SEMANTIC_URL/MODEL=deepseek-v4.1-flash/KEY (plist chmod 600); live /mcp memory_query on the u/chengsishi@finddata root — keyword face 0 hits for 「验证绑定是怎么补挂的」, semantic=true expanded 8 terms, 82 candidates, 3 results (top default/notes/9ccd9d8c.md). 2027-01-01 live rerun: the gateway expansion returned only compound phrases (「相机品牌」「镜头型号」…) that matched nothing, so candidates came back 0 — semanticRecall now broadens once (2-char CJK windows / latin words) when the first pass is empty and reports broadened_terms; the two new tests pin that path. Plist FD_MEMORY_SEMANTIC_URL moved to the LAN gateway http://192.168.1.3:32080 because the 100.64.0.10 tailscale path went offline.
+      Real StoreRoot + PG; 3 sessions write conclusions, one superseded; the test asserts zero character-bigram overlap and zero keyword hits, then semanticRecall (scripted LLM double) returns camera-2 attributed sess-cam-2. Live run against the real gateway LLM: bench/cross-session-qa.json (pass=true, expanded terms, candidates=2, reranked). Live service 2026-12-31: yongyi-server plist now carries FD_MEMORY_SEMANTIC_URL/MODEL=deepseek-v4.1-flash/KEY (plist chmod 600); live /mcp memory_query on the <live-root> root — keyword face 0 hits for 「验证绑定是怎么补挂的」, semantic=true expanded 8 terms, 82 candidates, 3 results (top default/notes/9ccd9d8c.md). 2027-01-01 live rerun: the gateway expansion returned only compound phrases (「相机品牌」「镜头型号」…) that matched nothing, so candidates came back 0 — semanticRecall now broadens once (2-char CJK windows / latin words) when the first pass is empty and reports broadened_terms; the two new tests pin that path. Plist FD_MEMORY_SEMANTIC_URL moved to a LAN gateway URL after the previous remote path went offline.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-cross-session-qa
     scenario: A2
@@ -178,7 +178,7 @@ bindings:
       keyword|semantic|graph|temporal), legal-dossier (legal, keyword|semantic|graph|temporal), erp-ops (erp,
       keyword|semantic|graph|temporal), code-repo (code, keyword|vector|graph|temporal); the CLI (spawned
       dist/index.js against a temp data dir) validates, rejects an unknown mechanism with non-zero exit, declares a
-      recipe into a root and lists it back. On the live root u-chengsishi@finddata all five new/updated recipes were
+      recipe into a root and lists it back. On the live root <live-root> all five new/updated recipes were
       also declared via `memory-profile declare` on 2027-01-01 and listed back with their mechanisms.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-domain-recipe-matrix
@@ -265,7 +265,7 @@ bindings:
       graph caller via retryLoop→withRetry/sleep, vector paraphrase) passes with kept_mechanisms=[keyword,graph,vector]
       and dropped=[]; no-embed fixture marks vector unavailable and drops graph on a single keyword case. Shipped
       internal dataset bench/code-memory-internal.json has 18 cases across repoqa (10), bug_localisation (4), internal
-      (4). Real run on live root u-chengsishi@finddata (fd-memory indexed 221 files / 1531 symbols / 2992 edges,
+      (4). Real run on live root <live-root> (fd-memory indexed 221 files / 1531 symbols / 2992 edges,
       no embed sidecar): keyword hit@10 0.833 / recall 0.833 / NDCG 0.637; keyword+graph hit@10 0.889 / recall 0.889 /
       NDCG 0.657; gate kept keyword+graph (NDCG +0.075); vector variants unavailable (embed sidecar off); reports
       committed at bench/code-memory-live-report.json and bench/code-memory-internal-report.json. Related suite:

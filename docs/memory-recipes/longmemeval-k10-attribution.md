@@ -115,7 +115,7 @@ node scripts/longmemeval-qa.mjs \
   --out bench/longmemeval-s-qa-k10-report.json
 ```
 
-- `--dataset` 默认是 `/Users/chengsishi/finddata/.bench-data/longmemeval_s_cleaned.json`（本机路径）；
+- `--dataset` 默认是 `~/.bench-data/longmemeval_s_cleaned.json`（本机路径）；
   运行前对照 `dataset_sha256 = d6f21ea9…a442`。
 - 长跑中断后可加 `--resume` 续跑；`--stale-control` 不是本对比所需；`--semantic` 与 `--question-type`
   是另外的消融维度，不要混入本次 k=5→10 对比。
