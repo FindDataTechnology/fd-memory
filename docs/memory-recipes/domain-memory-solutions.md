@@ -30,9 +30,9 @@
 |---|---|---|
 | `keyword` | 全文索引 | 已实现 |
 | `semantic` | LLM 扩展 + 重排 | 已实现（非向量） |
-| `vector` | dense embedding 召回。`page_vectors` 表与 `embed-gate` 串行闸**已在仓库里**（`src/db.ts` 的 `setPageVector`/`vectorsByModel`、`src/embed-gate.ts`），但线上 `FD_MEMORY_EMBED=off`、`memory.page_vectors = 0` | 登记为机制原语：把向量召回接进 `memory_query profile=`，候选与 keyword/semantic 融合 |
-| `graph` | 图扩展。`page_links` 表（共享实体/关系边，含 `readPageNeighbors` 一跳遍历与 supersede 链）**已存在**；代码符号图（tree-sitter 抽 def/ref/call/import）需要新建索引 | 先接 `page_links` 一跳扩展，再加代码符号图 |
-| `temporal` | `as_of` 时点读取 + `superseded_edges` 双时态（`memory_query` 已有 `as_of` 参数与 `memory_read_page` 的 `with_links` + `as_of`） | 从「查询参数」升级为「配方可声明的机制」 |
+| `vector` | dense embedding 召回：经 embed 边车把查询变向量，对 `page_vectors` 全量余弦取 Top-N，再过剖面 | **已实现并登记**（`src/profile-recall.ts`，`memory_query profile=` 走 `vector_unavailable` 命名错误；线上 `FD_MEMORY_EMBED=off`、`memory.page_vectors=0`，要启用需配嵌入边车并写入向量）。页面向量目前由 distill 写入 facts/experiences；代码符号页的向量写入随代码索引器落地 |
+| `graph` | 图扩展：从已准入种子沿 `page_links` 扩 1–2 跳（`readPageNeighbors` + supersede 链 + `as_of`） | **已实现并登记**（共享实体图）；**代码符号图仍待做**：tree-sitter 抽 def/ref/call/import 写进图 |
+| `temporal` | `as_of` 时点读取 + `superseded_edges` 双时态（按写入时刻 + 退役时刻看当时视图） | **已实现并登记**为配方修饰机制（keyword 种子面 + graph 扩展生效；semantic 种子面暂不传 `as_of`） |
 
 每个新机制必须先登记到 `RECALL_MECHANISMS`、在配方里可声明，并在它针对的题型上给出对照增益（负/零增益不写进配方）。
 

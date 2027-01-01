@@ -98,8 +98,8 @@ A standard MCP agent (streamable-http) that mounts fd-memory can call:
 | `memory_write_page` | Write a note (L1) |
 | `memory_handoff_begin` | Open a handoff (notify the next agent of the situation) |
 | `memory_handoff_list / accept / cancel` | List / claim / cancel handoffs |
-| `memory_query` | Full-page FTS search (both notes and L2); with `profile=<name>` it recalls under a declared domain memory profile and returns `profile_report` with exclusion counts ("已按剖面 X 排除 N 条"); with `semantic: true` it is paraphrase-tolerant (LLM query expansion → keyword union → LLM rerank) and each hit carries its `session_id` attribution; when the profile declares `mechanisms` (us-mkf-memory-recipes) recall uses the strongest enabled one — `keyword` (default) or `semantic` — and the response states `mechanism` |
-| `memory_profile_declare` / `memory_profile_list` | Declare (field-level validation, a missing field is rejected) / list a domain memory profile (`memory-profile/1`: retention, recall relations, visibility, mechanisms: keyword\|semantic). Shipped domain recipes: `docs/memory-recipes/` |
+| `memory_query` | Full-page FTS search (both notes and L2); with `profile=<name>` it recalls under a declared domain memory profile and returns `profile_report` with exclusion counts ("已按剖面 X 排除 N 条"); with `semantic: true` it is paraphrase-tolerant (LLM query expansion → keyword union → LLM rerank) and each hit carries its `session_id` attribution; when the profile declares `mechanisms` (us-mkf-memory-recipes / us-mkf-code-memory) recall runs the declared faces: seed faces `keyword` (default) / `semantic` (LLM expansion+rerank, unconfigured → `semantic_unavailable`) / `vector` (embedding cosine over `page_vectors`, unconfigured → `vector_unavailable`), plus modifiers `graph` (1–2 hop `page_links` expansion from admitted seeds) and `temporal` (honour `as_of`); the response states `mechanism` (primary seed face) and `applied_mechanisms` |
+| `memory_profile_declare` / `memory_profile_list` | Declare (field-level validation, a missing field is rejected) / list a domain memory profile (`memory-profile/1`: retention, recall relations, visibility, mechanisms: keyword\|semantic\|vector\|graph\|temporal). Shipped domain recipes: `docs/memory-recipes/` |
 | `memory_recent` | Recent page list |
 | `memory_read_page` / `memory_overview` | Single-page body (byte-paginated when long) / partition overview |
 | `memory_handoff_accept / cancel` | Claim (with full body, per-field truncation self-evidence) / cancel |
@@ -356,6 +356,7 @@ All environment variables are optional (default: lazy start, zero distillation).
 | `FD_MEMORY_SEMANTIC_URL` | *empty* | Base URL of an Anthropic-compatible `/v1/messages` endpoint — with a key it enables `memory_query semantic=true` (paraphrase-tolerant recall) |
 | `FD_MEMORY_SEMANTIC_KEY` | *empty* | API key for the semantic endpoint; both URL and KEY must be set or `semantic=true` answers `semantic_unavailable` |
 | `FD_MEMORY_SEMANTIC_MODEL` | `deepseek-flash` | Model id requested from the semantic endpoint |
+| `FD_MEMORY_DISTILLER_URL` / `DISTILLER_SHARED_TOKEN` | *empty* | Embed sidecar used by the `vector` mechanism (`/embed`); the `vector` face also honours the existing `FD_MEMORY_EMBED` kill switch, and answers `vector_unavailable` when unconfigured |
 
 Common starts:
 

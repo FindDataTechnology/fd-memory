@@ -1210,6 +1210,36 @@ export class RootDb {
     return out;
   }
 
+  /**
+   * Load page candidate rows for an explicit path list (vector / graph recall
+   * faces already know the paths). Returns the same shape the keyword face
+   * yields — metadata/sources stay JSON strings — plus updated_at, and applies
+   * the same alive / bitemporal visibility predicate as searchPages.
+   */
+  pagesByPaths(paths: string[], opts?: TemporalReadOpts): Array<{ path: string; title: string; snippet: string; project: string; type: string; sources: string; metadata?: string | null; updated_at?: string; superseded_by?: string | null; superseded_at?: string | null }> {
+    const uniq = [...new Set(paths.filter((p) => typeof p === "string" && p))];
+    if (uniq.length === 0) return [];
+    const vis = RootDb.visibilitySql("", opts);
+    type Row = { path: string; title: string; snippet: string; project: string; type: string; sources: string; metadata?: string | null; updated_at?: string; superseded_by?: string | null; superseded_at?: string | null };
+    const out: Row[] = [];
+    for (let i = 0; i < uniq.length; i += 200) {
+      const chunk = uniq.slice(i, i + 200);
+      const ph = chunk.map(() => "?").join(",");
+      try {
+        const rows = this.db
+          .prepare(
+            `SELECT path, title, project, type, sources, metadata, updated_at, substr(body, 1, 160) AS snippet
+               FROM pages WHERE path IN (${ph})${vis.clause}`,
+          )
+          .all(...chunk, ...vis.args) as unknown as Row[];
+        out.push(...rows);
+      } catch {
+        /* a failing batch yields nothing for those paths, never a crash */
+      }
+    }
+    return this.markForwardAsOf(out, opts?.asOf) as Row[];
+  }
+
   // Alive predicate (optimize-yongyi-read-surfaces 3.3): one definition of
   // "retired" for every read face. A page named by any live supersede list is
   // history — the digest already hid it, while search/recent still served it.

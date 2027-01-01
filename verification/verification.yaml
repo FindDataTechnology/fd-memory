@@ -175,3 +175,17 @@ bindings:
       All shipped docs/memory-recipes/*.profile.json validate as memory-profile/1 and cover keyword-only and semantic
       recipes (content-preference declares keyword|semantic); the CLI (spawned dist/index.js against a temp data dir)
       validates, rejects an unknown mechanism with non-zero exit, declares a recipe into a root and lists it back.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-recipe-matrix
+    scenario: A3
+    tests:
+      - "src/test/memory-mechanisms.test.ts::RECALL_MECHANISMS registers vector, graph and temporal and effectiveMechanism names the seed face"
+    evidenceMode: real
+    note: >-
+      registry + validation on the extended RECALL_MECHANISMS: vector|graph|temporal validate, unknown names still
+      rejected with profile_mechanisms_invalid; effectiveMechanism names the primary seed face (semantic > vector >
+      keyword) and evaluateMemoryProfile reports mechanisms=keyword|vector|graph. Implementation evidence for the
+      three new primitives lives in the same file: vector recall is a named error vector_unavailable when the embed
+      sidecar is unconfigured and otherwise recalls a zero-bigram paraphrase with profile filtering and exclusion
+      counts; graph expands keyword+graph recall 2 hops along page_links and counts profile-excluded neighbours;
+      temporal honours as_of (old conclusion + superseded_by at as_of, revised conclusion today).

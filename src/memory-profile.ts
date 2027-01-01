@@ -17,16 +17,25 @@
 //   recallRelations: non-empty string[]  — relation types recall follows
 //   visibility:      non-empty string[]  — audiences allowed to read
 //   mechanisms?:     non-empty string[]  — recall mechanisms the domain enables
-//                    (subset of RECALL_MECHANISMS: keyword | semantic). Omitted
-//                    means ["keyword"] — a profile never silently becomes
-//                    semantic; semantic must be declared and needs the semantic
-//                    LLM on the server (a named error, never a silent fallback).
+//                    (subset of RECALL_MECHANISMS: keyword | semantic | vector |
+//                    graph | temporal). Omitted means ["keyword"] — a profile
+//                    never silently becomes semantic/vector; a mechanism must be
+//                    declared, and an unconfigured semantic LLM / embed sidecar
+//                    is a named error, never a silent fallback.
 //
 // Mechanisms are the composable primitives (us-mkf-memory-recipes): a profile
-// picks the ones its domain needs, and recall applies the strongest enabled one
-// (semantic subsumes the keyword face: its candidates come from the same
-// keyword index plus query expansion + rerank). The registry below is the
-// single place a new mechanism is declared.
+// picks the ones its domain needs. Two kinds exist:
+//   · seed faces   — keyword | semantic | vector. `semantic` subsumes the
+//                    keyword candidate face (same index + query expansion +
+//                    rerank); `vector` is dense embedding cosine over the
+//                    page_vectors companion store; `keyword` is the full-text
+//                    index. effectiveMechanism() names the primary seed face.
+//   · modifiers    — graph | temporal. `graph` expands the admitted seeds along
+//                    the page_links graph (1–2 hops, supersede-resolved);
+//                    `temporal` lets the profile honour memory_query as_of (a
+//                    bitemporal read: pages written by then, not yet retired by
+//                    then). They layer over whatever seed face is declared.
+// The registry below is the single place a new mechanism is declared.
 //
 // Pages opt into a domain by carrying metadata { domain, relation, audience };
 // a page that lacks any of the three is excluded (named reason), never
@@ -37,15 +46,27 @@ export const MEMORY_PROFILE_SCHEMA = "memory-profile/1";
 export const GENERAL_DECAY_WINDOW_DAYS = 90;
 
 /** Recall mechanism primitives a domain profile may enable. */
-export const RECALL_MECHANISMS = ["keyword", "semantic"] as const;
+export const RECALL_MECHANISMS = ["keyword", "semantic", "vector", "graph", "temporal"] as const;
 export type RecallMechanism = (typeof RECALL_MECHANISMS)[number];
 /** A profile that does not list mechanisms recalls by keyword only. */
 export const DEFAULT_RECALL_MECHANISMS: readonly RecallMechanism[] = ["keyword"];
 
-/** The mechanism a profile recall actually applies: the strongest enabled one. */
+/** Normalized mechanism list of a profile (never empty). */
+export function profileMechanisms(profile: Pick<MemoryProfile, "mechanisms">): RecallMechanism[] {
+  return profile.mechanisms && profile.mechanisms.length ? [...profile.mechanisms] : [...DEFAULT_RECALL_MECHANISMS];
+}
+
+/**
+ * The primary seed face a profile recall applies: the strongest enabled one.
+ * Precedence: semantic > vector > keyword. `graph` / `temporal` are modifiers
+ * layered over a seed face (see the header) — a profile that lists only
+ * modifiers still seeds from keyword.
+ */
 export function effectiveMechanism(profile: Pick<MemoryProfile, "mechanisms">): RecallMechanism {
-  const list = profile.mechanisms && profile.mechanisms.length ? profile.mechanisms : DEFAULT_RECALL_MECHANISMS;
-  return list.includes("semantic") ? "semantic" : "keyword";
+  const list = profileMechanisms(profile);
+  if (list.includes("semantic")) return "semantic";
+  if (list.includes("vector")) return "vector";
+  return "keyword";
 }
 
 export type RetentionKind = "permanent" | "window" | "decay";
