@@ -49,7 +49,7 @@
       },
       {
         "command": "node --test dist/test/code-memory.test.js",
-        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（含新增 5 条 reembed 测试，真实 PG + 本地 mock embed sidecar，约 186s）",
+        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（含新增 5 条 reembed 测试，真实 PG + 本地 mock embed sidecar，约 186–197s）",
         "status": "passed"
       },
       {

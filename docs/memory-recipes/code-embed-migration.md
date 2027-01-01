@@ -108,5 +108,6 @@ code-index --reembed refused (code_vector_model_conflict): reembed refused: stor
 
 ## 实测记录（2027-01-01，本机真实 PG）
 
-- `npm test`：`src/test/code-memory.test.ts` 12/12 通过；新增 5 条覆盖：A→B reembed 全量重写（含未变化文件符号）、非 reembed 增量被 guard 拒绝的既有行为、其他前缀模型冲突抛 `CodeVectorModelConflictError` 且保留全部旧向量、第 2 批 embedding 失败保留旧向量、CLI `--reembed`（usage / 缺 provider 退出 2 / `--reembed` 单独可用 / 冲突退出 1）。
+- `node --test dist/test/code-memory.test.js`：tests 12 / pass 12 / fail 0 / skipped 0（约 197s，真实 PG + 本地 mock embed sidecar）；新增 5 条覆盖：A→B reembed 全量重写（含未变化文件符号）、非 reembed 增量被 guard 拒绝的既有行为、其他前缀模型冲突抛 `CodeVectorModelConflictError` 且保留全部旧向量、第 2 批 embedding 失败保留旧向量、CLI `--reembed`（usage / 缺 provider 退出 2 / `--reembed` 单独可用 / 冲突退出 1）。
+- `npm run build`：exit 0（tsc 编译通过）。
 - `node dist/index.js code-index` 无参数：退出码 2，usage 含 `--reembed`。
