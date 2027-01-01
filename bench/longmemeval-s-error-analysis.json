@@ -1,0 +1,213 @@
+{
+  "schema": "longmemeval-error-analysis/1",
+  "generated_at": "2027-01-01T10:29:42.791Z",
+  "dataset_sha256_qa": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "dataset_sha256_retrieval": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "k10_qa_executed": false,
+  "qa_k": 5,
+  "totals": {
+    "questions": 500,
+    "correct": 342,
+    "wrong": 158,
+    "abstention_questions": 30,
+    "abstention_correct": 25,
+    "abstention_wrong": 5,
+    "non_abstention_questions": 470,
+    "non_abstention_correct": 317,
+    "non_abstention_wrong": 153
+  },
+  "by_type": {
+    "single-session-user": {
+      "total": 70,
+      "correct": 66,
+      "wrong": 4,
+      "retrieval_only_at_10": 0,
+      "retrieval_miss_k10": 0,
+      "context_present_answer_wrong": 4,
+      "retrieval_record_missing": 0
+    },
+    "multi-session": {
+      "total": 133,
+      "correct": 72,
+      "wrong": 61,
+      "retrieval_only_at_10": 1,
+      "retrieval_miss_k10": 2,
+      "context_present_answer_wrong": 56,
+      "retrieval_record_missing": 0
+    },
+    "single-session-preference": {
+      "total": 30,
+      "correct": 12,
+      "wrong": 18,
+      "retrieval_only_at_10": 1,
+      "retrieval_miss_k10": 3,
+      "context_present_answer_wrong": 14,
+      "retrieval_record_missing": 0
+    },
+    "temporal-reasoning": {
+      "total": 133,
+      "correct": 76,
+      "wrong": 57,
+      "retrieval_only_at_10": 2,
+      "retrieval_miss_k10": 3,
+      "context_present_answer_wrong": 50,
+      "retrieval_record_missing": 0
+    },
+    "knowledge-update": {
+      "total": 78,
+      "correct": 62,
+      "wrong": 16,
+      "retrieval_only_at_10": 0,
+      "retrieval_miss_k10": 0,
+      "context_present_answer_wrong": 15,
+      "retrieval_record_missing": 0
+    },
+    "single-session-assistant": {
+      "total": 56,
+      "correct": 54,
+      "wrong": 2,
+      "retrieval_only_at_10": 0,
+      "retrieval_miss_k10": 0,
+      "context_present_answer_wrong": 2,
+      "retrieval_record_missing": 0
+    }
+  },
+  "overall_modes": {
+    "retrieval_only_at_10": 4,
+    "retrieval_miss_k10": 8,
+    "context_present_answer_wrong": 141,
+    "retrieval_record_missing": 0
+  },
+  "k10_retrieval_upside": {
+    "count": 4,
+    "question_ids": [
+      "09d032c9",
+      "c18a7dc8",
+      "gpt4_e061b84f",
+      "gpt4_59149c78"
+    ]
+  },
+  "sample_cases": {
+    "retrieval_only_at_10": [
+      {
+        "question_id": "09d032c9",
+        "question_type": "single-session-preference",
+        "question": "I've been having trouble with the battery life on my phone lately. Any tips?"
+      },
+      {
+        "question_id": "c18a7dc8",
+        "question_type": "multi-session",
+        "question": "How many years older am I than when I graduated from college?"
+      },
+      {
+        "question_id": "gpt4_e061b84f",
+        "question_type": "temporal-reasoning",
+        "question": "What is the order of the three sports events I participated in during the past month, from earliest to latest?"
+      },
+      {
+        "question_id": "gpt4_59149c78",
+        "question_type": "temporal-reasoning",
+        "question": "I mentioned that I participated in an art-related event two weeks ago. Where was that event held at?"
+      }
+    ],
+    "retrieval_miss_k10": [
+      {
+        "question_id": "gpt4_f2262a51",
+        "question_type": "multi-session",
+        "question": "How many different doctors did I visit?"
+      },
+      {
+        "question_id": "75832dbd",
+        "question_type": "single-session-preference",
+        "question": "Can you recommend some recent publications or conferences that I might find interesting?"
+      },
+      {
+        "question_id": "06f04340",
+        "question_type": "single-session-preference",
+        "question": "What should I serve for dinner this weekend with my homegrown ingredients?"
+      },
+      {
+        "question_id": "d6233ab6",
+        "question_type": "single-session-preference",
+        "question": "I've been feeling nostalgic lately. Do you think it would be a good idea to attend my high school reunion?"
+      },
+      {
+        "question_id": "8e91e7d9",
+        "question_type": "multi-session",
+        "question": "What is the total number of siblings I have?"
+      },
+      {
+        "question_id": "gpt4_4929293b",
+        "question_type": "temporal-reasoning",
+        "question": "What was the the life event of one of my relatives that I participated in a week ago?"
+      },
+      {
+        "question_id": "eac54add",
+        "question_type": "temporal-reasoning",
+        "question": "What was the significant buisiness milestone I mentioned four weeks ago?"
+      },
+      {
+        "question_id": "gpt4_8279ba03",
+        "question_type": "temporal-reasoning",
+        "question": "What kitchen appliance did I buy 10 days ago?"
+      }
+    ],
+    "context_present_answer_wrong": [
+      {
+        "question_id": "118b2229",
+        "question_type": "single-session-user",
+        "question": "How long is my daily commute to work?"
+      },
+      {
+        "question_id": "6b168ec8",
+        "question_type": "single-session-user",
+        "question": "How many bikes do I own?"
+      },
+      {
+        "question_id": "60d45044",
+        "question_type": "single-session-user",
+        "question": "What type of rice is my favorite?"
+      },
+      {
+        "question_id": "ccb36322",
+        "question_type": "single-session-user",
+        "question": "What is the name of the music streaming service have I been using lately?"
+      },
+      {
+        "question_id": "0a995998",
+        "question_type": "multi-session",
+        "question": "How many items of clothing do I need to pick up or return from a store?"
+      },
+      {
+        "question_id": "6d550036",
+        "question_type": "multi-session",
+        "question": "How many projects have I led or am currently leading?"
+      },
+      {
+        "question_id": "gpt4_59c863d7",
+        "question_type": "multi-session",
+        "question": "How many model kits have I worked on or bought?"
+      },
+      {
+        "question_id": "b5ef892d",
+        "question_type": "multi-session",
+        "question": "How many days did I spend on camping trips in the United States this year?"
+      },
+      {
+        "question_id": "e831120c",
+        "question_type": "multi-session",
+        "question": "How many weeks did it take me to watch all the Marvel Cinematic Universe movies and the main Star Wars films?"
+      },
+      {
+        "question_id": "3a704032",
+        "question_type": "multi-session",
+        "question": "How many plants did I acquire in the last month?"
+      }
+    ],
+    "retrieval_record_missing": []
+  },
+  "notes": [
+    "k10_qa_executed=false：本分析只连接 k=5 端到端 QA 报告与 k=5/10 逐题检索明细；k=10 端到端 QA 尚未运行。k10_retrieval_upside 只是“证据在 k=10 才能被检索到”的检索可达上限，不代表 k=10 QA 会答对，也不是 k=10 QA 分数。",
+    "abstention 题（question_id 以 _abs 结尾，共 30 题，correct 25 / wrong 5）单列，不进入 4 类非 abstention 错因统计；总错题 158 = abstention 5 + 非 abstention 153。"
+  ]
+}
