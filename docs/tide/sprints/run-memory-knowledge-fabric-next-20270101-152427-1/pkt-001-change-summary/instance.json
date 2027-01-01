@@ -33,6 +33,10 @@
         "description": "新增代码向量模型迁移 runbook：前置条件、停写→npm run build→配置 provider→yongyi code-index --reembed→code-eval --embed 复核步骤、code_vector_model_conflict 冲突处理、失败语义与回滚方式、实测边界；并在 docs/memory-recipes/README.md 增加入口。"
       },
       {
+        "area": "verification/verification.yaml",
+        "description": "为 5 条新增 reembed 测试登记 verification binding（blueprint=memory-knowledge-fabric, story=us-mkf-code-memory, scenario=A1, evidenceMode=mixed），note 说明真实 StoreRoot + PG 与脚本化 EmbedFn/本地 mock embed sidecar 的边界，并记录构建、12/12 测试与 CLI usage 验证结果。"
+      },
+      {
         "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-001-change-summary/instance.json",
         "description": "补全 Tide 初始化的 doc-change-summary@1.0.0 对象实例：写入 summary/changes/verification/risks/followUps 与指向实现、测试、文档和 change 规格的 refs 相对路径；version 置 1.0.0、status 置 review，并在 changelog 追加记录；保留 id/template/objectType/kind 不变。"
       },
@@ -49,7 +53,7 @@
       },
       {
         "command": "node --test dist/test/code-memory.test.js",
-        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（含新增 5 条 reembed 测试，真实 PG + 本地 mock embed sidecar，约 186–197s）",
+        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（duration_ms 24215；含新增 5 条 reembed 测试，真实 PG + 脚本化 EmbedFn 与本地 mock embed sidecar）",
         "status": "passed"
       },
       {

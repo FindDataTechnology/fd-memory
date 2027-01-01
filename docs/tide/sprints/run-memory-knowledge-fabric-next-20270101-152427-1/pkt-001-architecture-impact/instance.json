@@ -140,7 +140,7 @@
       },
       {
         "check": "node --test dist/test/code-memory.test.js",
-        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（含新增 5 条 reembed 测试：全量重写含未变化文件、增量 guard 拒绝、冲突保留旧向量、第二 batch 失败保留旧向量、CLI --reembed）",
+        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（duration_ms 24215；含新增 5 条 reembed 测试：全量重写含未变化文件、增量 guard 拒绝、冲突保留旧向量、第二 batch 失败保留旧向量、CLI --reembed）",
         "status": "passed"
       },
       {
