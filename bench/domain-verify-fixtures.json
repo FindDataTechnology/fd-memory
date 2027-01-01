@@ -1,0 +1,275 @@
+{
+  "schema": "domain-verify-fixtures/1",
+  "cases": [
+    {
+      "id": "fin-sum-pass",
+      "domain": "finance",
+      "kind": "finance",
+      "input": {
+        "facts": [
+          { "id": "a", "value": 100, "unit": "CNY", "period": "2026Q4", "basis": "合并", "as_of": "2026-12-31" },
+          { "id": "b", "value": 50, "unit": "CNY", "period": "2026Q4", "basis": "合并", "as_of": "2026-12-31" }
+        ],
+        "checks": [
+          { "id": "total", "op": "sum", "operands": ["a", "b"], "claimed": 150, "unit": "CNY", "period": "2026Q4", "basis": "合并" }
+        ]
+      },
+      "expect": { "verdict": "pass" }
+    },
+    {
+      "id": "fin-unit-fail",
+      "domain": "finance",
+      "kind": "finance",
+      "input": {
+        "facts": [
+          { "id": "a", "value": 100, "unit": "CNY", "period": "2026Q4" },
+          { "id": "b", "value": 50, "unit": "CNY", "period": "2026Q4" }
+        ],
+        "checks": [
+          { "id": "total", "op": "sum", "operands": ["a", "b"], "claimed": 150, "unit": "USD", "period": "2026Q4" }
+        ]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["unit_mismatch"] }
+    },
+    {
+      "id": "fin-missing-insufficient",
+      "domain": "finance",
+      "kind": "finance",
+      "input": {
+        "facts": [{ "id": "a", "value": 100, "unit": "CNY", "period": "2026Q4" }],
+        "checks": [
+          { "id": "total", "op": "sum", "operands": ["a", "missing"], "claimed": 150, "unit": "CNY", "period": "2026Q4" }
+        ]
+      },
+      "expect": { "verdict": "insufficient_evidence", "findings_include": ["missing_fact"] }
+    },
+    {
+      "id": "fin-ratio-percent-pass",
+      "domain": "finance",
+      "kind": "finance",
+      "input": {
+        "facts": [
+          { "id": "n", "value": 60, "unit": "shares", "period": "2026Q4" },
+          { "id": "d", "value": 120, "unit": "shares", "period": "2026Q4" }
+        ],
+        "checks": [
+          { "id": "share", "op": "ratio", "operands": ["n", "d"], "claimed": 50, "unit": "%", "period": "2026Q4" }
+        ]
+      },
+      "expect": { "verdict": "pass" }
+    },
+    {
+      "id": "fin-basis-fail",
+      "domain": "finance",
+      "kind": "finance",
+      "input": {
+        "facts": [
+          { "id": "a", "value": 100, "unit": "CNY", "period": "2026Q4", "basis": "合并" },
+          { "id": "b", "value": 50, "unit": "CNY", "period": "2026Q4", "basis": "合并" }
+        ],
+        "checks": [
+          { "id": "total", "op": "sum", "operands": ["a", "b"], "claimed": 150, "unit": "CNY", "period": "2026Q4", "basis": "母公司" }
+        ]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["basis_mismatch"] }
+    },
+    {
+      "id": "fin-stale-fail",
+      "domain": "finance",
+      "kind": "finance",
+      "input": {
+        "facts": [
+          { "id": "a", "value": 1, "unit": "CNY", "period": "2026Q4", "as_of": "2026-12-31" },
+          { "id": "b", "value": 2, "unit": "CNY", "period": "2026Q4", "as_of": "2026-12-31" }
+        ],
+        "checks": [
+          { "id": "sum", "op": "sum", "operands": ["a", "b"], "claimed": 3, "unit": "CNY", "period": "2026Q4", "as_of": "2026-06-30" }
+        ]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["stale_fact"] }
+    },
+    {
+      "id": "legal-effective-pass",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [
+          { "statute": "民法典", "article": "第五百七十七条", "quote": "应当承担继续履行、采取补救措施或者赔偿损失等违约责任" }
+        ],
+        "registry": [
+          {
+            "statute": "民法典",
+            "article": "第五百七十七条",
+            "text": "当事人一方不履行合同义务或者履行合同义务不符合约定的，应当承担继续履行、采取补救措施或者赔偿损失等违约责任。",
+            "effective_from": "2021-01-01"
+          }
+        ]
+      },
+      "expect": { "verdict": "pass" }
+    },
+    {
+      "id": "legal-not-found-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [{ "statute": "不存在的法", "article": "第一条" }],
+        "registry": []
+      },
+      "expect": { "verdict": "fail", "findings_include": ["citation_not_found"] }
+    },
+    {
+      "id": "legal-not-yet-effective-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [{ "statute": "未来法", "article": "第一条" }],
+        "registry": [{ "statute": "未来法", "article": "第一条", "text": "未来才生效。", "effective_from": "2030-01-01" }]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["not_yet_effective"] }
+    },
+    {
+      "id": "legal-repealed-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [{ "statute": "旧法", "article": "第一条" }],
+        "registry": [{ "statute": "旧法", "article": "第一条", "text": "旧法条文。", "effective_from": "1999-01-01", "repealed": true }]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["repealed"] }
+    },
+    {
+      "id": "legal-superseded-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [{ "statute": "被替代法", "article": "第二条" }],
+        "registry": [{ "statute": "被替代法", "article": "第二条", "text": "将被替代。", "effective_from": "2020-01-01", "superseded_by": "新法" }]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["superseded"] }
+    },
+    {
+      "id": "legal-quote-mismatch-fail",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [{ "statute": "民法典", "article": "第五百七十七条", "quote": "这句引文不存在" }],
+        "registry": [{ "statute": "民法典", "article": "第五百七十七条", "text": "原文没有这句话。", "effective_from": "2021-01-01" }]
+      },
+      "expect": { "verdict": "fail", "findings_include": ["quote_mismatch"] }
+    },
+    {
+      "id": "legal-quote-missing-source-insufficient",
+      "domain": "legal",
+      "kind": "legal",
+      "input": {
+        "as_of": "2027-01-01",
+        "citations": [{ "statute": "民法典", "article": "第五百七十七条", "quote": "引文" }],
+        "registry": [{ "statute": "民法典", "article": "第五百七十七条", "effective_from": "2021-01-01" }]
+      },
+      "expect": { "verdict": "insufficient_evidence", "findings_include": ["quote_missing_source"] }
+    },
+    {
+      "id": "erp-read-allow",
+      "domain": "erp",
+      "kind": "erp",
+      "input": {
+        "action": { "name": "ledger.list", "effect": "read", "period": { "id": "2026-12", "status": "closed" } },
+        "policy": { "readOnly": true, "writeRequiresApproval": true }
+      },
+      "expect": { "decision": "allow" }
+    },
+    {
+      "id": "erp-readonly-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "input": {
+        "action": { "name": "entry.post", "effect": "write", "period": { "id": "2027-01", "status": "open" }, "approval": "approved" },
+        "policy": { "readOnly": true, "writeRequiresApproval": false }
+      },
+      "expect": { "decision": "deny", "findings_include": ["read_only_policy"] }
+    },
+    {
+      "id": "erp-closed-period-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "input": {
+        "action": { "name": "entry.post", "effect": "write", "period": { "id": "2026-12", "status": "closed" }, "approval": "approved" },
+        "policy": { "readOnly": false, "writeRequiresApproval": true }
+      },
+      "expect": { "decision": "deny", "findings_include": ["closed_period_write"] }
+    },
+    {
+      "id": "erp-approval-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "input": {
+        "action": { "name": "entry.post", "effect": "write", "period": { "id": "2027-01", "status": "open" }, "approval": "pending" },
+        "policy": { "readOnly": false, "writeRequiresApproval": true }
+      },
+      "expect": { "decision": "deny", "findings_include": ["approval_required"] }
+    },
+    {
+      "id": "erp-approved-allow",
+      "domain": "erp",
+      "kind": "erp",
+      "input": {
+        "action": { "name": "entry.post", "effect": "write", "period": { "id": "2027-01", "status": "open" }, "approval": "approved" },
+        "policy": { "readOnly": false, "writeRequiresApproval": true }
+      },
+      "expect": { "decision": "allow" }
+    },
+    {
+      "id": "erp-unknown-effect-deny",
+      "domain": "erp",
+      "kind": "erp",
+      "input": {
+        "action": { "name": "mystery", "effect": "unknown", "period": { "id": "2027-01", "status": "open" } },
+        "policy": { "readOnly": false, "writeRequiresApproval": false }
+      },
+      "expect": { "decision": "deny", "findings_include": ["unknown_effect_fail_closed"] }
+    },
+    {
+      "id": "pref-latest-wins-pass",
+      "domain": "preferences",
+      "kind": "preferences",
+      "input": {
+        "statements": [
+          { "key": "tone", "value": "专业", "polarity": "like", "session": "s1", "at": "2026-12-01T00:00:00Z" },
+          { "key": "tone", "value": "轻松", "polarity": "like", "session": "s2", "at": "2026-12-02T00:00:00Z" }
+        ]
+      },
+      "expect": { "verdict": "pass" }
+    },
+    {
+      "id": "pref-same-timestamp-conflict",
+      "domain": "preferences",
+      "kind": "preferences",
+      "input": {
+        "statements": [
+          { "key": "tone", "value": "严谨", "polarity": "require", "session": "s-b", "at": "2026-12-01T00:00:00Z" },
+          { "key": "tone", "value": "轻松", "polarity": "like", "session": "s-a", "at": "2026-12-01T00:00:00Z" }
+        ]
+      },
+      "expect": { "verdict": "conflict", "findings_include": ["conflicting_preferences"] }
+    },
+    {
+      "id": "pref-as-of-filters-future",
+      "domain": "preferences",
+      "kind": "preferences",
+      "input": {
+        "as_of": "2026-12-15T00:00:00Z",
+        "statements": [
+          { "key": "format", "value": "短视频", "polarity": "like", "session": "s1", "at": "2026-12-01T00:00:00Z" },
+          { "key": "format", "value": "直播", "polarity": "like", "session": "s2", "at": "2027-01-01T00:00:00Z" }
+        ]
+      },
+      "expect": { "verdict": "pass" }
+    }
+  ]
+}

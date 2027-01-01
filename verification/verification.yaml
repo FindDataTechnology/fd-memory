@@ -379,3 +379,21 @@ bindings:
       remaining keyword candidates up to `limit`; the regression test asserts the reranked answer
       stays first, results reach the requested limit with no duplicate paths, and real PG is used.
       Full padded semantic k=10 rerun report is recorded under bench/longmemeval-s-pref-*.json.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory
+    scenario: A1
+    tests:
+      - "src/test/domain-verify.test.ts::finding code registry is complete and unique"
+      - "src/test/domain-verify.test.ts::finance: unit mismatch fails with unit_mismatch"
+      - "src/test/domain-verify.test.ts::legal: pre-effective citation fails not_yet_effective"
+      - "src/test/domain-verify.test.ts::erp: write on read-only policy or closed period is denied with fixed reasons"
+      - "src/test/domain-verify.test.ts::preferences: same timestamp with different value is a conflict, last session wins deterministically"
+    evidenceMode: real
+    note: >-
+      2027-01-01 src/domain-verify.ts adds four pure, JSON-serialisable verifiers for the four domain
+      recipes (finance restatement arithmetic/unit/period/basis; legal citation status + quote fidelity;
+      ERP read-only/closed-period/approval fail-closed; content preference recency/conflict). FINDING_CODES
+      is the single source of truth; docs/memory-recipes/domain-verifiers.md mirrors the contract and code
+      table. No DB/network in the verifiers. Fixture report bench/domain-verify-report.json 22/22 passed
+      with scripts/domain-verify.mjs; src/test/domain-verify.test.ts 18/18 pass. Production write-path
+      wiring is not claimed here.

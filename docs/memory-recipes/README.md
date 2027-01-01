@@ -111,3 +111,7 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 仍属后续：聚合/计数、衰减加权排序——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
 
 五个急需领域（金融 / 法律 / ERP / 编程代码 / 自媒体）的现状盘点、方案设计与机制原语缺口见 `domain-memory-solutions.md`（Tide change `memory-knowledge-fabric-m3`）。
+
+### 领域记忆确定性校验原语（2027-01-01）
+
+四个领域配方此前只验证了「能召回/画像」，没有验证「记忆内容在业务判断上正确」。`src/domain-verify.ts` 新增四个纯函数校验器：`verifyFinanceRestatement`（数值/单位/期间/口径复算）、`verifyLegalCitations`（法规生效/废止/替代状态与引文逐字校验）、`verifyErpReadOnlyAction`（只读策略、关账期间、审批、unknown effect fail-closed）、`verifyContentPreferences`（跨会话最新偏好与同时间戳冲突）。它们不联网、不读 DB，由上层采集事实后调用；契约、finding code 表与边界见 `docs/memory-recipes/domain-verifiers.md`。fixture 报告 `bench/domain-verify-report.json`（`schema: domain-verify-report/1`）由 `scripts/domain-verify.mjs` 生成：22/22 通过（四域正反例），单测 `src/test/domain-verify.test.ts` 18 个用例通过。接入生产写路径尚未完成。
