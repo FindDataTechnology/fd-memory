@@ -3,8 +3,8 @@
   "envelope": "spec-envelope/1",
   "id": "pkt-002-change-summary",
   "title": "变更摘要",
-  "version": "0.1.0",
-  "status": "draft",
+  "version": "1.0.0",
+  "status": "review",
   "owner": "tide",
   "objectType": "document",
   "kind": "change-summary",
@@ -14,15 +14,139 @@
     "digest": "sha256:95e0fec7433b391bb86f76ae330ecdbb23b91725dfa56634fc3db7f5049bb5e7"
   },
   "blocks": {
-    "summary": "",
-    "changes": [],
-    "verification": []
+    "summary": "为代码记忆的 graph 面新增默认的 ego 图排序（rankEgoGraph）：从融合结果 top 5 的 keyword/vector 命中起跳，沿 code_edges 双向传播，按边权（calls 1.0 > references 0.6 > imports 0.5 > contains 0.4 > defines 0.3 > 未知 0.2）× 每跳 decay 0.5 打分，最多 3 跳、环只计一次、按 score desc/hop asc/symId asc 确定性排序并截断 maxNodes=64；保留 graphRanking: \"legacy\" 回切旧 graphExpand，补齐纯函数与描述型查询集成对照测试、配方文档和 verification binding。",
+    "changes": [
+      {
+        "area": "src/code-ego-graph.ts",
+        "description": "新增纯函数模块 rankEgoGraph(EgoEdge[], EgoGraphOptions): EgoNode[]（无 DB/IO）：默认 maxHops=3（钳制 1..3）、maxNodes=64、decay=0.5（钳制 0..1）、maxViaPerNode=3、maxViaPerNode 之外导出 EGO_DEFAULT_EDGE_WEIGHTS 与 EGO_UNKNOWN_EDGE_WEIGHT=0.2；默认边权 calls 1.0 / references 0.6 / imports 0.5 / contains 0.4 / defines 0.3，未知 relation 0.2，可用 edgeWeights 覆盖；每条边双向同权遍历并在 via.direction 记录 out|in；seed 质量 1/len(seeds) 且不作为结果返回；每跳 mass × edgeWeight × decay，节点只保留最高单路径得分（环不重复计分），其它到达路径合并进 via（按路径质量降序、最多 maxViaPerNode 条，晚于最佳路径超过 1 跳的环回声丢弃）；self-loop 与非字符串端点忽略；输出按 score desc, hop asc, symId asc 排序后截断 maxNodes。"
+      },
+      {
+        "area": "src/code-recall.ts",
+        "description": "CodeRecallArgs 新增 graphRanking?: \"ego\" | \"legacy\"（默认 ego）。新增 graphExpandEgo：seed 取融合表中 sources 含 keyword/vector 的条目按 score 降序前 5；从 code_edges 读取该 repo 全部 sym:→sym: 边（两端符号必须存在，file: 等非符号边忽略），调用 rankEgoGraph；结果并入既有 RRF fused——新节点 score += weight × 1/(RRF_K+order+1)（默认 weight=0.35；relational 查询 weight=1 并加权已有节点），非 relational 时已有命中只补 sources 与 via、不降原分；新节点上限 cap=60；统计 seeds/neighbors/hops/incoming/outgoing（incoming/outgoing 由 via.direction 汇总）。legacy graphExpand 路径原样保留（精确 token 名或 vector seed，1–2 跳）。"
+      },
+      {
+        "area": "src/test/code-ego-graph.test.ts",
+        "description": "新增 5 条测试：纯函数 4 条（衰减与 via 方向、边权优先级与自定义覆盖、环只计一次、maxNodes 截断/maxHops 钳制到 3/同分 tie-break/确定性/多 seed 归一化）与 1 条 codeRecall 集成对照（临时 repo 的 fetchUser→normalizeUser→parseUser calls 链；无精确符号名 token 的描述型查询 \"load profile\" 在 ego 模式命中 2 跳 parseUser（sources 含 graph、via calls hop=2、graph.seeds=1/neighbors=2/hops=2），legacy 模式只返回 fetchUser 且无 graph 统计）。"
+      },
+      {
+        "area": "docs/memory-recipes/code-ego-graph-ranking.md",
+        "description": "新增配方文档：rankEgoGraph 算法与参数默认值、边权表、与 legacy graphExpand 的差异对照、graphRanking 切换方式、测试判据与已跑命令、已验证/未验证边界（未跑外部 embedding 在线评测，不宣称 NDCG 提升）。"
+      },
+      {
+        "area": "docs/memory-recipes/README.md",
+        "description": "更新 code-repo 配方说明：memory_query 的 graph 面默认走 ego 图排序（双向、边权×每跳 decay、最多 3 跳、环只计一次），新增一条 ego 图排序说明并链接 code-ego-graph-ranking.md，注明旧评测报告中的 graph 数字是 legacy 口径；图检索口径区分默认 ego 与 graphRanking: \"legacy\"。"
+      },
+      {
+        "area": "verification/verification.yaml",
+        "description": "为 memory-code-graph-ranking 新增 A1 场景的 5 条测试 binding（blueprint=memory-knowledge-fabric, story=us-mkf-code-memory, scenario=A1, evidenceMode=real），note 记录默认参数、描述型查询集成对照结果与既有 code-memory 断言保持通过。"
+      },
+      {
+        "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-002-change-summary/instance.json",
+        "description": "补全 Tide 初始化的 doc-change-summary@1.0.0 对象实例：写入 summary/changes/verification/risks/followUps 与指向实现、测试、文档和 change 规格的 refs 相对路径；version 置 1.0.0、status 置 review，并在 changelog 追加记录；保留 id/template/objectType/kind 不变。"
+      },
+      {
+        "area": "docs/tide/sprints/run-memory-knowledge-fabric-next-20270101-152427-1/pkt-002-architecture-impact/instance.json",
+        "description": "新增 doc-architecture-spec@1.1.0 对象实例（status=review），记录 ego 图排序机制的不变量、组件与接口、归属边界、ADR、验证结果与风险。"
+      }
+    ],
+    "verification": [
+      {
+        "command": "npm run build",
+        "result": "exit 0；tsc -p tsconfig.json 编译通过并复制 pg-schema.sql 到 dist",
+        "status": "passed"
+      },
+      {
+        "command": "node --test dist/test/code-ego-graph.test.js",
+        "result": "exit 0；tests 5 / pass 5 / fail 0 / skipped 0（duration_ms 7097.96；纯函数 4 条 + codeRecall 集成对照 1 条，真实 StoreRoot + PG + ast-grep TS 解析）",
+        "status": "passed"
+      },
+      {
+        "command": "node --test dist/test/code-memory.test.js",
+        "result": "exit 0；tests 7 / pass 7 / fail 0 / skipped 0（duration_ms 13041.32；既有 retryLoop 1 跳、withRetry 2 跳/via.calls hop=2、graph 统计等断言未修改且全绿）",
+        "status": "passed"
+      },
+      {
+        "command": "FD_MEMORY_PG_URL=postgresql://fd@127.0.0.1:5432/fd_memory npm test",
+        "result": "exit 1；tests 765 / pass 764 / fail 1 / skipped 0（duration_ms 436388.85；本 change 的 code-ego-graph 5/5 与 code-memory 7/7 全绿）。唯一失败 storage-doctor.test.js「size threshold breach is a violation」：本机共享 fd_memory 库累积 18,588 个关系文件（约 747MB），pg_database_size(current_database()) 超过 120s 后异常被 dbFileBytes 的 catch 吞掉返回 0，阈值违例未触发；孤立重跑同样失败，且本 change 未触碰 storage-doctor.ts/db.ts，属共享测试库环境问题，待批次 CI 新库复核。",
+        "status": "failed"
+      },
+      {
+        "command": "git diff --check",
+        "result": "exit 0，无空白错误输出",
+        "status": "passed"
+      }
+    ],
+    "risks": [
+      "默认边权与 decay=0.5 来自设计先验，未在真实大仓库或带向量索引的在线评测上做参数扫描，不宣称相对 legacy 的 NDCG/recall 提升；README 中历史评测数字仍是 legacy graphExpand 口径。",
+      "每次查询按 repo 全量读取 code_edges 并在内存建图（纯函数 rankEgoGraph），超大仓库（万级边以上）的内存与延迟未做基准。",
+      "默认 graphRanking=ego 改变了 memory_query 的 graph 面行为；MCP memory_query 未暴露该开关，回切需直接调用 codeRecall({ graphRanking: \"legacy\" })。",
+      "本机共享 PG 测试库 fd_memory 关系文件累积过多使 pg_database_size 极慢，导致全量 npm test 中 storage-doctor 1 条与本 change 无关的用例失败，需在批次 CI 新库或清理后复核。",
+      "全量 npm test 需显式设置 FD_MEMORY_PG_URL（除新测试外多数 PG 用例不自带默认值），未设置时会大面积报 FD_MEMORY_PG_URL 未设置。"
+    ],
+    "followUps": [
+      "在真实大仓库 + 向量索引上用 yongyi code-eval 对比 legacy 与 ego 的 NDCG/recall，并按数据调 edgeWeights/decay 后再更新 README 的评测口径。",
+      "评估把 graphRanking 暴露到 MCP memory_query 或 code-repo profile 配置，便于线上灰度与回切。",
+      "如大仓库需要更低开销，评估按需查询 code_edges（只取 seed 邻域）或缓存邻接表。"
+    ]
   },
-  "refs": [],
+  "refs": [
+    {
+      "id": "code-ego-graph",
+      "path": "../../../../../src/code-ego-graph.ts"
+    },
+    {
+      "id": "code-recall",
+      "path": "../../../../../src/code-recall.ts"
+    },
+    {
+      "id": "code-ego-graph-test",
+      "path": "../../../../../src/test/code-ego-graph.test.ts"
+    },
+    {
+      "id": "code-memory-test",
+      "path": "../../../../../src/test/code-memory.test.ts"
+    },
+    {
+      "id": "ego-graph-doc",
+      "path": "../../../../../docs/memory-recipes/code-ego-graph-ranking.md"
+    },
+    {
+      "id": "recipes-readme",
+      "path": "../../../../../docs/memory-recipes/README.md"
+    },
+    {
+      "id": "verification",
+      "path": "../../../../../verification/verification.yaml"
+    },
+    {
+      "id": "architecture-impact",
+      "path": "../pkt-002-architecture-impact/instance.json"
+    },
+    {
+      "id": "change-proposal",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/proposal.md"
+    },
+    {
+      "id": "change-design",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/design.md"
+    },
+    {
+      "id": "change-acceptance",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/acceptance.yaml"
+    },
+    {
+      "id": "change-tasks",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/tasks.md"
+    }
+  ],
   "changelog": [
     {
       "version": "0.1.0",
       "change": "由模板 doc-change-summary@1.0.0 初始化"
+    },
+    {
+      "version": "1.0.0",
+      "change": "pkt-002 完成 memory-code-graph-ranking：补全变更摘要（rankEgoGraph 纯函数、codeRecall ego 集成与 legacy 回切、5 条测试、配方文档与 README 口径、verification binding 及真实构建/测试结果），status 设为 review"
     }
   ]
 }

@@ -89,6 +89,8 @@ npm test
 node --test dist/test/code-ego-graph.test.js
 ```
 
+2027-01-01 在本机实跑结果：`npm run build` exit 0；`node --test dist/test/code-ego-graph.test.js` tests 5 / pass 5 / fail 0（约 7.1s）；`node --test dist/test/code-memory.test.js` tests 7 / pass 7 / fail 0（约 13.0s）；设置 `FD_MEMORY_PG_URL=postgresql://fd@127.0.0.1:5432/fd_memory` 后 `npm test` 共 765 项中 764 通过，唯一失败是 `storage-doctor.test.js` 的「size threshold breach is a violation」——本机共享 `fd_memory` 库累积 18,588 个关系文件（约 747MB）使 `pg_database_size(current_database())` 超过 120s 后异常被 `dbFileBytes` 的 catch 吞掉返回 0，与本变更改动的 code-recall / code-ego-graph 无关（未触碰 storage-doctor / db.ts），孤立重跑同样失败，待批次 CI 新库复核。不设置 `FD_MEMORY_PG_URL` 时多数 PG 用例会直接报 `FD_MEMORY_PG_URL 未设置`（本测试文件自带默认值）。
+
 `src/test/code-ego-graph.test.ts` 覆盖：
 
 - **衰减与 via 方向**：`A→B→C`（calls）seed A → B=0.5 hop1、C=0.25 hop2；反向 seed C 时 via 方向为 `in`；seed 不出现在结果里。
