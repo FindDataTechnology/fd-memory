@@ -75,9 +75,18 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 
 评测在隔离临时 root 内声明对应配方、写入语料、调用 `recallWithProfile`，输出 hit@1 / hit@k / MRR / recall@k、admitted/excluded 与 `retrieval_face: "profile keyword recall (recallWithProfile)"`。当前结果（`bench/domain-eval-report.json`）：12/12 hit@1、MRR=1、recall@k=1。**口径限制**：这是「配方过滤 + 关键词面」的连续中文锚点题，不代表语义泛化或向量质量；semantic/vector 消融另见 LongMemEval preference 与 code-memory A3。
 
-### LongMemEval-S 偏好子集消融
+### LongMemEval-S 偏好子集消融（2027-01-01 实测）
 
-`scripts/longmemeval-qa.mjs` 增加 `--semantic`（需 `FD_MEMORY_SEMANTIC_URL` / `FD_MEMORY_SEMANTIC_KEY`，语义召回面为 LLM 查询扩展 + 重排）与 `--question-type <type>` 过滤；报告记录 `semantic`、`question_type_filter` 与 `retrieval_face`。用于在同一 LongMemEval-S `single-session-preference` 30 题上对照 keyword k=10 与 semantic k=10 的真实 QA 准确率（结果与限制见报告；两者都受同一 judge 口径约束）。
+`scripts/longmemeval-qa.mjs` 增加 `--semantic`（需 `FD_MEMORY_SEMANTIC_URL` / `FD_MEMORY_SEMANTIC_KEY`，语义召回面为 LLM 查询扩展 + 重排）与 `--question-type <type>` 过滤；报告记录 `semantic`、`question_type_filter` 与 `retrieval_face`。同一 `single-session-preference` 30 题（数据集 sha256 `d6f21ea9…a442`，answer/judge 均为 `deepseek-v4.1-flash`，全部 0 error / 0 judge_unparsed）四组真实结果见 `bench/longmemeval-s-pref-ablation.json`：
+
+| 变体 | QA 正确 | QA 准确率 | 答案 session 命中 | 平均喂入摘录 |
+|---|---:|---:|---:|---:|
+| keyword k=5（基线） | 12/30 | 0.400 | 17/30 | 5 |
+| keyword k=10 | 20/30 | 0.667 | 25/30 | 10 |
+| semantic k=10（LLM 扩展+重排，仅返回重排选中项） | 17/30 | 0.567 | 23/30 | 3.07 |
+| semantic k=10（重排后按原候选补足到 limit） | 20/30 | 0.667 | 25/30 | 5.93 |
+
+结论：**k=5→10 是可复现的增益（+0.267）**；语义面（LLM 扩展+重排）首轮只返回约 3 条摘录导致 -0.10，`semanticRecall` 改为「重排结果在前、剩余 keyword 候选补到 limit」后追平到 20/30（5 题翻转获益、5 题翻转变差），相对 keyword k=10 没有净增益。因此 preference 题型的默认建议是 **keyword k=10**，semantic 保留为可声明机制，但不把「语义召回提升偏好 QA」写成已证实结论。报告：`bench/longmemeval-s-pref-keyword-k10.json`、`bench/longmemeval-s-pref-semantic-k10-filtered.json`、`bench/longmemeval-s-pref-semantic-k10.json`、`bench/longmemeval-s-pref-ablation.json`。
 
 ## 后续可加的机制（不属于当前已实现范围）
 

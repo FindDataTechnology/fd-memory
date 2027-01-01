@@ -1,0 +1,118 @@
+{
+  "schema": "memory-longmemeval-pref-ablation/1",
+  "dataset": "longmemeval_s_cleaned.json",
+  "dataset_sha256": "d6f21ea9d60a0d56f34a05b609c79c88a451d2ae03597821ea3d5a9678c3a442",
+  "question_type": "single-session-preference",
+  "answer_model": "deepseek-v4.1-flash",
+  "judge_model": "deepseek-v4.1-flash",
+  "files": {
+    "keyword_k5": "bench/longmemeval-s-qa-report.json (subset by per-question question_type)",
+    "keyword_k10": "bench/longmemeval-s-pref-keyword-k10.json",
+    "semantic_k10_rerank_filtered": "bench/longmemeval-s-pref-semantic-k10-filtered.json",
+    "semantic_k10_rerank_padded": "bench/longmemeval-s-pref-semantic-k10.json"
+  },
+  "variants": {
+    "keyword_k5": {
+      "questions": 30,
+      "correct": 12,
+      "qa_accuracy": 0.4,
+      "retrieval_hit": 17,
+      "retrieval_hit_rate": 0.5667,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "avg_retrieved_excerpts": 5
+    },
+    "keyword_k10": {
+      "questions": 30,
+      "correct": 20,
+      "qa_accuracy": 0.6667,
+      "retrieval_hit": 25,
+      "retrieval_hit_rate": 0.8333,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "avg_retrieved_excerpts": 10
+    },
+    "semantic_k10_rerank_filtered": {
+      "questions": 30,
+      "correct": 17,
+      "qa_accuracy": 0.5667,
+      "retrieval_hit": 23,
+      "retrieval_hit_rate": 0.7667,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "avg_retrieved_excerpts": 3.07
+    },
+    "semantic_k10_rerank_padded": {
+      "questions": 30,
+      "correct": 20,
+      "qa_accuracy": 0.6667,
+      "retrieval_hit": 25,
+      "retrieval_hit_rate": 0.8333,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "avg_retrieved_excerpts": 5.93
+    }
+  },
+  "deltas": {
+    "keyword_k10_minus_k5_qa_accuracy": 0.267,
+    "semantic_k10_padded_minus_keyword_k10_qa_accuracy": 0,
+    "semantic_k10_filtered_minus_keyword_k10_qa_accuracy": -0.1
+  },
+  "paired": {
+    "semantic_padded_vs_keyword_k10": {
+      "semantic_gains": [
+        "35a27287",
+        "6b7dfb22",
+        "d6233ab6",
+        "07b6f563",
+        "1c0ddc50"
+      ],
+      "semantic_losses": [
+        "afdc33df",
+        "09d032c9",
+        "d24813b1",
+        "57f827a0",
+        "a89d7624"
+      ]
+    },
+    "filtered_to_padded": [
+      {
+        "question_id": "32260d93",
+        "filtered_correct": true,
+        "padded_correct": false
+      },
+      {
+        "question_id": "195a1a1b",
+        "filtered_correct": false,
+        "padded_correct": true
+      },
+      {
+        "question_id": "caf03d32",
+        "filtered_correct": false,
+        "padded_correct": true
+      },
+      {
+        "question_id": "06f04340",
+        "filtered_correct": true,
+        "padded_correct": false
+      },
+      {
+        "question_id": "38146c39",
+        "filtered_correct": false,
+        "padded_correct": true
+      },
+      {
+        "question_id": "d6233ab6",
+        "filtered_correct": false,
+        "padded_correct": true
+      },
+      {
+        "question_id": "b0479f84",
+        "filtered_correct": false,
+        "padded_correct": true
+      }
+    ]
+  },
+  "decision": "k=10 is the measurable lever on single-session-preference (+0.267 QA accuracy vs k=5). Semantic expansion+rerank shows no net gain over keyword k=10 after rerank padding (20/30 vs 20/30, 5 gains / 5 losses); without padding it loses 3 questions (17/30). Treat semantic as optional mechanism, not a preference default-quality claim.",
+  "notes": "All four runs: 0 errors, 0 judge_unparsed. Both answer and judge models are deepseek-v4.1-flash. Semantic face = LLM expansion + rerank over the same keyword index (not vector embeddings)."
+}

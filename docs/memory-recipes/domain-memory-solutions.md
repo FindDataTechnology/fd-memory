@@ -1,6 +1,6 @@
 # 领域记忆方案矩阵：金融 / 法律 / ERP / 编程代码 / 自媒体
 
-> 状态：2027-01-01 迭代稿（Python/Go 解析、四域真实文档评测、LongMemEval 偏好子集语义消融已落地；Tide change `memory-knowledge-fabric-m3`）。
+> 状态：2027-01-01 迭代稿（Python/Go 解析、四域真实文档评测、LongMemEval 偏好子集 keyword/semantic k=10 消融已完成；Tide change `memory-knowledge-fabric-m3`）。
 > 本文回答两件事：**现在到底有几类「记忆模式/方案」**（不夸大），以及**五个急需领域各自该怎么做**——其中「编程代码」是当前最弱、也最值得先做的一个。
 
 ## 0. 现状清单（实测，2027-01-01）
@@ -12,6 +12,7 @@
 | 领域配方（`docs/memory-recipes/`） | 6 份：`content-preference`（keyword+semantic+graph）、`research-snapshot`（keyword-only）、`finance-facts` / `legal-dossier` / `erp-ops`（keyword+semantic+graph+temporal）、`code-repo`（keyword+vector+graph+temporal） | 全部通过 `memory-profile validate` |
 | 线上 root | live root `u-chengsishi@finddata` 已声明 7 份剖面：`code-repo`、`code-repo-local`、`finance-facts`、`legal-dossier`、`erp-ops`、`content-preference`、`research-snapshot`；fd-memory 代码索引 221 文件 / 1531 符号 / 2992 边 | 2027-01-01 重启后的 `/healthz` ok；代码检索 A3 实测 keyword→keyword+graph 的 NDCG 0.637→0.657（gate 保留 graph），vector 因边车未启用标 unavailable |
 | 真实文档评测 | `bench/domain-eval.json`（4 域真实 solution 文档快照 + sha256，12 条锚点题）→ `bench/domain-eval-report.json`：12/12 hit@1、MRR=1、recall@k=1 | 口径仅 `profile keyword recall (recallWithProfile)`，是「配方过滤 + 关键词连续锚点」，不代表语义/向量质量；semantic/vector 质量另见 LongMemEval preference 与 code-memory A3 |
+| LongMemEval preference 消融 | 30 题真实 QA：keyword k=5 12/30=0.400 → keyword k=10 20/30=0.667；semantic k=10 重排过滤 17/30=0.567；补足摘录后 20/30=0.667（0 error） | `bench/longmemeval-s-pref-ablation.json`；k=10 是增益来源，semantic 相对 keyword k=10 无净增益，不写成已证实提升 |
 
 **五个急需领域的真实缺口：**
 
@@ -90,7 +91,7 @@ q → keyword 候选 ∪ vector top-k → 种子符号
 - 内部：在 fd-memory / fd-knowledge / tide 三个仓库上出题（「谁调用 X」「改接口要动哪些文件」「上次这个坑怎么解的」）。
 - 消融：`keyword` 基线 vs `+vector` vs `+graph` vs `+vector+graph`，报 Recall@k / NDCG@10 与 token 预算（1k/2k/4k）。
 
-**实施顺序与状态**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ✅（`src/profile-recall.ts`，测试 `memory-mechanisms.test.ts`）；② 符号图索引器 + 增量（按文件哈希）→ ✅ TS/TSX/JS 用 `@ast-grep/napi` AST，Python/Go 用 `@ast-grep/lang-python` / `@ast-grep/lang-go` 动态语言包（`src/code-index.ts`；`code-memory.test.ts` 7/7 含 polyglot 测试，2027-01-01）；③ `code-repo` 配方 + 检索融合 → ✅ A1（`docs/memory-recipes/code-repo.profile.json` + `src/code-recall.ts`，测试 `code-memory.test.ts`）；④ 知识页挂符号 + 双时态（A2）→ ✅（页面 metadata.code_refs 挂 `<repo>/<sym_id>`，`memory_query profile=code-repo` 的 graph 面把 knowledge 页并入结果，`as_of` 生效；测试 `code-memory.test.ts`）；评测集与消融（A3）→ ✅ 已落地并线上实测（`src/code-eval.ts`、`bench/code-memory-internal.json`、`yongyi code-eval`，测试 `code-eval.test.ts`；2027-01-01 live root 实测 keyword NDCG 0.637 → keyword+graph 0.657，gate 保留 graph，vector 无 embed 边车标 unavailable，报告 `bench/code-memory-live-report.json`）；⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）→ 仍待办；⑥ 四域真实文档评测 `yongyi domain-eval`（`src/domain-eval.ts`、`bench/domain-eval.json`、`bench/domain-eval-report.json`，12/12 关键词锚点）→ ✅；⑦ LongMemEval 偏好子集 semantic/k=10 消融 runner → ✅ 运行中（`scripts/longmemeval-qa.mjs --semantic --question-type single-session-preference`）。
+**实施顺序与状态**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ✅（`src/profile-recall.ts`，测试 `memory-mechanisms.test.ts`）；② 符号图索引器 + 增量（按文件哈希）→ ✅ TS/TSX/JS 用 `@ast-grep/napi` AST，Python/Go 用 `@ast-grep/lang-python` / `@ast-grep/lang-go` 动态语言包（`src/code-index.ts`；`code-memory.test.ts` 7/7 含 polyglot 测试，2027-01-01）；③ `code-repo` 配方 + 检索融合 → ✅ A1（`docs/memory-recipes/code-repo.profile.json` + `src/code-recall.ts`，测试 `code-memory.test.ts`）；④ 知识页挂符号 + 双时态（A2）→ ✅（页面 metadata.code_refs 挂 `<repo>/<sym_id>`，`memory_query profile=code-repo` 的 graph 面把 knowledge 页并入结果，`as_of` 生效；测试 `code-memory.test.ts`）；评测集与消融（A3）→ ✅ 已落地并线上实测（`src/code-eval.ts`、`bench/code-memory-internal.json`、`yongyi code-eval`，测试 `code-eval.test.ts`；2027-01-01 live root 实测 keyword NDCG 0.637 → keyword+graph 0.657，gate 保留 graph，vector 无 embed 边车标 unavailable，报告 `bench/code-memory-live-report.json`）；⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）→ 仍待办；⑥ 四域真实文档评测 `yongyi domain-eval`（`src/domain-eval.ts`、`bench/domain-eval.json`、`bench/domain-eval-report.json`，12/12 关键词锚点）→ ✅；⑦ LongMemEval 偏好子集 keyword/semantic k=10 消融 → ✅ 完成（keyword 12/30→20/30；semantic 过滤版 17/30、补足摘录后 20/30，相对 keyword 无净增益；`bench/longmemeval-s-pref-ablation.json`）。
 
 ## 3. 其余四域的方案要点
 
