@@ -9,7 +9,8 @@ import { acquireInstanceLock } from "./instance-lock.js";
 import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { runStorageDoctor, runStoragePrune } from "./storage-doctor.js";
 import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/cli.js";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
+import { validateMemoryProfile } from "./memory-profile.js";
 
 function dataDir(): string {
   return process.env.FD_MEMORY_DATA || process.env.HOME + "/Library/Application Support/fd-memory";
@@ -42,6 +43,9 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi storage-doctor prune [--apply] [--root <rootKey>]  evict over-bound observations (dry-run unless --apply)
   yongyi plugin list [--json]                            list built-in plugins and health
   yongyi preset list|get|set <preset-id>                  inspect or switch memory presets
+  yongyi memory-profile list --root <rootKey>             list declared domain memory profiles
+  yongyi memory-profile validate <file>                   validate a domain memory recipe file (memory-profile/1)
+  yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -229,6 +233,44 @@ if (cmd === "serve") {
     console.log(`Switched to ${target} in ${((Date.now() - started) / 1000).toFixed(1)}s`);
   } else {
     console.error(`unknown ${cmd} subcommand: ${sub}`);
+    process.exit(2);
+  }
+} else if (cmd === "memory-profile") {
+  // Domain memory profiles as data (us-mkf-domain-memory-profiles /
+  // us-mkf-memory-recipes): list, validate, or declare a recipe file.
+  //   yongyi memory-profile list --root <rootKey>
+  //   yongyi memory-profile validate <file.profile.json>
+  //   yongyi memory-profile declare <file.profile.json> --root <rootKey>
+  const sub = process.argv[3] ?? "list";
+  if (sub === "validate") {
+    const file = process.argv[4];
+    if (!file) { console.error("usage: yongyi memory-profile validate <file.profile.json>"); process.exit(2); }
+    const v = validateMemoryProfile(JSON.parse(readFileSync(file, "utf8")));
+    if (!v.ok) { console.log(JSON.stringify({ valid: false, errors: v.errors }, null, 1)); process.exit(1); }
+    console.log(JSON.stringify({ valid: true, profile: v.profile }, null, 1));
+  } else if (sub === "list") {
+    const rootKey = argValue("--root");
+    if (!rootKey) { console.error("usage: yongyi memory-profile list --root <rootKey>"); process.exit(2); }
+    const root = new StoreRoot(dataDir(), rootKey);
+    console.log(JSON.stringify({ profiles: root.listMemoryProfiles() }, null, 1));
+  } else if (sub === "declare") {
+    const file = process.argv[4];
+    const rootKey = argValue("--root");
+    if (!file || !rootKey) { console.error("usage: yongyi memory-profile declare <file.profile.json> --root <rootKey>"); process.exit(2); }
+    const root = new StoreRoot(dataDir(), rootKey);
+    try {
+      const declared = root.declareMemoryProfile(JSON.parse(readFileSync(file, "utf8")));
+      console.log(JSON.stringify({ declared: true, profile: declared }, null, 1));
+    } catch (e) {
+      const eo = e as { code?: string; errors?: unknown };
+      if (eo.code === "memory_profile_invalid") {
+        console.log(JSON.stringify({ declared: false, error: "memory_profile_invalid", errors: eo.errors ?? [] }, null, 1));
+        process.exit(1);
+      }
+      throw e;
+    }
+  } else {
+    console.error("memory-profile subcommand: list|validate|declare");
     process.exit(2);
   }
 } else if (cmd === "replay") {

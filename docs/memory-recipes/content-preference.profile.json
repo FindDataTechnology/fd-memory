@@ -1,0 +1,10 @@
+{
+  "schema": "memory-profile/1",
+  "name": "content-preference",
+  "domain": "content",
+  "description": "内容口味与偏好：偏好类问题措辞改写大，启用语义召回（查询扩展 + 重排）；偏好随时间漂移，按 120 天半衰期衰减、0.15 权重下限保留底噪",
+  "retention": { "kind": "decay", "halfLifeDays": 120, "floor": 0.15 },
+  "recallRelations": ["preference", "taste", "style"],
+  "visibility": ["team", "public"],
+  "mechanisms": ["keyword", "semantic"]
+}

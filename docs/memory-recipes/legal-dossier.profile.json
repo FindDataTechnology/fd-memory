@@ -1,0 +1,10 @@
+{
+  "schema": "memory-profile/1",
+  "name": "legal-dossier",
+  "domain": "legal",
+  "description": "法律：判例与条款永久留存（超过 90 天通用衰减窗口仍在召回），仅所内可见；按精确术语检索，关键词面",
+  "retention": { "kind": "permanent" },
+  "recallRelations": ["precedent", "statute"],
+  "visibility": ["firm"],
+  "mechanisms": ["keyword"]
+}

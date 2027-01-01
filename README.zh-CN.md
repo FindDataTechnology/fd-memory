@@ -93,8 +93,8 @@ curl "http://127.0.0.1:4000/digest?project=default&q=%E5%91%A8%E6%8A%A5" \
 | `memory_write_page`                | 写一条 note（L1）            |
 | `memory_handoff_begin`             | 开一条交接（把情境通知位下一位 agent） |
 | `memory_handoff_list / accept / cancel` | 列/认领/取消交接             |
-| `memory_query`                     | 全页型 FTS 搜索（note 与 L2 均可查）；带 `profile=<名>` 时按已声明的领域记忆剖面召回，并在 `profile_report` 里给出排除计数（「已按剖面 X 排除 N 条」）；带 `semantic: true` 时改写措辞也能召回（LLM 查询扩展 → 关键词并集 → LLM 重排），每条命中带回 `session_id` 归因 |
-| `memory_profile_declare` / `memory_profile_list` | 声明（逐字段校验，缺项即拒）/ 列出领域记忆剖面（`memory-profile/1`：保留期、召回关系、可见范围） |
+| `memory_query`                     | 全页型 FTS 搜索（note 与 L2 均可查）；带 `profile=<名>` 时按已声明的领域记忆剖面召回，并在 `profile_report` 里给出排除计数（「已按剖面 X 排除 N 条」）；带 `semantic: true` 时改写措辞也能召回（LLM 查询扩展 → 关键词并集 → LLM 重排），每条命中带回 `session_id` 归因；剖面声明了 `mechanisms`（us-mkf-memory-recipes）时按其中最强机制召回——`keyword`（缺省）或 `semantic`（走扩展+重排），响应回写实际应用的 `mechanism` |
+| `memory_profile_declare` / `memory_profile_list` | 声明（逐字段校验，缺项即拒）/ 列出领域记忆剖面（`memory-profile/1`：保留期、召回关系、可见范围、机制 `mechanisms`: keyword\|semantic）。自带领域配方：`docs/memory-recipes/` |
 | `memory_recent`                    | 新近页列表                        |
 | `memory_read_page` / `memory_overview` | 单页正文（超长按字节分页）/ 分区概览 |
 | `memory_handoff_accept / cancel`   | 认领（带完整正文，逐字段自证截断）/ 取消 |

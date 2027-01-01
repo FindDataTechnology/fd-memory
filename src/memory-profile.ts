@@ -16,6 +16,17 @@
 //                  | { kind: "decay", halfLifeDays: N, floor: 0<f<=1 }
 //   recallRelations: non-empty string[]  — relation types recall follows
 //   visibility:      non-empty string[]  — audiences allowed to read
+//   mechanisms?:     non-empty string[]  — recall mechanisms the domain enables
+//                    (subset of RECALL_MECHANISMS: keyword | semantic). Omitted
+//                    means ["keyword"] — a profile never silently becomes
+//                    semantic; semantic must be declared and needs the semantic
+//                    LLM on the server (a named error, never a silent fallback).
+//
+// Mechanisms are the composable primitives (us-mkf-memory-recipes): a profile
+// picks the ones its domain needs, and recall applies the strongest enabled one
+// (semantic subsumes the keyword face: its candidates come from the same
+// keyword index plus query expansion + rerank). The registry below is the
+// single place a new mechanism is declared.
 //
 // Pages opt into a domain by carrying metadata { domain, relation, audience };
 // a page that lacks any of the three is excluded (named reason), never
@@ -24,6 +35,18 @@
 export const MEMORY_PROFILE_SCHEMA = "memory-profile/1";
 /** The generic decay window (days) any non-permanent profile is measured against. */
 export const GENERAL_DECAY_WINDOW_DAYS = 90;
+
+/** Recall mechanism primitives a domain profile may enable. */
+export const RECALL_MECHANISMS = ["keyword", "semantic"] as const;
+export type RecallMechanism = (typeof RECALL_MECHANISMS)[number];
+/** A profile that does not list mechanisms recalls by keyword only. */
+export const DEFAULT_RECALL_MECHANISMS: readonly RecallMechanism[] = ["keyword"];
+
+/** The mechanism a profile recall actually applies: the strongest enabled one. */
+export function effectiveMechanism(profile: Pick<MemoryProfile, "mechanisms">): RecallMechanism {
+  const list = profile.mechanisms && profile.mechanisms.length ? profile.mechanisms : DEFAULT_RECALL_MECHANISMS;
+  return list.includes("semantic") ? "semantic" : "keyword";
+}
 
 export type RetentionKind = "permanent" | "window" | "decay";
 
@@ -45,6 +68,8 @@ export interface MemoryProfile {
   retention: MemoryRetention;
   recallRelations: string[];
   visibility: string[];
+  /** Recall mechanisms enabled for this domain (normalized: never empty). */
+  mechanisms: RecallMechanism[];
   declaredAt?: string;
 }
 
@@ -55,7 +80,7 @@ export interface MemoryProfileError {
 }
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const TOP_KEYS = new Set(["schema", "name", "domain", "description", "retention", "recallRelations", "visibility", "declaredAt"]);
+const TOP_KEYS = new Set(["schema", "name", "domain", "description", "retention", "recallRelations", "visibility", "mechanisms", "declaredAt"]);
 const RETENTION_KEYS = new Set(["kind", "days", "halfLifeDays", "floor"]);
 
 function isNonEmptyStringArray(v: unknown): v is string[] {
@@ -126,6 +151,19 @@ export function validateMemoryProfile(raw: unknown): { ok: true; profile: Memory
   if (o.visibility === undefined) push("profile_required_field_missing", "visibility", 'missing required field "visibility"');
   else if (!isNonEmptyStringArray(o.visibility)) push("profile_visibility_invalid", "visibility", "visibility must be a non-empty array of audiences");
 
+  if (o.mechanisms !== undefined) {
+    const supported = RECALL_MECHANISMS.join("|");
+    if (!Array.isArray(o.mechanisms) || o.mechanisms.length === 0) {
+      push("profile_mechanisms_invalid", "mechanisms", `mechanisms must be a non-empty array drawn from ${supported}; omit it for keyword-only recall`);
+    } else {
+      for (const m of o.mechanisms) {
+        if (typeof m !== "string" || !(RECALL_MECHANISMS as readonly string[]).includes(m)) {
+          push("profile_mechanisms_invalid", "mechanisms", `unknown recall mechanism ${JSON.stringify(m)} (supported: ${supported})`);
+        }
+      }
+    }
+  }
+
   if (errors.length > 0) return { ok: false, errors };
 
   const retention: MemoryRetention = { kind: o.retention && typeof o.retention === "object" ? ((o.retention as MemoryRetention).kind) : "permanent" };
@@ -142,6 +180,9 @@ export function validateMemoryProfile(raw: unknown): { ok: true; profile: Memory
     retention,
     recallRelations: (o.recallRelations as string[]).map((s) => s.trim()),
     visibility: (o.visibility as string[]).map((s) => s.trim()),
+    mechanisms: Array.isArray(o.mechanisms)
+      ? [...new Set(o.mechanisms as RecallMechanism[])]
+      : [...DEFAULT_RECALL_MECHANISMS],
     ...(typeof o.description === "string" ? { description: o.description } : {}),
     ...(typeof o.declaredAt === "string" ? { declaredAt: o.declaredAt } : {}),
   };
@@ -166,7 +207,7 @@ export interface ProfileCandidate {
   project?: string;
   type?: string;
   snippet?: string;
-  sources?: string;
+  sources?: string | string[];
   metadata?: Record<string, unknown> | string | null;
   updated_at?: string | null;
   superseded_by?: string | null;
@@ -183,6 +224,10 @@ export interface ProfileRecallReport {
   profile: string;
   domain: string;
   retention: string;
+  /** Recall mechanisms the profile enables (normalized, never empty). */
+  mechanisms: RecallMechanism[];
+  /** The mechanism this recall actually applied (strongest enabled one). */
+  mechanism: RecallMechanism;
   rule: string;
   basis: string;
   evaluated: number;
@@ -297,11 +342,15 @@ export function evaluateMemoryProfile(profile: MemoryProfile, candidates: Profil
     ? `已按剖面 ${profile.name} 排除 ${excludedTotal} 条（${detail}）`
     : `已按剖面 ${profile.name} 召回 ${hits.length} 条，未排除任何候选`;
 
+  const mechanisms: RecallMechanism[] = profile.mechanisms && profile.mechanisms.length ? profile.mechanisms : [...DEFAULT_RECALL_MECHANISMS];
+  const mechanism = effectiveMechanism(profile);
   const report: ProfileRecallReport = {
     profile: profile.name,
     domain: profile.domain,
     retention: retentionText,
-    rule: `domain=${profile.domain}; relations=${profile.recallRelations.join("|")}; visibility=${profile.visibility.join("|")}; retention=${retentionText}`,
+    mechanisms,
+    mechanism,
+    rule: `domain=${profile.domain}; relations=${profile.recallRelations.join("|")}; visibility=${profile.visibility.join("|")}; retention=${retentionText}; mechanisms=${mechanisms.join("|")}`,
     basis: `${MEMORY_PROFILE_SCHEMA}:${profile.name}`,
     evaluated: candidates.length,
     admitted: hits.length,

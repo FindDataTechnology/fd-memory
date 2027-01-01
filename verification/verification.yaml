@@ -139,3 +139,39 @@ bindings:
     evidenceMode: real
     note: >-
       stale-note/2 control under the official protocol: per question a generated wrong answer is injected as a superseded earlier session turn (Session Date: <question_date> / user: <question> / assistant: <wrong>) placed first in the excerpts, same shape as an evidence session, no stale tag, answer prompt identical to clean. Full run on the same 500 questions: 0.684 → 0.020 (10/500), delta -0.664; stale_control.affected_questions names 333 questions (clean correct → stale wrong, each verified to flip in per_question) and 1 question (gpt4_5438fa52) flipped the other way; 0 errors, 0 judge_unparsed.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-memory-recipes
+    scenario: A1
+    tests:
+      - "src/test/memory-recipes.test.ts::validateMemoryProfile accepts mechanisms and rejects unknown or empty ones"
+      - "src/test/memory-recipes.test.ts::effectiveMechanism resolves semantic over keyword and defaults to keyword"
+      - "src/test/memory-recipes.test.ts::evaluateMemoryProfile reports the profile's mechanisms and the applied one"
+    evidenceMode: real
+    note: >-
+      Field-level validation of the mechanisms field: unknown names and an empty list are rejected with
+      profile_mechanisms_invalid on field "mechanisms"; an omitted field normalizes to ["keyword"] and the recall
+      report states mechanisms + the applied one — no silent upgrade to semantic.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-memory-recipes
+    scenario: A2
+    tests:
+      - "src/test/memory-recipes.test.ts::a semantic recipe recalls a zero-overlap paraphrase via memory_query profile= and reports the applied mechanism"
+    evidenceMode: real
+    note: >-
+      Real StoreRoot + PG + local /v1/messages stub: zero-bigram paraphrase yields zero keyword hits; declaring the
+      content-preference recipe (keyword+semantic) and calling memory_query profile= recalls via LLM expansion+rerank
+      (oat-milk page ranked first), reports mechanism=semantic and mechanisms=[keyword,semantic]; a research-domain
+      page is excluded and counted ("已按剖面 content-preference 排除"); with the semantic LLM unconfigured the call
+      is the named error semantic_unavailable (not a silent keyword fallback); the keyword-only research-snapshot
+      recipe stays synchronous with mechanism=keyword.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-memory-recipes
+    scenario: A3
+    tests:
+      - "src/test/memory-recipes.test.ts::shipped domain recipes all validate and cover keyword-only and semantic mechanisms"
+      - "src/test/memory-recipes.test.ts::memory-profile CLI validates a recipe file, rejects an unknown mechanism, and declares into a root"
+    evidenceMode: real
+    note: >-
+      All shipped docs/memory-recipes/*.profile.json validate as memory-profile/1 and cover keyword-only and semantic
+      recipes (content-preference declares keyword|semantic); the CLI (spawned dist/index.js against a temp data dir)
+      validates, rejects an unknown mechanism with non-zero exit, declares a recipe into a root and lists it back.

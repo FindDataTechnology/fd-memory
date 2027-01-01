@@ -1,0 +1,10 @@
+{
+  "schema": "memory-profile/1",
+  "name": "research-snapshot",
+  "domain": "research",
+  "description": "投研：时点快照与修订史，只保留 30 天窗口；查询用词与快照原文高度重合，走关键词面即可（semantic 留给改写问句的场景）",
+  "retention": { "kind": "window", "days": 30 },
+  "recallRelations": ["snapshot", "revision"],
+  "visibility": ["desk"],
+  "mechanisms": ["keyword"]
+}

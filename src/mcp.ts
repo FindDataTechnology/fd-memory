@@ -13,6 +13,7 @@ import { newPage } from "./okf.js";
 import { randomUUID } from "node:crypto";
 import { sliceToFilter, NormalizedFeedSlice } from "./feed.js";
 import { semanticRecall, semanticLlmFromEnv } from "./semantic-recall.js";
+import { effectiveMechanism, evaluateMemoryProfile } from "./memory-profile.js";
 
 export interface McpTool {
   name: string;
@@ -452,7 +453,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
     },
     {
       name: "memory_query",
-      description: "Full-text search across your accessible partitions (each result carries its source). Optional filter: metadata key/values, time window, layer. Pass profile=<name> to recall under a declared domain memory profile (us-mkf-domain-memory-profiles): only what the profile's domain/relations/visibility/retention allow is returned, and the response's profile_report states how many candidates were excluded and why (\"已按剖面 X 排除 N 条\").",
+      description: "Full-text search across your accessible partitions (each result carries its source). Optional filter: metadata key/values, time window, layer. Pass profile=<name> to recall under a declared domain memory profile (us-mkf-domain-memory-profiles): only what the profile's domain/relations/visibility/retention allow is returned, and the response's profile_report states how many candidates were excluded and why (\"已按剖面 X 排除 N 条\"). The profile's mechanisms pick the recall face (us-mkf-memory-recipes): keyword (default) or semantic (LLM query expansion + rerank; unconfigured semantic is a named error, never a silent keyword fallback); the response states the applied mechanism.",
       inputSchema: {
         type: "object",
         properties: {
@@ -498,6 +499,58 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         }
         const profileName = typeof args.profile === "string" && args.profile.trim() ? args.profile.trim() : null;
         if (profileName) {
+          const profile = root.getMemoryProfile(profileName);
+          if (!profile) {
+            return err("memory_profile_not_found", { profile: profileName, hint: "declare it first with memory_profile_declare, or list the declared ones with memory_profile_list" });
+          }
+          const shape = (row: Record<string, unknown>) => {
+            const rest = { ...row };
+            delete rest.updated_at;
+            const layer = layerOf(String(rest.type ?? ""));
+            const m = typeof rest.metadata === "string" ? parseMetadata(rest.metadata) : (rest.metadata as Record<string, unknown> | undefined);
+            return {
+              ...rest,
+              source: sourceOf(String(rest.project ?? "")),
+              layer,
+              ...(layer === "L2" ? { sources: Array.isArray(rest.sources) ? rest.sources : parseSources(rest.sources) } : {}),
+              ...(m ? { metadata: m } : {}),
+            };
+          };
+          // Mechanism selection (us-mkf-memory-recipes): the profile decides how
+          // its domain is recalled. "semantic" is the strongest enabled
+          // mechanism — its candidates come from the same keyword index plus
+          // LLM query expansion + rerank. Declared semantic with no semantic
+          // LLM configured is a named error, never a silent keyword fallback.
+          const mechanism = effectiveMechanism(profile);
+          if (mechanism === "semantic") {
+            const llm = semanticLlmFromEnv();
+            if (!llm) {
+              return err("semantic_unavailable", {
+                profile: profileName,
+                mechanism,
+                hint: "this profile declares the semantic mechanism but FD_MEMORY_SEMANTIC_URL / FD_MEMORY_SEMANTIC_KEY are not configured on the server; configure them or redeclare the profile without \"semantic\"",
+              });
+            }
+            return semanticRecall(root, String(args.q), { llm, limit: 50, projects: r.projects }).then((out) => {
+              const ages = root.db.updatedAtByPath(out.results.map((h) => h.path));
+              const candidates = out.results.map((h) => ({ ...h, updated_at: ages.get(h.path) ?? null }));
+              const { hits, report } = evaluateMemoryProfile(profile, candidates);
+              const results = hits.slice(0, cap).map((row) => shape(row as unknown as Record<string, unknown>));
+              return text({
+                results,
+                total: results.length,
+                truncated: report.admitted > results.length,
+                mechanism,
+                semantic: {
+                  expanded_terms: out.expanded_terms,
+                  candidates: out.candidates,
+                  reranked: out.reranked,
+                  ...(out.broadened_terms ? { broadened_terms: out.broadened_terms } : {}),
+                },
+                profile_report: report,
+              });
+            });
+          }
           let rec: ReturnType<StoreRoot["recallWithProfile"]>;
           try {
             rec = root.recallWithProfile(String(args.q), profileName, { limit: cap, projects: r.projects, filter: f.filter });
@@ -507,22 +560,12 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             }
             throw e;
           }
-          const results = rec.results.map((row) => {
-            const rest = { ...(row as Record<string, unknown>) };
-            delete rest.updated_at;
-            const m = typeof rest.metadata === "string" ? parseMetadata(rest.metadata) : (rest.metadata as Record<string, unknown> | undefined);
-            return {
-              ...rest,
-              source: sourceOf(String(rest.project ?? "")),
-              layer: layerOf(String(rest.type ?? "")),
-              ...(layerOf(String(rest.type ?? "")) === "L2" ? { sources: parseSources(rest.sources) } : {}),
-              ...(m ? { metadata: m } : {}),
-            };
-          });
+          const results = rec.results.map((row) => shape(row as Record<string, unknown>));
           return text({
             results,
             total: results.length,
             truncated: rec.report.admitted > results.length,
+            mechanism,
             profile_report: rec.report,
           });
         }
@@ -552,7 +595,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
     },
     {
       name: "memory_profile_declare",
-      description: "Declare (or replace) a domain memory profile: {schema:\"memory-profile/1\", name, domain, retention:{kind:permanent}|{kind:window,days}|{kind:decay,halfLifeDays,floor}, recallRelations:[...], visibility:[...]}. All fields are required — a declaration missing any of them is rejected with field-level errors (no implicit long-term default). Declare a profile before using memory_query profile=<name>.",
+      description: "Declare (or replace) a domain memory profile: {schema:\"memory-profile/1\", name, domain, retention:{kind:permanent}|{kind:window,days}|{kind:decay,halfLifeDays,floor}, recallRelations:[...], visibility:[...], mechanisms?:[\"keyword\"|\"semantic\"]}. mechanisms is the domain's recall mechanism list (omit for keyword-only; unknown names are rejected). All other fields are required — a declaration missing any of them is rejected with field-level errors (no implicit long-term default). Declare a profile before using memory_query profile=<name>.",
       inputSchema: {
         type: "object",
         properties: { profile: { type: "object", description: "The memory-profile/1 declaration." } },
