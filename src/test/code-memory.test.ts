@@ -229,13 +229,13 @@ test("memory_query profile=code-repo-kg recalls through the symbol graph and hon
       const withRetry = body.results.find((r) => r.name === "withRetry")!;
       assert.ok(withRetry.sources.includes("graph"), `withRetry must be graph-only: ${withRetry.sources.join(",")}`);
       assert.ok(!withRetry.sources.includes("keyword"), "premise: withRetry has no keyword overlap with computeBackoff");
-      assert.ok(withRetry.via?.some((v) => v.relation === "calls" && v.hop === 1), JSON.stringify(withRetry.via));
+      assert.ok(withRetry.via?.some((v) => v.relation === "calls" && v.hop === 2), JSON.stringify(withRetry.via));
       assert.ok(body.code.graph.neighbors >= 2, JSON.stringify(body.code.graph));
       assert.ok(body.code.graph.incoming + body.code.graph.outgoing >= 2);
       assert.equal(body.code.unindexed, false);
 
       // Token budget: a tiny budget admits fewer hits and marks the view truncated.
-      const tight = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", limit: 10, budget: 200 }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      const tight = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", limit: 10, budget: 80 }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
       assert.equal(tight.isError === true, false, tight.content?.[0]?.text);
       const tb = JSON.parse(tight.content[0].text) as { results: unknown[]; truncated: boolean; code: { budget_tokens: number; used_tokens: number } };
       assert.equal(tb.truncated, true);

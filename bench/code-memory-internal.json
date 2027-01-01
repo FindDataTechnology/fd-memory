@@ -1,0 +1,115 @@
+{
+  "schema": "code-eval-dataset/1",
+  "repo": "fd-memory",
+  "description": "内部仓库题集：RepoQA 风格（函数描述 → 符号）、SWE-bench 风格的 bug localisation（现象描述 → 应检查的符号）、内部问题（谁调用 X / 哪个函数负责 Y）。ref 形如 repo/<path>#<symbol>。",
+  "cases": [
+    {
+      "id": "rq-parse-file",
+      "family": "repoqa",
+      "query": "Turn a TypeScript or JavaScript source file into function, class, interface, type and enum symbols with calls and imports",
+      "expected": ["fd-memory/src/code-index.ts#parseCodeFile"]
+    },
+    {
+      "id": "rq-build-edges",
+      "family": "repoqa",
+      "query": "Build defines contains imports calls references edges from indexed files and symbols",
+      "expected": ["fd-memory/src/code-index.ts#buildCodeEdges"]
+    },
+    {
+      "id": "rq-index-repo",
+      "family": "repoqa",
+      "query": "Incrementally index a repository symbol graph by file sha256 and rebuild changed files",
+      "expected": ["fd-memory/src/code-index.ts#indexCodeRepo"]
+    },
+    {
+      "id": "rq-validate-profile",
+      "family": "repoqa",
+      "query": "Validate a memory-profile/1 declaration and report every field error",
+      "expected": ["fd-memory/src/memory-profile.ts#validateMemoryProfile"]
+    },
+    {
+      "id": "rq-effective-mechanism",
+      "family": "repoqa",
+      "query": "Pick the strongest primary seed face from a profile mechanisms list",
+      "expected": ["fd-memory/src/memory-profile.ts#effectiveMechanism"]
+    },
+    {
+      "id": "rq-hybrid",
+      "family": "repoqa",
+      "query": "Fuse keyword and vector candidates for hybrid recall",
+      "expected": ["fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed"]
+    },
+    {
+      "id": "rq-embed-gate",
+      "family": "repoqa",
+      "query": "Serialize embed calls so the sidecar is not overloaded",
+      "expected": ["fd-memory/src/embed-gate.ts#serializeEmbed"]
+    },
+    {
+      "id": "rq-durability-diff",
+      "family": "repoqa",
+      "query": "Diff two recall snapshots to verify durability identities",
+      "expected": ["fd-memory/src/durability.ts#diffRecallSnapshots"]
+    },
+    {
+      "id": "rq-code-vector-key",
+      "family": "repoqa",
+      "query": "Return the page_vectors key for one code symbol scoped by repository",
+      "expected": ["fd-memory/src/code-index.ts#codeVectorKey"]
+    },
+    {
+      "id": "rq-graph-seed",
+      "family": "repoqa",
+      "query": "Seed candidates from keyword full-text matches for a domain profile",
+      "expected": ["fd-memory/src/profile-recall.ts#keywordSeedCandidates"]
+    },
+    {
+      "id": "bl-vector-unavailable",
+      "family": "bug_localisation",
+      "query": "memory_query profile reports vector_unavailable after FD_MEMORY_EMBED was turned off",
+      "expected": ["fd-memory/src/profile-recall.ts#profileEmbedFromEnv"]
+    },
+    {
+      "id": "bl-page-graph",
+      "family": "bug_localisation",
+      "query": "Profile graph expansion returns neighbors from retired superseded pages or ignores as_of",
+      "expected": ["fd-memory/src/profile-recall.ts#graphExpandInto"]
+    },
+    {
+      "id": "bl-semantic-rerank",
+      "family": "bug_localisation",
+      "query": "Profile semantic recall query expansion or rerank misses session_id attribution",
+      "expected": ["fd-memory/src/profile-recall.ts#recallProfileSemantic"]
+    },
+    {
+      "id": "bl-embed-disabled",
+      "family": "bug_localisation",
+      "query": "Embed lane still runs keepwarm when FD_MEMORY_EMBED is off",
+      "expected": ["fd-memory/src/distill-scheduler.ts#embedDisabled"]
+    },
+    {
+      "id": "internal-who-calls-parse",
+      "family": "internal",
+      "query": "Which function calls parseCodeFile",
+      "expected": ["fd-memory/src/code-index.ts#indexCodeRepo"]
+    },
+    {
+      "id": "internal-profile-eval",
+      "family": "internal",
+      "query": "Which function evaluates whether a candidate page passes profile retention visibility and relations",
+      "expected": ["fd-memory/src/memory-profile.ts#evaluateMemoryProfile"]
+    },
+    {
+      "id": "internal-token-namespace",
+      "family": "internal",
+      "query": "Which helper splits a namespace into root key and project parts",
+      "expected": ["fd-memory/src/auth.ts#namespaceParts"]
+    },
+    {
+      "id": "internal-sidecar-embed",
+      "family": "internal",
+      "query": "Which function posts texts to the embed sidecar and parses vectors",
+      "expected": ["fd-memory/src/distill-scheduler.ts#sidecarEmbed"]
+    }
+  ]
+}

@@ -9,9 +9,10 @@ import { acquireInstanceLock } from "./instance-lock.js";
 import { createBuiltinPluginRegistry, PresetRegistry, PresetRuntime } from "./plugins/presets.js";
 import { runStorageDoctor, runStoragePrune } from "./storage-doctor.js";
 import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/cli.js";
-import { mkdirSync, readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { validateMemoryProfile } from "./memory-profile.js";
 import { indexCodeRepo } from "./code-index.js";
+import { evaluateCodeRecall, loadCodeEvalDataset } from "./code-eval.js";
 import { profileEmbedFromEnv } from "./profile-recall.js";
 
 function dataDir(): string {
@@ -49,6 +50,7 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi memory-profile validate <file>                   validate a domain memory recipe file (memory-profile/1)
   yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]   index a repository's symbol graph (code-repo profiles)
+  yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]   code retrieval ablation
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -291,6 +293,25 @@ if (cmd === "serve") {
   const root = new StoreRoot(dataDir(), rootKey);
   const stats = await indexCodeRepo(root, dir, { repo: argValue("--repo"), embed });
   console.log(JSON.stringify({ indexed: true, ...stats }, null, 1));
+} else if (cmd === "code-eval") {
+  // Code retrieval ablation (us-mkf-code-memory A3):
+  //   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]
+  const file = process.argv[3];
+  const rootKey = argValue("--root");
+  if (!file || !rootKey) { console.error("usage: yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]"); process.exit(2); }
+  const dataset = loadCodeEvalDataset(file);
+  const k = Number(argValue("--k") ?? 10) || 10;
+  const budget = Number(argValue("--budget") ?? 2000) || 2000;
+  const embed = process.argv.includes("--embed") ? profileEmbedFromEnv() : null;
+  if (process.argv.includes("--embed") && !embed) {
+    console.error("--embed needs FD_MEMORY_DISTILLER_URL (+ DISTILLER_SHARED_TOKEN) and FD_MEMORY_EMBED not off");
+    process.exit(2);
+  }
+  const root = new StoreRoot(dataDir(), rootKey);
+  const report = await evaluateCodeRecall(root, { repo: dataset.repo, cases: dataset.cases, k, budget, embed, asOf: argValue("--as-of") });
+  const outPath = argValue("--out");
+  if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 1));
 } else if (cmd === "replay") {
   // Rebuild the observations index from the append-only JSONL truth. This is
   // the recovery path for "the SQLite index was lost / went out of sync" —

@@ -22,9 +22,11 @@
 
 | 文件 | 领域 | 保留 | 机制 | 说明 |
 |---|---|---|---|---|
-| `content-preference.profile.json` | content | decay 120d / floor 0.15 | keyword + semantic | 内容口味：措辞改写大，偏好漂移慢 |
+| `content-preference.profile.json` | content（自媒体） | decay 120d / floor 0.15 | keyword + semantic + graph | 内容口味与链路：措辞改写大走语义，偏好漂移用衰减，选题↔素材↔成稿↔发布↔反馈走图 |
 | `research-snapshot.profile.json` | research | window 30d | keyword | 投研时点快照与修订史 |
-| `legal-dossier.profile.json` | legal | permanent | keyword | 法律判例/条款永久留存 |
+| `finance-facts.profile.json` | finance（金融/投研） | permanent | keyword + semantic + graph + temporal | 时点事实 `{entity,metric,period,value,unit,source,as_of}`：as_of+supersede 时点视图、科目关键词、公司↔行业↔指标图、纪要语义 |
+| `legal-dossier.profile.json` | legal（法律） | permanent | keyword + semantic + graph + temporal | 判例/法条/案卷永久留存；法条号/案号关键词、相似案情语义、引证链图、法条版本双时态 |
+| `erp-ops.profile.json` | erp | decay 180d / floor 0.1 | keyword + semantic + graph + temporal | 只存 SOP/字段映射/主数据别名/期间关账状态（业务数据不拷贝进记忆，走只读工具）；SOP 语义、主数据关系图、期间 as_of |
 | `code-repo.profile.json` | code（`subject: "code"`） | decay 90d / floor 0.1 | keyword + vector + graph + temporal | 仓库符号图（`yongyi code-index` 派生）+ 代码向量 + 调用/引用图 + 知识页双时态 |
 
 ## 使用
@@ -57,12 +59,15 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 - `memory_query { q, profile: "code-repo", repo?: <name>, budget?: 2000 }`：keyword（标识符/路径/签名/片段）∪ vector（余弦 ≥ 0.2 的种子）→ graph 沿 `code_edges` 扩 1–2 跳（callers/callees 分开计数）→ RRF 融合 → token 预算内输出 repo-map 视图（`ref`、`path`、`start_line/end_line`、`signature`、`snippet`、`sources`、`via`）。
 - 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
 - 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
-- 仍未做：代码检索消融评测（见 `domain-memory-solutions.md` 与 change `memory-knowledge-fabric-m3` 的 A3）；Python/Go 语法解析。
+- 代码检索消融评测（A3）：`bench/code-memory-internal.json` 是内部仓库题集（RepoQA 风格 / bug localisation / internal 三类，18 条，ref 形如 `fd-memory/src/code-index.ts#parseCodeFile`）。用 `yongyi code-eval <dataset.json> --root <rootKey> [--embed] --out report.json` 在同一索引上跑 `keyword` / `keyword+graph` / `keyword+vector` / `keyword+vector+graph`，输出 hit@1、hit@k、recall@k、MRR、NDCG@k、平均 tokens，以及只保留正增益机制的 `gate`（没有 embed 边车时 vector 变体标记 unavailable，不冒充向量召回）。
+- 线上实测（2027-01-01，live root `u-chengsishi@finddata`，索引 fd-memory 221 文件 / 1531 符号 / 2992 边）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 因嵌入边车未运行标 unavailable。报告见 `bench/code-memory-live-report.json`。
+- 图检索的口径：graph 以**精确符号名 token**（或向量种子）锚定，只做实体锚定扩展，描述型查询不乱扩；问题明确问「谁调用/调用方」时提升 callers，普通标识符查询不挤掉符号本身。graph 作为独立 RRF 面参与融合，避免 100 个弱关键词候选把它淹没。
+- 仍未做：Python/Go 语法解析。
 
 ## 后续可加的机制（不属于当前已实现范围）
 
 `vector`、`graph`（`page_links` 共享实体一跳/两跳）、`temporal`（`as_of`）已登记并接入 `memory_query profile=`（`src/profile-recall.ts`，测试 `src/test/memory-mechanisms.test.ts`）。
 代码符号图索引（`src/code-index.ts`，ast-grep AST 抽 defines/contains/calls/references/imports）与 `code-repo` 召回（`src/code-recall.ts`，测试 `src/test/code-memory.test.ts`）已落地 A1。
-仍属后续：代码知识页挂符号与消融评测（A2/A3）、聚合/计数、衰减加权排序——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
+仍属后续：聚合/计数、衰减加权排序、Python/Go 语法解析——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
 
 五个急需领域（金融 / 法律 / ERP / 编程代码 / 自媒体）的现状盘点、方案设计与机制原语缺口见 `domain-memory-solutions.md`（Tide change `memory-knowledge-fabric-m3`）。

@@ -101,11 +101,17 @@ export interface CodeRecallOutcome {
 
 const RRF_K = 60;
 
+const QUERY_STOPWORDS = new Set([
+  "the", "a", "an", "of", "to", "in", "on", "for", "from", "into", "by", "with",
+  "and", "or", "is", "are", "be", "can", "should", "that", "this", "it", "as",
+  "which", "what", "who", "where", "when", "how", "does", "do", "did",
+]);
+
 export function codeQueryTokens(query: string): string[] {
   const raw = query.toLowerCase().match(/[\p{L}\p{N}_$]+/gu) ?? [];
   const out: string[] = [];
   for (const t of raw) {
-    if (t.length < 2) continue;
+    if (t.length < 2 || QUERY_STOPWORDS.has(t)) continue;
     if (!out.includes(t)) out.push(t);
     if (out.length >= 8) break;
   }
@@ -162,20 +168,38 @@ function keywordSeed(
 ): number {
   if (tokens.length === 0) return 0;
   const conds: string[] = [];
+  const nameConds: string[] = [];
   const params: string[] = [repo];
+  const nameParams: string[] = [repo];
   for (const t of tokens) {
     conds.push("(name ILIKE ? OR signature ILIKE ? OR file ILIKE ? OR snippet ILIKE ?)");
+    nameConds.push("name ILIKE ?");
     const like = `%${t}%`;
     params.push(like, like, like, like);
+    nameParams.push(like);
   }
-  let rows: SymbolRow[] = [];
+  // Exact/name matches are fetched first and preferentially: on a large repo
+  // the general OR query's LIMIT 500 can otherwise be filled by common tokens
+  // (e.g. "function"/"calls") and drop the exact symbol seed entirely.
+  const select = "SELECT repo, sym_id, file, name, kind, parent, start_line, end_line, signature, snippet FROM code_symbols";
+  const byId = new Map<string, SymbolRow>();
   try {
-    rows = root.db.db.prepare(
-      `SELECT repo, sym_id, file, name, kind, parent, start_line, end_line, signature, snippet FROM code_symbols WHERE repo=? AND (${conds.join(" OR ")}) LIMIT 500`,
-    ).all(...params) as unknown as SymbolRow[];
+    const named = root.db.db.prepare(
+      `${select} WHERE repo=? AND (${nameConds.join(" OR ")}) LIMIT 200`,
+    ).all(...nameParams) as unknown as SymbolRow[];
+    for (const r of named) byId.set(String(r.sym_id), r);
   } catch {
-    rows = [];
+    /* fall through to the general query */
   }
+  try {
+    const rows = root.db.db.prepare(
+      `${select} WHERE repo=? AND (${conds.join(" OR ")}) LIMIT 500`,
+    ).all(...params) as unknown as SymbolRow[];
+    for (const r of rows) if (!byId.has(String(r.sym_id))) byId.set(String(r.sym_id), r);
+  } catch {
+    /* keep whatever the name query returned */
+  }
+  const rows = [...byId.values()];
   const phrase = query.trim().toLowerCase();
   const scored: Array<{ id: string; score: number }> = [];
   for (const r of rows) {
@@ -256,18 +280,22 @@ function graphExpand(
   seedIds: string[],
   symbolsById: Map<string, CodeSymbol>,
   fused: Map<string, Fused>,
-  opts: { hops?: number; cap?: number } = {},
+  opts: { hops?: number; cap?: number; weight?: number; boostExisting?: boolean } = {},
 ): CodeGraphInfo {
   const maxHops = Math.max(1, Math.min(2, opts.hops ?? 2));
   const cap = Math.max(1, opts.cap ?? 60);
+  const weight = opts.weight ?? 0.35;
+  const boostExisting = opts.boostExisting === true;
   const expanded = new Set<string>();
-  const visited = new Set(seedIds);
-  let frontier = seedIds.slice(0, 80);
+  const scored = new Set<string>();
+  const seedSet = new Set(seedIds);
+  let frontier = seedIds.slice(0, 8);
   const seedCount = frontier.length;
   let incoming = 0;
   let outgoing = 0;
   let order = 0;
   const info: CodeGraphInfo = { seeds: seedCount, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  const edgeRank = (rel: string) => (rel === "calls" || rel === "references" ? 0 : rel === "imports" || rel === "contains" ? 1 : 2);
   for (let hop = 1; hop <= maxHops && frontier.length > 0; hop++) {
     const step: string[] = [];
     for (const from of frontier) {
@@ -282,6 +310,7 @@ function graphExpand(
       } catch {
         rows = [];
       }
+      rows.sort((a, b) => edgeRank(a.relation) - edgeRank(b.relation));
       for (const e of rows) {
         let neighborId: string | null = null;
         if (e.from_ref === fromRef && e.to_ref.startsWith("sym:")) {
@@ -293,20 +322,31 @@ function graphExpand(
         } else {
           continue;
         }
-        if (visited.has(neighborId)) continue;
-        visited.add(neighborId);
         const sym = symbolsById.get(neighborId);
-        if (!sym) { visited.delete(neighborId); continue; }
+        if (!sym) continue;
         if (e.from_ref === fromRef) outgoing++; else incoming++;
-        const f = fused.get(neighborId) ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
-        f.score += 0.5 / (RRF_K + order + 1);
-        order++;
-        f.sources.add("graph");
-        f.via.push({ from, relation: e.relation, hop });
-        fused.set(neighborId, f);
-        step.push(neighborId);
-        info.neighbors++;
-        if (info.neighbors >= cap) break;
+        // Graph is its own ranked face fused by RRF; 2-hop neighbours are
+        // discounted. By default an existing keyword candidate keeps its
+        // keyword rank (graph only adds graph-only neighbours, never displaces
+        // the exact symbol); explicit caller queries may boost existing ones.
+        if (!boostExisting && fused.has(neighborId)) {
+          // Keep its keyword/vector rank, but still walk through it for the
+          // second hop (e.g. computeBackoff ← retryLoop ← withRetry).
+          if (!expanded.has(neighborId) && !seedSet.has(neighborId) && !step.includes(neighborId)) step.push(neighborId);
+          continue;
+        }
+        if (!scored.has(neighborId)) {
+          scored.add(neighborId);
+          const f = fused.get(neighborId) ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+          f.score += weight * (hop === 1 ? 1 : 0.5) / (RRF_K + order + 1);
+          order++;
+          f.sources.add("graph");
+          f.via.push({ from, relation: e.relation, hop });
+          fused.set(neighborId, f);
+          info.neighbors++;
+          if (info.neighbors >= cap) break;
+        }
+        if (!expanded.has(neighborId) && !seedSet.has(neighborId)) step.push(neighborId);
       }
       if (info.neighbors >= cap) break;
     }
@@ -445,19 +485,43 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
         : v;
     }
     if (useGraph && fused.size > 0) {
-      const seeds = [...fused.entries()]
-        .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
-        .map(([id]) => id);
-      const g = graphExpand(root, repo, seeds, byId, fused);
-      graphInfo = graphInfo
-        ? {
-            seeds: graphInfo.seeds + g.seeds,
-            neighbors: graphInfo.neighbors + g.neighbors,
-            hops: Math.max(graphInfo.hops, g.hops),
-            incoming: graphInfo.incoming + g.incoming,
-            outgoing: graphInfo.outgoing + g.outgoing,
-          }
-        : g;
+      // Entity-anchored graph expansion: only anchor on symbols named exactly
+      // by a query token (e.g. "who calls parseCodeFile"). Expanding from
+      // generic description matches flooded results with unrelated neighbours;
+      // description-only queries stay on keyword/vector faces.
+      const tokenSet = new Set(tokens);
+      const exactSeeds = [...fused.keys()].filter((id) => {
+        const sym = byId.get(id);
+        if (!sym) return false;
+        const n = sym.name.toLowerCase();
+        return tokenSet.has(n) || tokenSet.has(n.split(".").pop() ?? n);
+      });
+      const vectorSeeds = useVector
+        ? [...fused.entries()]
+            .filter(([, f]) => f.sources.has("vector"))
+            .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
+            .slice(0, 3)
+            .map(([id]) => id)
+        : [];
+      const seeds = [...new Set([...exactSeeds, ...vectorSeeds])];
+      if (seeds.length > 0) {
+        const relational =
+          /\b(who|which|what)\b[^?]*\bcalls?\b|\bcallers?\b|\bwho calls\b|\breferences? to\b/i.test(query) ||
+          /谁调用|调用方|谁引用|引用方/.test(query);
+        const g = graphExpand(root, repo, seeds, byId, fused, {
+          weight: relational ? 1 : 0.35,
+          boostExisting: relational,
+        });
+        graphInfo = graphInfo
+          ? {
+              seeds: graphInfo.seeds + g.seeds,
+              neighbors: graphInfo.neighbors + g.neighbors,
+              hops: Math.max(graphInfo.hops, g.hops),
+              incoming: graphInfo.incoming + g.incoming,
+              outgoing: graphInfo.outgoing + g.outgoing,
+            }
+          : g;
+      }
     }
 
     const ordered = [...fused.entries()].sort(

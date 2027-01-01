@@ -2,9 +2,9 @@
   "schema": "memory-profile/1",
   "name": "legal-dossier",
   "domain": "legal",
-  "description": "法律：判例与条款永久留存（超过 90 天通用衰减窗口仍在召回），仅所内可见；按精确术语检索，关键词面",
+  "description": "法律：判例、法条与案卷永久留存；法条号/案号/术语走关键词，相似案情走语义扩展，法条↔罪名↔判例引证链走图，法条版本与生效/修订日期用 as_of 双时态读取（引用必须带版本与出处）",
   "retention": { "kind": "permanent" },
-  "recallRelations": ["precedent", "statute"],
+  "recallRelations": ["precedent", "statute", "citation", "case"],
   "visibility": ["firm"],
-  "mechanisms": ["keyword"]
+  "mechanisms": ["keyword", "semantic", "graph", "temporal"]
 }

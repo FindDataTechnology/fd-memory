@@ -1,0 +1,1121 @@
+{
+  "schema": "code-memory-eval/1",
+  "repo": "fd-memory",
+  "k": 10,
+  "budget": 2000,
+  "generated_at": "2027-01-01T04:05:02.300Z",
+  "embed_available": false,
+  "variants": [
+    {
+      "variant": "keyword",
+      "mechanisms": [
+        "keyword"
+      ],
+      "available": true,
+      "cases": 18,
+      "hit1": 0.5,
+      "hit_k": 0.7777777777777778,
+      "recall": 0.7777777777777778,
+      "mrr": 0.5833333333333334,
+      "ndcg": 0.6294711704703879,
+      "avg_tokens": 1028.5,
+      "by_family": {
+        "repoqa": {
+          "cases": 10,
+          "hit1": 0.6,
+          "hit_k": 0.9,
+          "recall": 0.9,
+          "mrr": 0.6833333333333333,
+          "ndcg": 0.7343344127787501,
+          "avg_tokens": 1054
+        },
+        "bug_localisation": {
+          "cases": 4,
+          "hit1": 0.25,
+          "hit_k": 0.75,
+          "recall": 0.75,
+          "mrr": 0.4166666666666667,
+          "ndcg": 0.4967842351698699,
+          "avg_tokens": 953.5
+        },
+        "internal": {
+          "cases": 4,
+          "hit1": 0.5,
+          "hit_k": 0.5,
+          "recall": 0.5,
+          "mrr": 0.5,
+          "ndcg": 0.5,
+          "avg_tokens": 1039.75
+        }
+      }
+    },
+    {
+      "variant": "keyword+graph",
+      "mechanisms": [
+        "keyword",
+        "graph"
+      ],
+      "available": true,
+      "cases": 18,
+      "hit1": 0.5,
+      "hit_k": 0.8333333333333334,
+      "recall": 0.8333333333333334,
+      "mrr": 0.5912698412698413,
+      "ndcg": 0.6479896889889064,
+      "avg_tokens": 1026.5,
+      "by_family": {
+        "repoqa": {
+          "cases": 10,
+          "hit1": 0.6,
+          "hit_k": 0.9,
+          "recall": 0.9,
+          "mrr": 0.6833333333333333,
+          "ndcg": 0.7343344127787501,
+          "avg_tokens": 1054
+        },
+        "bug_localisation": {
+          "cases": 4,
+          "hit1": 0.25,
+          "hit_k": 0.75,
+          "recall": 0.75,
+          "mrr": 0.4166666666666667,
+          "ndcg": 0.4967842351698699,
+          "avg_tokens": 953.5
+        },
+        "internal": {
+          "cases": 4,
+          "hit1": 0.5,
+          "hit_k": 0.75,
+          "recall": 0.75,
+          "mrr": 0.5357142857142857,
+          "ndcg": 0.5833333333333333,
+          "avg_tokens": 1030.75
+        }
+      }
+    },
+    {
+      "variant": "keyword+vector",
+      "mechanisms": [
+        "keyword",
+        "vector"
+      ],
+      "available": false,
+      "unavailable_reason": "vector_unavailable: no embed sidecar passed",
+      "cases": 0,
+      "hit1": 0,
+      "hit_k": 0,
+      "recall": 0,
+      "mrr": 0,
+      "ndcg": 0,
+      "avg_tokens": 0,
+      "by_family": {}
+    },
+    {
+      "variant": "keyword+vector+graph",
+      "mechanisms": [
+        "keyword",
+        "vector",
+        "graph"
+      ],
+      "available": false,
+      "unavailable_reason": "vector_unavailable: no embed sidecar passed",
+      "cases": 0,
+      "hit1": 0,
+      "hit_k": 0,
+      "recall": 0,
+      "mrr": 0,
+      "ndcg": 0,
+      "avg_tokens": 0,
+      "by_family": {}
+    }
+  ],
+  "gate": {
+    "baseline": "keyword",
+    "kept_mechanisms": [
+      "keyword",
+      "graph"
+    ],
+    "dropped_mechanisms": [],
+    "reason": "graph +0.074 (ndcg+recall); vector unavailable (no embed sidecar passed)"
+  },
+  "results": {
+    "keyword": [
+      {
+        "id": "rq-parse-file",
+        "family": "repoqa",
+        "query": "Turn a TypeScript or JavaScript source file into function, class, interface, type and enum symbols with calls and imports",
+        "expected": [
+          "fd-memory/src/code-index.ts#parseCodeFile"
+        ],
+        "retrieved": [
+          "fd-memory/src/connect/credentials.ts#profileSourceLine",
+          "fd-memory/src/code-index.ts#parseCodeFile",
+          "fd-memory/src/connect/import/orchestrator.ts#planFromTurns",
+          "fd-memory/src/code-index.ts#ParsedCodeFile",
+          "fd-memory/src/connect/cli.ts#profilePath",
+          "fd-memory/src/connect/cli.ts#wireProfile",
+          "fd-memory/src/connect/import/summary.ts#summaryAsTurns",
+          "fd-memory/src/connect/import/types.ts#ExtractedTurn",
+          "fd-memory/portal/app.js#loadSourceRoots",
+          "fd-memory/src/code-index.ts#discoverRepoFiles"
+        ],
+        "first_hit_rank": 2,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.5,
+        "ndcg": 0.6309297535714575,
+        "used_tokens": 1131
+      },
+      {
+        "id": "rq-build-edges",
+        "family": "repoqa",
+        "query": "Build defines contains imports calls references edges from indexed files and symbols",
+        "expected": [
+          "fd-memory/src/code-index.ts#buildCodeEdges"
+        ],
+        "retrieved": [
+          "fd-memory/src/code-index.ts#buildCodeEdges",
+          "fd-memory/src/db.ts#RootDb.rebuildSupersedeEdges",
+          "fd-memory/src/code-recall.ts#listIndexedRepos",
+          "fd-memory/portal/app.js#buildEffectiveSlice",
+          "fd-memory/src/code-index.ts#collectCalls",
+          "fd-memory/src/connect/cli.ts#buildSessionContext",
+          "fd-memory/src/connect/import/rules.ts#containsSecret",
+          "fd-memory/src/connect/import/summary.ts#SummaryImportStats",
+          "fd-memory/src/connect/index/aggregator.ts#IndexedMemory",
+          "fd-memory/src/db.ts#RootDb.queryReferences"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1124
+      },
+      {
+        "id": "rq-index-repo",
+        "family": "repoqa",
+        "query": "Incrementally index a repository symbol graph by file sha256 and rebuild changed files",
+        "expected": [
+          "fd-memory/src/code-index.ts#indexCodeRepo"
+        ],
+        "retrieved": [
+          "fd-memory/src/connect/index/aggregator.ts#isIndexFile",
+          "fd-memory/src/code-index.ts#loadCodeSymbols",
+          "fd-memory/src/code-index.ts#sha256",
+          "fd-memory/src/code-index.ts#symbolFrom",
+          "fd-memory/src/profile-recall.ts#graphExpandInto",
+          "fd-memory/src/code-index.ts#indexCodeRepo",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/code-index.ts#CodeIndexStats",
+          "fd-memory/src/connect/index/aggregator.ts#IndexedMemory",
+          "fd-memory/src/code-index.ts#CodeSymbol"
+        ],
+        "first_hit_rank": 6,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.16666666666666666,
+        "ndcg": 0.3562071871080222,
+        "used_tokens": 1021
+      },
+      {
+        "id": "rq-validate-profile",
+        "family": "repoqa",
+        "query": "Validate a memory-profile/1 declaration and report every field error",
+        "expected": [
+          "fd-memory/src/memory-profile.ts#validateMemoryProfile"
+        ],
+        "retrieved": [
+          "fd-memory/src/memory-profile.ts#validateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError",
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport",
+          "fd-memory/src/store.ts#StoreRoot.declareMemoryProfile",
+          "fd-memory/src/store.ts#StoreRoot.listMemoryProfiles",
+          "fd-memory/src/memory-profile.ts#profileMechanisms",
+          "fd-memory/src/store.ts#StoreRoot.getMemoryProfile",
+          "fd-memory/src/store.ts#StoreRoot.memoryProfilesFile"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 974
+      },
+      {
+        "id": "rq-effective-mechanism",
+        "family": "repoqa",
+        "query": "Pick the strongest primary seed face from a profile mechanisms list",
+        "expected": [
+          "fd-memory/src/memory-profile.ts#effectiveMechanism"
+        ],
+        "retrieved": [
+          "fd-memory/src/memory-profile.ts#profileMechanisms",
+          "fd-memory/src/store.ts#StoreRoot.listMemoryProfiles",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/profile-recall.ts#VectorSeedResult",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError",
+          "fd-memory/src/memory-profile.ts#ProfileCandidate",
+          "fd-memory/src/memory-profile.ts#ProfileDecision",
+          "fd-memory/src/memory-profile.ts#ProfileExclusion"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 796
+      },
+      {
+        "id": "rq-hybrid",
+        "family": "repoqa",
+        "query": "Fuse keyword and vector candidates for hybrid recall",
+        "expected": [
+          "fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#recallProfileVector",
+          "fd-memory/src/profile-recall.ts#keywordSeedCandidates",
+          "fd-memory/src/profile-recall.ts#vectorSeedCandidates",
+          "fd-memory/src/distill-scheduler.ts#hybridCandidates",
+          "fd-memory/src/distill-scheduler.ts#HybridCandidatesResult",
+          "fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed",
+          "fd-memory/src/plugins/retrieval-variants.ts#GraphVectorHybridRetrievalPlugin",
+          "fd-memory/src/code-recall.ts#codeRecall",
+          "fd-memory/src/code-recall.ts#CodeRecallOutcome",
+          "fd-memory/src/code-recall.ts#keywordSeed"
+        ],
+        "first_hit_rank": 6,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.16666666666666666,
+        "ndcg": 0.3562071871080222,
+        "used_tokens": 1258
+      },
+      {
+        "id": "rq-embed-gate",
+        "family": "repoqa",
+        "query": "Serialize embed calls so the sidecar is not overloaded",
+        "expected": [
+          "fd-memory/src/embed-gate.ts#serializeEmbed"
+        ],
+        "retrieved": [
+          "fd-memory/src/embed-gate.ts#serializeEmbed",
+          "fd-memory/src/embed-gate.ts#noteEmbedOutcome",
+          "fd-memory/src/distill-scheduler.ts#sidecarEmbed",
+          "fd-memory/src/metrics.ts#noteEmbedSample",
+          "fd-memory/scripts/reembed.mjs#embedBatch",
+          "fd-memory/src/embed-gate.ts#__resetEmbedGate",
+          "fd-memory/src/db.ts#RootDb.notesAfter",
+          "fd-memory/src/durability.ts#diffRecallSnapshots",
+          "fd-memory/src/embed-gate.ts#EmbedFn",
+          "fd-memory/src/embed-gate.ts#embedLaneCoolingDown"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 972
+      },
+      {
+        "id": "rq-durability-diff",
+        "family": "repoqa",
+        "query": "Diff two recall snapshots to verify durability identities",
+        "expected": [
+          "fd-memory/src/durability.ts#diffRecallSnapshots"
+        ],
+        "retrieved": [
+          "fd-memory/src/durability.ts#diffRecallSnapshots",
+          "fd-memory/src/durability.ts#verifyDurability",
+          "fd-memory/src/durability.ts#RecallDifference",
+          "fd-memory/src/durability.ts#compareIdentities",
+          "fd-memory/src/durability.ts#DurabilityReport",
+          "fd-memory/src/durability.ts#RecallComparison",
+          "fd-memory/scripts/check-site-locales.mjs#diff",
+          "fd-memory/src/auth.ts#TokenStore.verify",
+          "fd-memory/src/code-recall.ts#codeRecall",
+          "fd-memory/src/code-recall.ts#CodeRecallArgs"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 999
+      },
+      {
+        "id": "rq-code-vector-key",
+        "family": "repoqa",
+        "query": "Return the page_vectors key for one code symbol scoped by repository",
+        "expected": [
+          "fd-memory/src/code-index.ts#codeVectorKey"
+        ],
+        "retrieved": [
+          "fd-memory/src/code-index.ts#codeVectorKey",
+          "fd-memory/src/code-index.ts#loadCodeSymbols",
+          "fd-memory/src/code-index.ts#CodeSymbol",
+          "fd-memory/src/code-index.ts#CodeSymbolKind",
+          "fd-memory/src/code-recall.ts#CodeKeywordInfo",
+          "fd-memory/src/code-recall.ts#keywordSeed",
+          "fd-memory/src/code-index.ts#rowToSymbol",
+          "fd-memory/src/code-index.ts#symbolFrom",
+          "fd-memory/src/code-index.ts#buildCodeEdges",
+          "fd-memory/src/code-index.ts#parseCodeFile"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1009
+      },
+      {
+        "id": "rq-graph-seed",
+        "family": "repoqa",
+        "query": "Seed candidates from keyword full-text matches for a domain profile",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#keywordSeedCandidates"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#keywordSeedCandidates",
+          "fd-memory/src/profile-recall.ts#vectorSeedCandidates",
+          "fd-memory/src/code-recall.ts#keywordSeed",
+          "fd-memory/src/connect/import/orchestrator.ts#fullProfileNeedsConfirmation",
+          "fd-memory/src/plugins/auxiliary.ts#FullContextHandoffPlugin",
+          "fd-memory/src/plugins/auxiliary.ts#TaskContextDomainSchemaPlugin",
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/profile-recall.ts#recallProfileSync",
+          "fd-memory/src/profile-recall.ts#recallProfileVector",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1256
+      },
+      {
+        "id": "bl-vector-unavailable",
+        "family": "bug_localisation",
+        "query": "memory_query profile reports vector_unavailable after FD_MEMORY_EMBED was turned off",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#profileEmbedFromEnv"
+        ],
+        "retrieved": [
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError",
+          "fd-memory/src/memory-profile.ts#ProfileCandidate",
+          "fd-memory/src/memory-profile.ts#ProfileDecision",
+          "fd-memory/src/memory-profile.ts#ProfileExclusion",
+          "fd-memory/src/memory-profile.ts#ProfileHit",
+          "fd-memory/src/memory-profile.ts#profileMechanisms",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport",
+          "fd-memory/src/memory-profile.ts#validateMemoryProfile"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 847
+      },
+      {
+        "id": "bl-page-graph",
+        "family": "bug_localisation",
+        "query": "Profile graph expansion returns neighbors from retired superseded pages or ignores as_of",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#graphExpandInto"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#GraphExpansionResult",
+          "fd-memory/src/profile-recall.ts#graphExpandInto",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/memory-profile.ts#ProfileCandidate",
+          "fd-memory/src/profile-recall.ts#GraphInfo",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras",
+          "fd-memory/src/profile-recall.ts#recallProfileSemantic",
+          "fd-memory/src/profile-recall.ts#recallProfileSync",
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError"
+        ],
+        "first_hit_rank": 2,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.5,
+        "ndcg": 0.6309297535714575,
+        "used_tokens": 969
+      },
+      {
+        "id": "bl-semantic-rerank",
+        "family": "bug_localisation",
+        "query": "Profile semantic recall query expansion or rerank misses session_id attribution",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#recallProfileSemantic"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#recallProfileSemantic",
+          "fd-memory/src/semantic-recall.ts#semanticRecall",
+          "fd-memory/src/semantic-recall.ts#SemanticRecallResult",
+          "fd-memory/src/profile-recall.ts#ProfileRecallArgs",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras",
+          "fd-memory/src/profile-recall.ts#recallProfileSync",
+          "fd-memory/src/profile-recall.ts#recallProfileVector",
+          "fd-memory/src/profile-recall.ts#ProfileRecallOutcome",
+          "fd-memory/src/semantic-recall.ts#SemanticRecallOptions",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1013
+      },
+      {
+        "id": "bl-embed-disabled",
+        "family": "bug_localisation",
+        "query": "Embed lane still runs keepwarm when FD_MEMORY_EMBED is off",
+        "expected": [
+          "fd-memory/src/distill-scheduler.ts#embedDisabled"
+        ],
+        "retrieved": [
+          "fd-memory/src/keepwarm.ts#startEmbedKeepwarm",
+          "fd-memory/src/embed-gate.ts#embedLaneCoolingDown",
+          "fd-memory/src/plugins/distillation.ts#DistillationOffPlugin",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.embedTexts",
+          "fd-memory/src/plugins/distillation.ts#DistillMode",
+          "fd-memory/src/distill-scheduler.ts#embedDisabled",
+          "fd-memory/src/test/reembed-loss.test.ts#withLane",
+          "fd-memory/scripts/reembed.mjs#embedBatch",
+          "fd-memory/src/distill-scheduler.ts#DistillItem",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler"
+        ],
+        "first_hit_rank": 6,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.16666666666666666,
+        "ndcg": 0.3562071871080222,
+        "used_tokens": 985
+      },
+      {
+        "id": "internal-who-calls-parse",
+        "family": "internal",
+        "query": "Which function calls parseCodeFile",
+        "expected": [
+          "fd-memory/src/code-index.ts#indexCodeRepo"
+        ],
+        "retrieved": [
+          "fd-memory/src/code-index.ts#parseCodeFile",
+          "fd-memory/src/code-index.ts#collectCalls",
+          "fd-memory/src/durability.ts#diffRecallSnapshots",
+          "fd-memory/src/durability.ts#takeRecallSnapshot",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.maxCallsPerRun",
+          "fd-memory/src/durability.ts#RecallSnapshot",
+          "fd-memory/src/code-index.ts#collectRefs",
+          "fd-memory/scripts/eval-continue.mjs#chat",
+          "fd-memory/scripts/eval-distill.mjs#main",
+          "fd-memory/sdk/test/helpers.ts#hangingFetch"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 1115
+      },
+      {
+        "id": "internal-profile-eval",
+        "family": "internal",
+        "query": "Which function evaluates whether a candidate page passes profile retention visibility and relations",
+        "expected": [
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile"
+        ],
+        "retrieved": [
+          "fd-memory/src/db.ts#RootDb.observationPagesForRetention",
+          "fd-memory/src/bench/memory-bench.ts#page",
+          "fd-memory/src/retention.ts#RetentionConfig",
+          "fd-memory/src/code-recall.ts#knowledgePagesFor",
+          "fd-memory/src/connect/cli.ts#profilePath",
+          "fd-memory/src/connect/cli.ts#unwireProfile",
+          "fd-memory/src/connect/cli.ts#wireProfile",
+          "fd-memory/src/connect/credentials.ts#profileSourceLine",
+          "fd-memory/src/connect/import/deliver.ts#ledgerCandidates",
+          "fd-memory/src/connect/import/orchestrator.ts#fullProfileNeedsConfirmation"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 1007
+      },
+      {
+        "id": "internal-token-namespace",
+        "family": "internal",
+        "query": "Which helper splits a namespace into root key and project parts",
+        "expected": [
+          "fd-memory/src/auth.ts#namespaceParts"
+        ],
+        "retrieved": [
+          "fd-memory/src/auth.ts#namespaceParts",
+          "fd-memory/src/auth.ts#rootKeyForRef",
+          "fd-memory/src/auth.ts#TokenStore.oversightRootKeysFor",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.key",
+          "fd-memory/src/http.ts#Service.rootForKey",
+          "fd-memory/src/plugins/auxiliary.ts#RootBackedPlugin.root",
+          "fd-memory/src/plugins/retrieval-variants.ts#AnnOnlyRetrievalPlugin.root",
+          "fd-memory/src/plugins/retrieval.ts#FtsRetrievalPlugin.root",
+          "fd-memory/src/plugins/storage-variants.ts#PgLocalStoragePlugin.root",
+          "fd-memory/src/plugins/storage.ts#PgLocalStoragePlugin.root"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 981
+      },
+      {
+        "id": "internal-sidecar-embed",
+        "family": "internal",
+        "query": "Which function posts texts to the embed sidecar and parses vectors",
+        "expected": [
+          "fd-memory/src/distill-scheduler.ts#sidecarEmbed"
+        ],
+        "retrieved": [
+          "fd-memory/src/distill-scheduler.ts#sidecarEmbed",
+          "fd-memory/scripts/eval-continue.mjs#embedTexts",
+          "fd-memory/scripts/reembed.mjs#embedBatch",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.embedTexts",
+          "fd-memory/src/embed-gate.ts#serializeEmbed",
+          "fd-memory/src/embed-gate.ts#EmbedFn",
+          "fd-memory/src/code-recall.ts#vectorSeed",
+          "fd-memory/src/embed-gate.ts#__resetEmbedGate",
+          "fd-memory/src/embed-gate.ts#embedLaneCoolingDown",
+          "fd-memory/src/embed-gate.ts#noteEmbedOutcome"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1056
+      }
+    ],
+    "keyword+graph": [
+      {
+        "id": "rq-parse-file",
+        "family": "repoqa",
+        "query": "Turn a TypeScript or JavaScript source file into function, class, interface, type and enum symbols with calls and imports",
+        "expected": [
+          "fd-memory/src/code-index.ts#parseCodeFile"
+        ],
+        "retrieved": [
+          "fd-memory/src/connect/credentials.ts#profileSourceLine",
+          "fd-memory/src/code-index.ts#parseCodeFile",
+          "fd-memory/src/connect/import/orchestrator.ts#planFromTurns",
+          "fd-memory/src/code-index.ts#ParsedCodeFile",
+          "fd-memory/src/connect/cli.ts#profilePath",
+          "fd-memory/src/connect/cli.ts#wireProfile",
+          "fd-memory/src/connect/import/summary.ts#summaryAsTurns",
+          "fd-memory/src/connect/import/types.ts#ExtractedTurn",
+          "fd-memory/portal/app.js#loadSourceRoots",
+          "fd-memory/src/code-index.ts#discoverRepoFiles"
+        ],
+        "first_hit_rank": 2,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.5,
+        "ndcg": 0.6309297535714575,
+        "used_tokens": 1131
+      },
+      {
+        "id": "rq-build-edges",
+        "family": "repoqa",
+        "query": "Build defines contains imports calls references edges from indexed files and symbols",
+        "expected": [
+          "fd-memory/src/code-index.ts#buildCodeEdges"
+        ],
+        "retrieved": [
+          "fd-memory/src/code-index.ts#buildCodeEdges",
+          "fd-memory/src/db.ts#RootDb.rebuildSupersedeEdges",
+          "fd-memory/src/code-recall.ts#listIndexedRepos",
+          "fd-memory/portal/app.js#buildEffectiveSlice",
+          "fd-memory/src/code-index.ts#collectCalls",
+          "fd-memory/src/connect/cli.ts#buildSessionContext",
+          "fd-memory/src/connect/import/rules.ts#containsSecret",
+          "fd-memory/src/connect/import/summary.ts#SummaryImportStats",
+          "fd-memory/src/connect/index/aggregator.ts#IndexedMemory",
+          "fd-memory/src/db.ts#RootDb.queryReferences"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1124
+      },
+      {
+        "id": "rq-index-repo",
+        "family": "repoqa",
+        "query": "Incrementally index a repository symbol graph by file sha256 and rebuild changed files",
+        "expected": [
+          "fd-memory/src/code-index.ts#indexCodeRepo"
+        ],
+        "retrieved": [
+          "fd-memory/src/connect/index/aggregator.ts#isIndexFile",
+          "fd-memory/src/code-index.ts#loadCodeSymbols",
+          "fd-memory/src/code-index.ts#sha256",
+          "fd-memory/src/code-index.ts#symbolFrom",
+          "fd-memory/src/profile-recall.ts#graphExpandInto",
+          "fd-memory/src/code-index.ts#indexCodeRepo",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/code-index.ts#CodeIndexStats",
+          "fd-memory/src/connect/index/aggregator.ts#IndexedMemory",
+          "fd-memory/src/code-index.ts#CodeSymbol"
+        ],
+        "first_hit_rank": 6,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.16666666666666666,
+        "ndcg": 0.3562071871080222,
+        "used_tokens": 1021
+      },
+      {
+        "id": "rq-validate-profile",
+        "family": "repoqa",
+        "query": "Validate a memory-profile/1 declaration and report every field error",
+        "expected": [
+          "fd-memory/src/memory-profile.ts#validateMemoryProfile"
+        ],
+        "retrieved": [
+          "fd-memory/src/memory-profile.ts#validateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError",
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport",
+          "fd-memory/src/store.ts#StoreRoot.declareMemoryProfile",
+          "fd-memory/src/store.ts#StoreRoot.listMemoryProfiles",
+          "fd-memory/src/memory-profile.ts#profileMechanisms",
+          "fd-memory/src/store.ts#StoreRoot.getMemoryProfile",
+          "fd-memory/src/store.ts#StoreRoot.memoryProfilesFile"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 974
+      },
+      {
+        "id": "rq-effective-mechanism",
+        "family": "repoqa",
+        "query": "Pick the strongest primary seed face from a profile mechanisms list",
+        "expected": [
+          "fd-memory/src/memory-profile.ts#effectiveMechanism"
+        ],
+        "retrieved": [
+          "fd-memory/src/memory-profile.ts#profileMechanisms",
+          "fd-memory/src/store.ts#StoreRoot.listMemoryProfiles",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/profile-recall.ts#VectorSeedResult",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError",
+          "fd-memory/src/memory-profile.ts#ProfileCandidate",
+          "fd-memory/src/memory-profile.ts#ProfileDecision",
+          "fd-memory/src/memory-profile.ts#ProfileExclusion"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 796
+      },
+      {
+        "id": "rq-hybrid",
+        "family": "repoqa",
+        "query": "Fuse keyword and vector candidates for hybrid recall",
+        "expected": [
+          "fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#recallProfileVector",
+          "fd-memory/src/profile-recall.ts#keywordSeedCandidates",
+          "fd-memory/src/profile-recall.ts#vectorSeedCandidates",
+          "fd-memory/src/distill-scheduler.ts#hybridCandidates",
+          "fd-memory/src/distill-scheduler.ts#HybridCandidatesResult",
+          "fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed",
+          "fd-memory/src/plugins/retrieval-variants.ts#GraphVectorHybridRetrievalPlugin",
+          "fd-memory/src/code-recall.ts#codeRecall",
+          "fd-memory/src/code-recall.ts#CodeRecallOutcome",
+          "fd-memory/src/code-recall.ts#keywordSeed"
+        ],
+        "first_hit_rank": 6,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.16666666666666666,
+        "ndcg": 0.3562071871080222,
+        "used_tokens": 1258
+      },
+      {
+        "id": "rq-embed-gate",
+        "family": "repoqa",
+        "query": "Serialize embed calls so the sidecar is not overloaded",
+        "expected": [
+          "fd-memory/src/embed-gate.ts#serializeEmbed"
+        ],
+        "retrieved": [
+          "fd-memory/src/embed-gate.ts#serializeEmbed",
+          "fd-memory/src/embed-gate.ts#noteEmbedOutcome",
+          "fd-memory/src/distill-scheduler.ts#sidecarEmbed",
+          "fd-memory/src/metrics.ts#noteEmbedSample",
+          "fd-memory/scripts/reembed.mjs#embedBatch",
+          "fd-memory/src/embed-gate.ts#__resetEmbedGate",
+          "fd-memory/src/db.ts#RootDb.notesAfter",
+          "fd-memory/src/durability.ts#diffRecallSnapshots",
+          "fd-memory/src/embed-gate.ts#EmbedFn",
+          "fd-memory/src/embed-gate.ts#embedLaneCoolingDown"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 972
+      },
+      {
+        "id": "rq-durability-diff",
+        "family": "repoqa",
+        "query": "Diff two recall snapshots to verify durability identities",
+        "expected": [
+          "fd-memory/src/durability.ts#diffRecallSnapshots"
+        ],
+        "retrieved": [
+          "fd-memory/src/durability.ts#diffRecallSnapshots",
+          "fd-memory/src/durability.ts#verifyDurability",
+          "fd-memory/src/durability.ts#RecallDifference",
+          "fd-memory/src/durability.ts#compareIdentities",
+          "fd-memory/src/durability.ts#DurabilityReport",
+          "fd-memory/src/durability.ts#RecallComparison",
+          "fd-memory/scripts/check-site-locales.mjs#diff",
+          "fd-memory/src/auth.ts#TokenStore.verify",
+          "fd-memory/src/code-recall.ts#codeRecall",
+          "fd-memory/src/code-recall.ts#CodeRecallArgs"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 999
+      },
+      {
+        "id": "rq-code-vector-key",
+        "family": "repoqa",
+        "query": "Return the page_vectors key for one code symbol scoped by repository",
+        "expected": [
+          "fd-memory/src/code-index.ts#codeVectorKey"
+        ],
+        "retrieved": [
+          "fd-memory/src/code-index.ts#codeVectorKey",
+          "fd-memory/src/code-index.ts#loadCodeSymbols",
+          "fd-memory/src/code-index.ts#CodeSymbol",
+          "fd-memory/src/code-index.ts#CodeSymbolKind",
+          "fd-memory/src/code-recall.ts#CodeKeywordInfo",
+          "fd-memory/src/code-recall.ts#keywordSeed",
+          "fd-memory/src/code-index.ts#rowToSymbol",
+          "fd-memory/src/code-index.ts#symbolFrom",
+          "fd-memory/src/code-index.ts#buildCodeEdges",
+          "fd-memory/src/code-index.ts#parseCodeFile"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1009
+      },
+      {
+        "id": "rq-graph-seed",
+        "family": "repoqa",
+        "query": "Seed candidates from keyword full-text matches for a domain profile",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#keywordSeedCandidates"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#keywordSeedCandidates",
+          "fd-memory/src/profile-recall.ts#vectorSeedCandidates",
+          "fd-memory/src/code-recall.ts#keywordSeed",
+          "fd-memory/src/connect/import/orchestrator.ts#fullProfileNeedsConfirmation",
+          "fd-memory/src/plugins/auxiliary.ts#FullContextHandoffPlugin",
+          "fd-memory/src/plugins/auxiliary.ts#TaskContextDomainSchemaPlugin",
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/profile-recall.ts#recallProfileSync",
+          "fd-memory/src/profile-recall.ts#recallProfileVector",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1256
+      },
+      {
+        "id": "bl-vector-unavailable",
+        "family": "bug_localisation",
+        "query": "memory_query profile reports vector_unavailable after FD_MEMORY_EMBED was turned off",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#profileEmbedFromEnv"
+        ],
+        "retrieved": [
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError",
+          "fd-memory/src/memory-profile.ts#ProfileCandidate",
+          "fd-memory/src/memory-profile.ts#ProfileDecision",
+          "fd-memory/src/memory-profile.ts#ProfileExclusion",
+          "fd-memory/src/memory-profile.ts#ProfileHit",
+          "fd-memory/src/memory-profile.ts#profileMechanisms",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport",
+          "fd-memory/src/memory-profile.ts#validateMemoryProfile"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 847
+      },
+      {
+        "id": "bl-page-graph",
+        "family": "bug_localisation",
+        "query": "Profile graph expansion returns neighbors from retired superseded pages or ignores as_of",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#graphExpandInto"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#GraphExpansionResult",
+          "fd-memory/src/profile-recall.ts#graphExpandInto",
+          "fd-memory/src/memory-profile.ts#MemoryProfile",
+          "fd-memory/src/memory-profile.ts#ProfileCandidate",
+          "fd-memory/src/profile-recall.ts#GraphInfo",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras",
+          "fd-memory/src/profile-recall.ts#recallProfileSemantic",
+          "fd-memory/src/profile-recall.ts#recallProfileSync",
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile",
+          "fd-memory/src/memory-profile.ts#MemoryProfileError"
+        ],
+        "first_hit_rank": 2,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.5,
+        "ndcg": 0.6309297535714575,
+        "used_tokens": 969
+      },
+      {
+        "id": "bl-semantic-rerank",
+        "family": "bug_localisation",
+        "query": "Profile semantic recall query expansion or rerank misses session_id attribution",
+        "expected": [
+          "fd-memory/src/profile-recall.ts#recallProfileSemantic"
+        ],
+        "retrieved": [
+          "fd-memory/src/profile-recall.ts#recallProfileSemantic",
+          "fd-memory/src/semantic-recall.ts#semanticRecall",
+          "fd-memory/src/semantic-recall.ts#SemanticRecallResult",
+          "fd-memory/src/profile-recall.ts#ProfileRecallArgs",
+          "fd-memory/src/profile-recall.ts#ProfileRecallExtras",
+          "fd-memory/src/profile-recall.ts#recallProfileSync",
+          "fd-memory/src/profile-recall.ts#recallProfileVector",
+          "fd-memory/src/profile-recall.ts#ProfileRecallOutcome",
+          "fd-memory/src/semantic-recall.ts#SemanticRecallOptions",
+          "fd-memory/src/memory-profile.ts#ProfileRecallReport"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1013
+      },
+      {
+        "id": "bl-embed-disabled",
+        "family": "bug_localisation",
+        "query": "Embed lane still runs keepwarm when FD_MEMORY_EMBED is off",
+        "expected": [
+          "fd-memory/src/distill-scheduler.ts#embedDisabled"
+        ],
+        "retrieved": [
+          "fd-memory/src/keepwarm.ts#startEmbedKeepwarm",
+          "fd-memory/src/embed-gate.ts#embedLaneCoolingDown",
+          "fd-memory/src/plugins/distillation.ts#DistillationOffPlugin",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.embedTexts",
+          "fd-memory/src/plugins/distillation.ts#DistillMode",
+          "fd-memory/src/distill-scheduler.ts#embedDisabled",
+          "fd-memory/src/test/reembed-loss.test.ts#withLane",
+          "fd-memory/scripts/reembed.mjs#embedBatch",
+          "fd-memory/src/distill-scheduler.ts#DistillItem",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler"
+        ],
+        "first_hit_rank": 6,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.16666666666666666,
+        "ndcg": 0.3562071871080222,
+        "used_tokens": 985
+      },
+      {
+        "id": "internal-who-calls-parse",
+        "family": "internal",
+        "query": "Which function calls parseCodeFile",
+        "expected": [
+          "fd-memory/src/code-index.ts#indexCodeRepo"
+        ],
+        "retrieved": [
+          "fd-memory/src/code-index.ts#symbolFrom",
+          "fd-memory/src/code-index.ts#parseCodeFile",
+          "fd-memory/src/code-index.ts#collectCalls",
+          "fd-memory/src/code-index.ts#loadCodeSymbols",
+          "fd-memory/src/code-index.ts#collectRefs",
+          "fd-memory/scripts/eval-continue.mjs#chat",
+          "fd-memory/src/code-index.ts#indexCodeRepo",
+          "fd-memory/src/code-index.ts#kindOf",
+          "fd-memory/portal/app.js#escapeHtml",
+          "fd-memory/src/code-index.ts#languageOf"
+        ],
+        "first_hit_rank": 7,
+        "hit1": 0,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 0.14285714285714285,
+        "ndcg": 0.3333333333333333,
+        "used_tokens": 1079
+      },
+      {
+        "id": "internal-profile-eval",
+        "family": "internal",
+        "query": "Which function evaluates whether a candidate page passes profile retention visibility and relations",
+        "expected": [
+          "fd-memory/src/memory-profile.ts#evaluateMemoryProfile"
+        ],
+        "retrieved": [
+          "fd-memory/src/db.ts#RootDb.observationPagesForRetention",
+          "fd-memory/src/bench/memory-bench.ts#page",
+          "fd-memory/src/retention.ts#RetentionConfig",
+          "fd-memory/src/code-recall.ts#knowledgePagesFor",
+          "fd-memory/src/connect/cli.ts#profilePath",
+          "fd-memory/src/connect/cli.ts#unwireProfile",
+          "fd-memory/src/connect/cli.ts#wireProfile",
+          "fd-memory/src/connect/credentials.ts#profileSourceLine",
+          "fd-memory/src/connect/import/deliver.ts#ledgerCandidates",
+          "fd-memory/src/connect/import/orchestrator.ts#fullProfileNeedsConfirmation"
+        ],
+        "first_hit_rank": null,
+        "hit1": 0,
+        "hit_k": 0,
+        "recall": 0,
+        "mrr": 0,
+        "ndcg": 0,
+        "used_tokens": 1007
+      },
+      {
+        "id": "internal-token-namespace",
+        "family": "internal",
+        "query": "Which helper splits a namespace into root key and project parts",
+        "expected": [
+          "fd-memory/src/auth.ts#namespaceParts"
+        ],
+        "retrieved": [
+          "fd-memory/src/auth.ts#namespaceParts",
+          "fd-memory/src/auth.ts#rootKeyForRef",
+          "fd-memory/src/auth.ts#TokenStore.oversightRootKeysFor",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.key",
+          "fd-memory/src/http.ts#Service.rootForKey",
+          "fd-memory/src/plugins/auxiliary.ts#RootBackedPlugin.root",
+          "fd-memory/src/plugins/retrieval-variants.ts#AnnOnlyRetrievalPlugin.root",
+          "fd-memory/src/plugins/retrieval.ts#FtsRetrievalPlugin.root",
+          "fd-memory/src/plugins/storage-variants.ts#PgLocalStoragePlugin.root",
+          "fd-memory/src/plugins/storage.ts#PgLocalStoragePlugin.root"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 981
+      },
+      {
+        "id": "internal-sidecar-embed",
+        "family": "internal",
+        "query": "Which function posts texts to the embed sidecar and parses vectors",
+        "expected": [
+          "fd-memory/src/distill-scheduler.ts#sidecarEmbed"
+        ],
+        "retrieved": [
+          "fd-memory/src/distill-scheduler.ts#sidecarEmbed",
+          "fd-memory/scripts/eval-continue.mjs#embedTexts",
+          "fd-memory/scripts/reembed.mjs#embedBatch",
+          "fd-memory/src/distill-scheduler.ts#DistillScheduler.embedTexts",
+          "fd-memory/src/embed-gate.ts#serializeEmbed",
+          "fd-memory/src/embed-gate.ts#EmbedFn",
+          "fd-memory/src/code-recall.ts#vectorSeed",
+          "fd-memory/src/embed-gate.ts#__resetEmbedGate",
+          "fd-memory/src/embed-gate.ts#embedLaneCoolingDown",
+          "fd-memory/src/embed-gate.ts#noteEmbedOutcome"
+        ],
+        "first_hit_rank": 1,
+        "hit1": 1,
+        "hit_k": 1,
+        "recall": 1,
+        "mrr": 1,
+        "ndcg": 1,
+        "used_tokens": 1056
+      }
+    ],
+    "keyword+vector": [],
+    "keyword+vector+graph": []
+  }
+}

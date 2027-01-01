@@ -1,0 +1,10 @@
+{
+  "schema": "memory-profile/1",
+  "name": "finance-facts",
+  "domain": "finance",
+  "description": "金融/投研时点事实：{entity, metric, period, value, unit, source, as_of} 永久留存，按 as_of + supersede 读时点视图（不得用未来修订答过去问题）；科目/公司/指标号走关键词，公司↔行业↔指标关系走图，纪要类改写问句走语义扩展",
+  "retention": { "kind": "permanent" },
+  "recallRelations": ["fact", "metric", "revision", "source", "note"],
+  "visibility": ["team", "desk"],
+  "mechanisms": ["keyword", "semantic", "graph", "temporal"]
+}

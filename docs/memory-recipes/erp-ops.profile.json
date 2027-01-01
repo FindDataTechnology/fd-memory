@@ -1,0 +1,10 @@
+{
+  "schema": "memory-profile/1",
+  "name": "erp-ops",
+  "domain": "erp",
+  "description": "ERP 运营记忆：只存 SOP、字段映射、主数据别名、期间/关账状态；凭证与业务数据不拷贝进记忆，由只读工具实时查询。SOP 走关键词+语义扩展，客户↔订单↔发票等主数据关系走图，期间/关账状态用 as_of 读当时快照",
+  "retention": { "kind": "decay", "halfLifeDays": 180, "floor": 0.1 },
+  "recallRelations": ["sop", "mapping", "alias", "period", "close", "incident"],
+  "visibility": ["team"],
+  "mechanisms": ["keyword", "semantic", "graph", "temporal"]
+}

@@ -111,11 +111,19 @@ test("shipped domain recipes all validate and cover keyword-only and semantic me
     names.add(v.profile.name);
     all.push({ name: v.profile.name, mechanisms: v.profile.mechanisms });
   }
-  // Both mechanisms appear across the shipped recipes: a domain that needs
-  // paraphrase-tolerant recall declares semantic, the others stay keyword-only.
+  // Six shipped recipes cover the five priority domains plus the research snapshot.
+  for (const name of ["content-preference", "research-snapshot", "finance-facts", "legal-dossier", "erp-ops", "code-repo"]) {
+    assert.ok(names.has(name), `missing shipped recipe ${name}`);
+  }
   assert.ok(all.some((r) => r.mechanisms.includes("semantic")), "no shipped recipe declares semantic");
+  assert.ok(all.some((r) => r.mechanisms.includes("vector")), "no shipped recipe declares vector");
+  assert.ok(all.some((r) => r.mechanisms.includes("graph")), "no shipped recipe declares graph");
+  assert.ok(all.some((r) => r.mechanisms.includes("temporal")), "no shipped recipe declares temporal");
   assert.ok(all.some((r) => r.mechanisms.length === 1 && r.mechanisms[0] === "keyword"), "no shipped keyword-only recipe");
-  assert.equal(all.find((r) => r.name === "content-preference")?.mechanisms.join("|"), "keyword|semantic");
+  assert.equal(all.find((r) => r.name === "content-preference")?.mechanisms.join("|"), "keyword|semantic|graph");
+  for (const name of ["finance-facts", "legal-dossier", "erp-ops"]) {
+    assert.equal(all.find((r) => r.name === name)?.mechanisms.join("|"), "keyword|semantic|graph|temporal", `${name} mechanisms`);
+  }
 });
 
 // --- A2: a semantic recipe recalls a paraphrase through memory_query ------
@@ -219,7 +227,7 @@ test("a semantic recipe recalls a zero-overlap paraphrase via memory_query profi
       };
       assert.equal(body.mechanism, "semantic");
       assert.equal(body.profile_report.mechanism, "semantic");
-      assert.deepEqual(body.profile_report.mechanisms, ["keyword", "semantic"]);
+      assert.deepEqual(body.profile_report.mechanisms, ["keyword", "semantic", "graph"]);
       assert.equal(body.results.length, 2);
       assert.equal(body.results[0].path, "default/notes/coffee-2.md", "rerank puts the oat-milk page first");
       assert.ok(body.semantic.expanded_terms.length > 0, "expanded terms are reported");
@@ -273,7 +281,7 @@ test("memory-profile CLI validates a recipe file, rejects an unknown mechanism, 
     assert.equal(good.status, 0, good.stderr);
     const parsed = JSON.parse(good.stdout) as { valid: boolean; profile: { mechanisms: string[] } };
     assert.equal(parsed.valid, true);
-    assert.deepEqual(parsed.profile.mechanisms, ["keyword", "semantic"]);
+    assert.deepEqual(parsed.profile.mechanisms, ["keyword", "semantic", "graph"]);
 
     const badFile = join(data, "bad.profile.json");
     writeFileSync(badFile, JSON.stringify({ ...BASE_PROFILE, mechanisms: ["telepathy"] }), "utf8");
@@ -292,7 +300,7 @@ test("memory-profile CLI validates a recipe file, rejects an unknown mechanism, 
     const profiles = JSON.parse(listed.stdout).profiles as Array<{ name: string; mechanisms: string[] }>;
     assert.equal(profiles.length, 1);
     assert.equal(profiles[0].name, "content-preference");
-    assert.deepEqual(profiles[0].mechanisms, ["keyword", "semantic"]);
+    assert.deepEqual(profiles[0].mechanisms, ["keyword", "semantic", "graph"]);
 
     // Teardown: drop the PG schema + wiki dir the CLI created for this root.
     try {

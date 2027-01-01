@@ -89,9 +89,11 @@ q → keyword 候选 ∪ vector top-k → 种子符号
 - 内部：在 fd-memory / fd-knowledge / tide 三个仓库上出题（「谁调用 X」「改接口要动哪些文件」「上次这个坑怎么解的」）。
 - 消融：`keyword` 基线 vs `+vector` vs `+graph` vs `+vector+graph`，报 Recall@k / NDCG@10 与 token 预算（1k/2k/4k）。
 
-**实施顺序与状态**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ✅（`src/profile-recall.ts`，测试 `memory-mechanisms.test.ts`）；② 符号图索引器 + 增量（按文件哈希）→ ✅ TS/TSX/JS 用 `@ast-grep/napi` AST（`src/code-index.ts`；Python/Go 待加）；③ `code-repo` 配方 + 检索融合 → ✅ A1（`docs/memory-recipes/code-repo.profile.json` + `src/code-recall.ts`，测试 `code-memory.test.ts`）；④ 知识页挂符号 + 双时态（A2）→ ✅（页面 metadata.code_refs 挂 `<repo>/<sym_id>`，`memory_query profile=code-repo` 的 graph 面把 knowledge 页并入结果，`as_of` 生效；测试 `code-memory.test.ts`）；评测集与消融（A3）→ 待做；⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）。
+**实施顺序与状态**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ✅（`src/profile-recall.ts`，测试 `memory-mechanisms.test.ts`）；② 符号图索引器 + 增量（按文件哈希）→ ✅ TS/TSX/JS 用 `@ast-grep/napi` AST（`src/code-index.ts`；Python/Go 待加）；③ `code-repo` 配方 + 检索融合 → ✅ A1（`docs/memory-recipes/code-repo.profile.json` + `src/code-recall.ts`，测试 `code-memory.test.ts`）；④ 知识页挂符号 + 双时态（A2）→ ✅（页面 metadata.code_refs 挂 `<repo>/<sym_id>`，`memory_query profile=code-repo` 的 graph 面把 knowledge 页并入结果，`as_of` 生效；测试 `code-memory.test.ts`）；评测集与消融（A3）→ ✅ 已落地并线上实测（`src/code-eval.ts`、`bench/code-memory-internal.json`、`yongyi code-eval`，测试 `code-eval.test.ts`；2027-01-01 live root 实测 keyword NDCG 0.637 → keyword+graph 0.657，gate 保留 graph，vector 无 embed 边车标 unavailable，报告 `bench/code-memory-live-report.json`）；⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）。
 
 ## 3. 其余四域的方案要点
+
+> 2027-01-01 第二轮：四个领域的可装载配方已落地到 `docs/memory-recipes/`：`finance-facts.profile.json`（金融/投研，永久事实 + keyword/semantic/graph/temporal）、`legal-dossier.profile.json`（法律升级，判例/法条/案卷永久 + 引证图 + 法条版本双时态）、`erp-ops.profile.json`（ERP：只存 SOP/字段映射/主数据别名/期间关账状态，业务数据不进记忆）、`content-preference.profile.json`（自媒体升级，偏好衰减 + 语义 + 选题到反馈关系图）。四者都通过 `memory-profile validate`；机制组合复用现有原语，不新增分叉代码。
 
 | 领域 | 对象模型 | 机制组合 | 保留 / 可见性 | 关键约束与评测 |
 |---|---|---|---|---|
