@@ -28,7 +28,23 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: fd
+          POSTGRES_PASSWORD: fd
+          POSTGRES_DB: fd_memory_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U fd -d fd_memory_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      FD_MEMORY_PG_URL: postgresql://fd:fd@127.0.0.1:5432/fd_memory_test
     steps:
       - uses: actions/checkout@v4
 
