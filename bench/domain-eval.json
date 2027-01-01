@@ -1,0 +1,380 @@
+{
+  "schema": "memory-domain-eval/1",
+  "description": "四域真实解决方案文档快照评测：来源 fd-pages/objects/instances/<solution>/instance.json 的 blocks，按领域配方过滤后做关键词召回命中评测",
+  "domains": [
+    {
+      "profile": "finance-facts",
+      "domain": "finance",
+      "source_instance": "investment-research-solution",
+      "source_path": "/Users/chengsishi/finddata/fd-pages/objects/instances/investment-research-solution/instance.json",
+      "source_sha256": "1bab978bc2b1acd3322ff53012c7a1e824d49c05eaa87ac1a9d4ba37cfbef312",
+      "title": "商业分析能力解决方案（柏讯 · 商业与投研决策）",
+      "version": "1.1.2",
+      "pages": [
+        {
+          "slug": "summary",
+          "title": "商业分析能力解决方案（柏讯 · 商业与投研决策） · summary",
+          "body": "\"柏讯 · 商业分析围绕商业与投研决策装配信息源、分析工具与看板，覆盖单店经营、宏观/国家/区域、行业/产业链与上市公司基本面/估值/投资建议，交付可执行建议与商业计划书（对象模板 doc-business-plan@1.0.0）。\"",
+          "metadata": {
+            "domain": "finance",
+            "relation": "fact",
+            "audience": "desk"
+          }
+        },
+        {
+          "slug": "capabilities",
+          "title": "商业分析能力解决方案（柏讯 · 商业与投研决策） · capabilities",
+          "body": "[\n  {\n    \"id\": \"info-source-dashboard\",\n    \"summary\": \"按商业问题列出信息源、指标口径、地区年份、工具、看板指标与缺口清单\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"store-advisor\",\n      \"equity-analyst\",\n      \"industry-macro-analyst\",\n      \"ai-agent-harness\"\n    ],\n    \"skills\": [\n      \"info-source-dashboard\"\n    ]\n  },\n  {\n    \"id\": \"store-business-checkup\",\n    \"summary\": \"单店/开店经营体检：盈亏平衡、毛利率结构、现金流与账期、行业代理信号，以及 3–5 条可执行行动清单\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"store-advisor\",\n      \"ai-agent-harness\"\n    ],\n    \"skills\": [\n      \"store-business-checkup\",\n      \"mb-business-checkup\",\n      \"mb-breakeven-calculator\",\n      \"mb-margin-structure-calculator\",\n      \"mb-cashflow-terms-calculator\",\n      \"mb-signal-catering\",\n      \"mb-signal-retail\"\n    ]\n  },\n  {\n    \"id\": \"macro-region-analysis\",\n    \"summary\": \"宏观六域扫描、周期象限、领先-同步-滞后分层、拐点与传导链，以及 World Bank/省际/城市对照\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"equity-analyst\",\n      \"industry-macro-analyst\",\n      \"ai-agent-harness\"\n    ],\n    \"skills\": [\n      \"macro-cycle-analysis\",\n      \"regional-economy-compare\",\n      \"china-macro-brief-workflow\"\n    ]\n  },\n  {\n    \"id\": \"industry-chain-analysis\",\n    \"summary\": \"行业格局四要素、产业链传导四问、GTA 财务面板实证与景气位置三层对照\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"equity-analyst\",\n      \"industry-macro-analyst\",\n      \"ai-agent-harness\"\n    ],\n    \"skills\": [\n      \"industry-chain-analysis\",\n      \"panel-econometrics\"\n    ]\n  },\n  {\n    \"id\": \"corporate-investment-advice\",\n    \"summary\": \"上市公司三表速览、杜邦分解、现金流质量、红旗、财报前瞻/复盘、条件满足时估值与投资建议卡（方向/标的/仓位区间/触发/止损/时间尺度/置信度/风险/失效条件）\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"equity-analyst\",\n      \"industry-macro-analyst\",\n      \"ai-agent-harness\"\n    ],\n    \"skills\": [\n      \"corporate-fundamental-analysis\",\n      \"earnings-cycle-analysis\",\n      \"equity-valuation\",\n      \"company-valuation\",\n      \"stock-research-workflow\"\n    ]\n  },\n  {\n    \"id\": \"business-plan-deliverable\",\n    \"summary\": \"商业计划书：目标/市场/竞争/商业模式/财务假设/情景与敏感性/风险/行动（对象模板 doc-business-plan@1.0.0）\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"store-advisor\",\n      \"equity-analyst\"\n    ],\n    \"skills\": [\n      \"business-plan-draft\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "finance",
+            "relation": "metric",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "profiles",
+          "title": "商业分析能力解决方案（柏讯 · 商业与投研决策） · profiles",
+          "body": "[\n  {\n    \"role\": \"store-advisor\",\n    \"required\": [\n      \"wire-investment-research:info-source-dashboard\",\n      \"wire-investment-research:store-business-checkup\"\n    ],\n    \"optional\": [\n      \"wire-investment-research:business-plan-deliverable\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 6500,\n      \"maxOptional\": 1\n    }\n  },\n  {\n    \"role\": \"equity-analyst\",\n    \"required\": [\n      \"wire-investment-research:info-source-dashboard\",\n      \"wire-investment-research:corporate-investment-advice\",\n      \"wire-investment-research:macro-region-analysis\",\n      \"wire-investment-research:industry-chain-analysis\"\n    ],\n    \"optional\": [\n      \"wire-investment-research:business-plan-deliverable\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 9000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"market.valuation.read\"\n    ]\n  },\n  {\n    \"role\": \"industry-macro-analyst\",\n    \"required\": [\n      \"wire-investment-research:info-source-dashboard\",\n      \"wire-investment-research:macro-region-analysis\",\n      \"wire-investment-research:industry-chain-analysis\"\n    ],\n    \"optional\": [\n      \"wire-investment-research:corporate-investment-advice\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 8000,\n      \"maxOptional\": 1\n    }\n  },\n  {\n    \"role\": \"ai-agent-harness\",\n    \"required\": [\n      \"wire-investment-research:info-source-dashboard\",\n      \"wire-investment-research:macro-region-analysis\",\n      \"wire-investment-research:industry-chain-analysis\",\n      \"wire-investment-research:corporate-investment-advice\"\n    ],\n    \"optional\": [\n      \"wire-investment-research:store-business-checkup\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 7000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"business-mcp.call\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "finance",
+            "relation": "note",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "evidence",
+          "title": "商业分析能力解决方案（柏讯 · 商业与投研决策） · evidence",
+          "body": "[\n  {\n    \"claim\": \"fd-find-data-business-mcp 有 26 个域工具（9 源 search/read + 8 工具 daas 供给域）+ 5 个核心读工具；GTA 上市公司财务面板 1,000+ 变量；World Bank 1,499 / 统计年鉴 53,925 / GTA 1,468 / 中国城市面板 209 指标锚点\",\n    \"source\": \"packs/wire-investment-research/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"fd-vertical-packs 有 42 个垂类技能（含 mb-business-checkup、3 个计算器、餐饮/零售信号、宏观/行业链/基本面/估值/区域经济等）；DAAS 161 工具 / 9 组 / 13 产品 skill\",\n    \"source\": \"packs/wire-investment-research/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"商业分析试点 manifest 提供 info-source-dashboard / store-business-checkup / business-plan-draft 三个真实技能；已补商业计划书对象模板 doc-business-plan@1.0.0（blocks 含问题/市场/竞争/商业模式/财务假设/情景/风险/行动），模板可初始化且 schema 校验通过，但尚未用真实案例填充评审；投资建议卡端到端、回测/胜率校准未验证；小微工商登记最新 2023 批次且无关店口径\",\n    \"source\": \"pilots/ability-v1/packs/commercial-analysis/manifest.json\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"ability-v1 商业分析试点已有 7 个能力原子、3 个岗位档案及店铺装配样例，作为本 pack 的历史试点实例\",\n    \"source\": \"pilots/ability-v1/README.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"本机复跑 node check-pack.mjs packs/wire-investment-research 与 python3 packs/wire-investment-research/06-golden-samples/verify-golden.py 均通过（2026-12-28）\",\n    \"source\": \"packs/wire-investment-research/06-golden-samples/verify-golden.py\",\n    \"status\": \"verified\"\n  }\n]",
+          "metadata": {
+            "domain": "finance",
+            "relation": "source",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "gaps",
+          "title": "商业分析能力解决方案（柏讯 · 商业与投研决策） · gaps",
+          "body": "[\n  \"商业计划书对象模板 doc-business-plan@1.0.0 已发布并可初始化校验，但仍缺用真实商业分析案例填充并评审的带日期回执；未填充前不得宣称商业计划书已端到端交付（R-02）\",\n  \"小微/单店数据为历史批次（工商最新 2023、滞后约 3 年），无注销/吊销/关店口径，无实时客流、租金与区县以下颗粒度，城市/行业均值不能套单店（R-03）\",\n  \"估值需本地 DAAS 价格/市值通道，未连接不给目标价；宏观无收益率曲线/实际利率分解/利率互换；行业链不做未上市/海外实证（R-04）\",\n  \"投资建议卡端到端、回测/胜率/置信度校准、fd-sentiment v3、fd-openbb terms、代理信号有效性均未验证；对外发布具体投资建议需持牌主体复核并承担适当性/合规责任（R-07/R-08）\",\n  \"目录金样本 domain-entry.json 仍含旧边界「不做投资建议、不给买卖指令或仓位时点」，与 v3 商业分析口径（可给建议，对外需持牌复核）冲突，需刷新源目录与快照\"\n]",
+          "metadata": {
+            "domain": "finance",
+            "relation": "note",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "decisions",
+          "title": "商业分析能力解决方案（柏讯 · 商业与投研决策） · decisions",
+          "body": "[\n  {\n    \"decision\": \"可给经营建议、商业计划建议与投资建议；不承诺收益/保本/胜率，不代客下单/托管资金，交易执行归 securities-trading\",\n    \"consequence\": \"对外发布具体投资建议前需持牌主体复核并承担适当性/合规责任\"\n  },\n  {\n    \"decision\": \"单店金额/比率只能由三个计算器产出并附公式/输入/来源；缺数据标「未取到」，禁止零填充或记忆补位\",\n    \"consequence\": \"未安装计算器只能给公式骨架与待补参数，金额标〔待算〕\"\n  }\n]",
+          "metadata": {
+            "domain": "finance",
+            "relation": "revision",
+            "audience": "desk"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "query": "按商业问题列出信息源、指标口径",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ]
+        },
+        {
+          "query": "GTA 上市公司财务面板",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "query": "单店金额/比率只能由三个计算器产出",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        }
+      ]
+    },
+    {
+      "profile": "legal-dossier",
+      "domain": "legal",
+      "source_instance": "law-workbench-solution",
+      "source_path": "/Users/chengsishi/finddata/fd-pages/objects/instances/law-workbench-solution/instance.json",
+      "source_sha256": "7e6961915abf6c301dd1647a0927f3dd81506c652760af35f23fcfc8e27d1e6a",
+      "title": "法律事项工作台能力解决方案（知验台）",
+      "version": "1.1.1",
+      "pages": [
+        {
+          "slug": "summary",
+          "title": "法律事项工作台能力解决方案（知验台） · summary",
+          "body": "\"知验台法律事项工作台按事项归集材料、审查运行与技能，输出逐条审查结论与引证核验（ok/warn/fail/unverified），并导出审查报告、引证清单与 Word 修订稿交付包。\"",
+          "metadata": {
+            "domain": "legal",
+            "relation": "case",
+            "audience": "firm"
+          }
+        },
+        {
+          "slug": "capabilities",
+          "title": "法律事项工作台能力解决方案（知验台） · capabilities",
+          "body": "[\n  {\n    \"id\": \"matter-workspace\",\n    \"summary\": \"一个事项归集材料、审查运行与技能；运行记录可回看，不随会话丢失\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"lawyer\",\n      \"enterprise-counsel\",\n      \"ai-agent\"\n    ],\n    \"skills\": [\n      \"legal-case-workflow\",\n      \"legal-contract-workflow\",\n      \"evidence-card-organizer\"\n    ]\n  },\n  {\n    \"id\": \"review-table-provenance\",\n    \"summary\": \"审查表逐条结论 + 引证核验（ok/warn/fail/unverified）统计与风险提示\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"lawyer\",\n      \"enterprise-counsel\",\n      \"ai-agent\"\n    ]\n  },\n  {\n    \"id\": \"deliverable-export\",\n    \"summary\": \"导出审查报告（md/docx）、引证清单 csv、Word 修订稿（w:ins 修订 + 批注 + 引证核验表）与交付包 zip（manifest 带 size/sha256）\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"lawyer\",\n      \"enterprise-counsel\",\n      \"ai-agent\"\n    ]\n  },\n  {\n    \"id\": \"batch-review\",\n    \"summary\": \"多文件批量审查（单次上限 120 格）并批量导出 csv\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"lawyer\",\n      \"enterprise-counsel\",\n      \"ai-agent\"\n    ]\n  },\n  {\n    \"id\": \"vertical-packs\",\n    \"summary\": \"6 个垂直行业包、6 个合规模块（每项带法条依据）、6 个技能模板开箱即用；Skills 可编辑且仅 owner 可改\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"lawyer\",\n      \"enterprise-counsel\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "legal",
+            "relation": "precedent",
+            "audience": "firm"
+          }
+        },
+        {
+          "slug": "profiles",
+          "title": "法律事项工作台能力解决方案（知验台） · profiles",
+          "body": "[\n  {\n    \"role\": \"lawyer\",\n    \"required\": [\n      \"law-workbench-matters:matter-workspace\",\n      \"law-workbench-matters:review-table-provenance\",\n      \"law-workbench-matters:deliverable-export\",\n      \"law-workbench-matters:batch-review\"\n    ],\n    \"optional\": [\n      \"law-workbench-matters:vertical-packs\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 9000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"workspace.login\",\n      \"matter.write\"\n    ]\n  },\n  {\n    \"role\": \"enterprise-counsel\",\n    \"required\": [\n      \"law-workbench-matters:matter-workspace\",\n      \"law-workbench-matters:review-table-provenance\",\n      \"law-workbench-matters:vertical-packs\"\n    ],\n    \"optional\": [\n      \"law-workbench-matters:deliverable-export\",\n      \"law-workbench-matters:batch-review\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 8000,\n      \"maxOptional\": 2\n    },\n    \"permissions\": [\n      \"workspace.login\",\n      \"matter.write\"\n    ]\n  },\n  {\n    \"role\": \"ai-agent\",\n    \"required\": [\n      \"law-workbench-matters:matter-workspace\",\n      \"law-workbench-matters:review-table-provenance\",\n      \"law-workbench-matters:batch-review\"\n    ],\n    \"optional\": [\n      \"law-workbench-matters:deliverable-export\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 5000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"workspace.api.call\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "legal",
+            "relation": "note",
+            "audience": "firm"
+          }
+        },
+        {
+          "slug": "evidence",
+          "title": "法律事项工作台能力解决方案（知验台） · evidence",
+          "body": "[\n  {\n    \"claim\": \"事项工作区 /workspace 与 /api/workspace/matters 收材料、运行与导出（2026-12-25 线上 pod 实测）\",\n    \"source\": \"packs/law-workbench-matters/06-golden-samples/domain-entry.json\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"导出物包含审查报告（md/docx）、引证清单 csv、Word 修订稿（w:ins 修订 + 批注 + 引证核验表）与 manifest 带 size/sha256 的交付包 zip\",\n    \"source\": \"packs/law-workbench-matters/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"多文件批量审查单次上限 120 格；6 个行业包、6 个合规模块、6 个技能模板；技能编辑仅 owner 可改，匿名访问工作台返回 401\",\n    \"source\": \"packs/law-workbench-matters/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"本机复跑 node check-pack.mjs packs/law-workbench-matters 与 python3 packs/law-workbench-matters/06-golden-samples/verify-golden.py 均通过（2026-12-28）\",\n    \"source\": \"packs/law-workbench-matters/06-golden-samples/verify-golden.py\",\n    \"status\": \"verified\"\n  }\n]",
+          "metadata": {
+            "domain": "legal",
+            "relation": "citation",
+            "audience": "firm"
+          }
+        },
+        {
+          "slug": "gaps",
+          "title": "法律事项工作台能力解决方案（知验台） · gaps",
+          "body": "[\n  \"入口需登录（匿名访问工作台返回 401），本包尚未实跑端到端入口回执（R-03/R-05）\",\n  \"Word 修订稿（OOXML w:ins + 批注 + 引证核验表）尚未加入真实编辑器打开的金样本\",\n  \"不出具正式法律意见或裁判预测；审查报告与修订稿需标注「AI 辅助审查材料，不构成正式法律意见」且引用前须人工复核\",\n  \"目录快照（2026-12-26）与产品蓝图 v7 需定期同步复测，防止口径漂移（R-02）\"\n]",
+          "metadata": {
+            "domain": "legal",
+            "relation": "case",
+            "audience": "firm"
+          }
+        },
+        {
+          "slug": "decisions",
+          "title": "法律事项工作台能力解决方案（知验台） · decisions",
+          "body": "[\n  {\n    \"decision\": \"Word/WPS 采用 OOXML 文件级修订稿导出，不做原生加载项\",\n    \"consequence\": \"交付物可在任意编辑器打开；兼容性检查由金样本保证\"\n  },\n  {\n    \"decision\": \"审查报告与修订稿始终带 AI 辅助声明并保留人工复核门\",\n    \"consequence\": \"不替代执业律师判断，重大风险交回专业人士\"\n  }\n]",
+          "metadata": {
+            "domain": "legal",
+            "relation": "statute",
+            "audience": "firm"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "query": "按事项归集材料、审查运行与技能",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ]
+        },
+        {
+          "query": "OOXML 文件级修订稿导出",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "query": "引用前须人工复核",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        }
+      ]
+    },
+    {
+      "profile": "erp-ops",
+      "domain": "erp",
+      "source_instance": "erp-solution",
+      "source_path": "/Users/chengsishi/finddata/fd-pages/objects/instances/erp-solution/instance.json",
+      "source_sha256": "9cd934f5ecb0d7f7c678d5631aa238a4ea0ed60a5c4fb21218f3c49654b9464c",
+      "title": "ERP 账本与对账能力解决方案",
+      "version": "1.1.1",
+      "pages": [
+        {
+          "slug": "summary",
+          "title": "ERP 账本与对账能力解决方案 · summary",
+          "body": "\"ERP 账本内核提供行业无关的复式记账与科目余额查询，叠加跨境/餐饮/仓配行业模板，把订单、收款、库存按同一口径三方对账。\"",
+          "metadata": {
+            "domain": "erp",
+            "relation": "sop",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "capabilities",
+          "title": "ERP 账本与对账能力解决方案 · capabilities",
+          "body": "[\n  {\n    \"id\": \"ledger-core\",\n    \"summary\": \"行业无关的复式账本内核，科目余额可查（1300、4000 等科目余额口径可核）\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"finance-reconciler\",\n      \"business-ops\",\n      \"ai-agent\"\n    ],\n    \"skills\": [\n      \"erp-posting-discipline\"\n    ]\n  },\n  {\n    \"id\": \"reconciliation-templates\",\n    \"summary\": \"跨境/餐饮/仓配等行业对账模板可直接套用（科目映射与过账规则）\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"finance-reconciler\",\n      \"business-ops\",\n      \"ai-agent\"\n    ],\n    \"skills\": [\n      \"erp-posting-discipline\",\n      \"erp-order-to-cash-discipline\"\n    ]\n  },\n  {\n    \"id\": \"three-way-reconcile\",\n    \"summary\": \"订单、收款、库存按同一口径对账，三方差异作为账本查询输出\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"finance-reconciler\",\n      \"business-ops\",\n      \"ai-agent\"\n    ],\n    \"skills\": [\n      \"erp-order-to-cash-discipline\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "erp",
+            "relation": "mapping",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "profiles",
+          "title": "ERP 账本与对账能力解决方案 · profiles",
+          "body": "[\n  {\n    \"role\": \"finance-reconciler\",\n    \"required\": [\n      \"erp-ledger-core:ledger-core\",\n      \"erp-ledger-core:reconciliation-templates\",\n      \"erp-ledger-core:three-way-reconcile\"\n    ],\n    \"optional\": [],\n    \"budget\": {\n      \"maxTokens\": 7000,\n      \"maxOptional\": 0\n    },\n    \"permissions\": [\n      \"erp.ledger.read\"\n    ]\n  },\n  {\n    \"role\": \"business-ops\",\n    \"required\": [\n      \"erp-ledger-core:ledger-core\",\n      \"erp-ledger-core:three-way-reconcile\"\n    ],\n    \"optional\": [\n      \"erp-ledger-core:reconciliation-templates\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 5000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"erp.posting.write\"\n    ]\n  },\n  {\n    \"role\": \"ai-agent\",\n    \"required\": [\n      \"erp-ledger-core:ledger-core\",\n      \"erp-ledger-core:three-way-reconcile\"\n    ],\n    \"optional\": [\n      \"erp-ledger-core:reconciliation-templates\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 4500,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"erp.ledger.read\",\n      \"mcp.call\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "erp",
+            "relation": "alias",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "evidence",
+          "title": "ERP 账本与对账能力解决方案 · evidence",
+          "body": "[\n  {\n    \"claim\": \"fd-erp-ledger-mcp query_balance 返回 acme 租户科目余额：1300 借/贷 50/50 余额 0、4000 借/贷 50/50 余额 0、memo.invest_decision 借/贷 1/1 余额 0（2026-11-29 实测）\",\n    \"source\": \"packs/erp-ledger-core/06-golden-samples/domain-entry.json\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"included mcp 为 fd-erp-ledger-mcp 与 fd-erp-vertical-api，skills 为 erp-order-to-cash-discipline 与 erp-posting-discipline\",\n    \"source\": \"packs/erp-ledger-core/06-golden-samples/domain-entry.json\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"行业模板覆盖跨境/餐饮/仓配；不提供资金池、代收代付或分账执行，开票/税务申报不自研、当前不提供\",\n    \"source\": \"packs/erp-ledger-core/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"本机复跑 node check-pack.mjs packs/erp-ledger-core 与 python3 packs/erp-ledger-core/06-golden-samples/verify-golden.py 均通过（2026-12-28）\",\n    \"source\": \"packs/erp-ledger-core/06-golden-samples/verify-golden.py\",\n    \"status\": \"verified\"\n  }\n]",
+          "metadata": {
+            "domain": "erp",
+            "relation": "period",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "gaps",
+          "title": "ERP 账本与对账能力解决方案 · gaps",
+          "body": "[\n  \"不提供资金池、代收代付或分账执行，资金走持牌通道；开票/税务申报不自研且当前不提供\",\n  \"行业模板只覆盖跨境、餐饮、仓配；其他行业需映射与模板扩展\",\n  \"入口含登录 workspace，本包尚未实跑端到端回执；三方对账差异输出尚无独立测试样本\"\n]",
+          "metadata": {
+            "domain": "erp",
+            "relation": "incident",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "next_steps",
+          "title": "ERP 账本与对账能力解决方案 · next_steps",
+          "body": "[\n  \"补订单→过账→三方对账输出的端到端样例与金样本\",\n  \"按需扩展行业科目映射模板，并验证模板切换\",\n  \"刷新目录快照并复跑校验\"\n]",
+          "metadata": {
+            "domain": "erp",
+            "relation": "sop",
+            "audience": "team"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "query": "复式记账与科目余额查询",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ]
+        },
+        {
+          "query": "acme 租户科目余额",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "query": "三方对账差异输出尚无独立测试样本",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        }
+      ]
+    },
+    {
+      "profile": "content-preference",
+      "domain": "content",
+      "source_instance": "content-production-solution",
+      "source_path": "/Users/chengsishi/finddata/fd-pages/objects/instances/content-production-solution/instance.json",
+      "source_sha256": "b98c55ebaa0220beb5b8b8c4f5f529b564644b8d4bc889b4129fd8a8f6074ed3",
+      "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路）",
+      "version": "1.1.1",
+      "pages": [
+        {
+          "slug": "summary",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · summary",
+          "body": "\"寻数 Tide 内容生产以七岗通用内容团队 + 已批准 Brand Pack（finddata-tide@0.1.0）编排选题→编导→用户确认门→制作→独立审片→分发→归因链路，所有对外物料绑定品牌资产 id@version 且数字不补零；首条视频样板与真实分发投放仍在 M1 待跑通。\"",
+          "metadata": {
+            "domain": "content",
+            "relation": "preference",
+            "audience": "public"
+          }
+        },
+        {
+          "slug": "capabilities",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · capabilities",
+          "body": "[\n  {\n    \"id\": \"evidence-topic-scout\",\n    \"summary\": \"无证据不立题：证据台账驱动选题卡，记录来源与判别依据\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-scout\",\n      \"content-writer\"\n    ],\n    \"skills\": [\n      \"evidence-topic-scout\"\n    ]\n  },\n  {\n    \"id\": \"brand-pack-binding\",\n    \"summary\": \"每条对外物料绑定 Brand Pack id@version，登记 reusedAssets[] / newAssets[]；缺 Brand Pack 先交最小 v0.1 请用户确认\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-scout\",\n      \"content-writer\",\n      \"content-producer\",\n      \"content-reviewer\",\n      \"content-analyst\"\n    ],\n    \"skills\": [\n      \"brand-pack-binding\"\n    ]\n  },\n  {\n    \"id\": \"treatment-package\",\n    \"summary\": \"编导方案包：定位卡 + 3 个 3 秒钩子候选（去品牌名测试）+ 复用/新增资产清单 + 对应样板\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-writer\",\n      \"user-sponsor\"\n    ],\n    \"skills\": [\n      \"treatment-package\"\n    ]\n  },\n  {\n    \"id\": \"user-confirmation-gate\",\n    \"summary\": \"用户确认门：确认「内容 / 品牌资产与风格 / 物料样板」三件套后才允许进入制作\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-writer\",\n      \"content-producer\",\n      \"content-reviewer\",\n      \"user-sponsor\"\n    ]\n  },\n  {\n    \"id\": \"production-playbooks\",\n    \"summary\": \"六类物料 playbook（视频/PPT幻灯片/Landing Page/文档PDF/图片海报/文章公众号长文），岗位与物料解耦\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-producer\"\n    ],\n    \"skills\": [\n      \"production-playbooks\"\n    ]\n  },\n  {\n    \"id\": \"independent-review-gate\",\n    \"summary\": \"闸位唯一放行门：先核方案/品牌资产门，再过定位闸、红线/事实/质量/适配/证据链与 8 维审美/创意（任一 <3 或均分 <3.5 打回），经 decide_event 留档\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-reviewer\",\n      \"content-publisher\",\n      \"content-engager\"\n    ]\n  },\n  {\n    \"id\": \"distribution-attribution\",\n    \"summary\": \"仅分发已过审且用户拍板的成品；互动回复按策略；按 22 项指标本体写快照与 rollup，unavailable/incomplete 保持 null，不估算不补零\",\n    \"status\": \"declared\",\n    \"roles\": [\n      \"content-publisher\",\n      \"content-engager\",\n      \"content-analyst\"\n    ]\n  }\n]",
+          "metadata": {
+            "domain": "content",
+            "relation": "topic",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "profiles",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · profiles",
+          "body": "[\n  {\n    \"role\": \"content-scout\",\n    \"required\": [\n      \"finddata-tide-content:evidence-topic-scout\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:brand-pack-binding\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 4500,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"ledger.query_events\"\n    ]\n  },\n  {\n    \"role\": \"content-writer\",\n    \"required\": [\n      \"finddata-tide-content:evidence-topic-scout\",\n      \"finddata-tide-content:brand-pack-binding\",\n      \"finddata-tide-content:treatment-package\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:user-confirmation-gate\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 6000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"ledger.submit_event\"\n    ]\n  },\n  {\n    \"role\": \"content-producer\",\n    \"required\": [\n      \"finddata-tide-content:brand-pack-binding\",\n      \"finddata-tide-content:production-playbooks\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:user-confirmation-gate\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 6000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"vaas.generate.call\",\n      \"ledger.submit_event\"\n    ]\n  },\n  {\n    \"role\": \"content-reviewer\",\n    \"required\": [\n      \"finddata-tide-content:independent-review-gate\",\n      \"finddata-tide-content:brand-pack-binding\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:user-confirmation-gate\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 6000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"ledger.query_events\",\n      \"ledger.decide_event\"\n    ]\n  },\n  {\n    \"role\": \"content-publisher\",\n    \"required\": [\n      \"finddata-tide-content:distribution-attribution\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:independent-review-gate\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 5000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"distribution.publish\"\n    ]\n  },\n  {\n    \"role\": \"content-engager\",\n    \"required\": [\n      \"finddata-tide-content:distribution-attribution\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:independent-review-gate\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 4000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"reply.publish\"\n    ]\n  },\n  {\n    \"role\": \"content-analyst\",\n    \"required\": [\n      \"finddata-tide-content:distribution-attribution\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:brand-pack-binding\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 5000,\n      \"maxOptional\": 1\n    },\n    \"permissions\": [\n      \"metrics.snapshot.write\"\n    ]\n  },\n  {\n    \"role\": \"user-sponsor\",\n    \"required\": [\n      \"finddata-tide-content:user-confirmation-gate\"\n    ],\n    \"optional\": [\n      \"finddata-tide-content:treatment-package\"\n    ],\n    \"budget\": {\n      \"maxTokens\": 3000,\n      \"maxOptional\": 1\n    }\n  }\n]",
+          "metadata": {
+            "domain": "content",
+            "relation": "style",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "evidence",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · evidence",
+          "body": "[\n  {\n    \"claim\": \"七岗 preset（归因/选题/编导/制作/闸位/分发/互动）、六类物料 playbook、10 技能、2 个 MCP server（vaas-wanxing 15 tools / fd-erp-ledger-mcp 3 tools）；Brand Pack finddata-tide@0.1.0 标 approved\",\n    \"source\": \"packs/finddata-tide-content/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"Brand Pack 13 条模板中 4 条 derived 可用、9 条 to_build；官方 Logo 源文件与安全区未取得，暂用 Tide 文字字标 + 三波纹占位并请用户确认\",\n    \"source\": \"packs/finddata-tide-content/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"22 项指标本体 v1（digest 8090c477…）；快照校验 20/20 臂、本体查询 9/9 臂、rollup 22/22 臂自测通过（2026-12-28）；真实投放快照尚未产生\",\n    \"source\": \"packs/finddata-tide-content/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"本机复跑 node check-pack.mjs packs/finddata-tide-content 与 node check-workspace.mjs 均通过（2026-12-28）\",\n    \"source\": \"packs/finddata-tide-content/index.yaml\",\n    \"status\": \"verified\"\n  }\n]",
+          "metadata": {
+            "domain": "content",
+            "relation": "asset",
+            "audience": "public"
+          }
+        },
+        {
+          "slug": "gaps",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · gaps",
+          "body": "[\n  \"官方 Logo 源文件/安全区与 FACET 正式对外定义未取得，只能写「未取得：原因」并使用已声明占位（R-01）\",\n  \"13 条 Brand Pack 模板只有 4 条可用、9 条 to_build 未建好；新增物料只能复用 4 条或走确认门（R-05）\",\n  \"registry pod cheap-ts 不可达，fleet/roles manifest 校验 degraded=true，allowTools 未校验（R-04）\",\n  \"尚无真实分发投放快照与效果数字；SNAPSHOT_CONTRACT 写 29 臂而 manifest 为 32 臂，文档滞后（R-03/R-08）\",\n  \"Brand Pack 文档与 JSON 真源漂移：JSON 已 approved，但 BRAND_PACK.md / brand-packs/README.md 仍写「待用户确认」，需同步并写 changelog（R-02）\"\n]",
+          "metadata": {
+            "domain": "content",
+            "relation": "feedback",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "next_steps",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · next_steps",
+          "body": "[\n  \"跑通首条视频样板：编导方案包→用户确认门→制作→审片闸→decide_event 留档\",\n  \"补齐 9 条 to_build Brand Pack 模板并逐项请用户确认\",\n  \"恢复集群访问后跑 --strict-allowtools；同步 SNAPSHOT_CONTRACT 为 32 臂；真实分发后 24 小时内补快照\"\n]",
+          "metadata": {
+            "domain": "content",
+            "relation": "publish",
+            "audience": "team"
+          }
+        },
+        {
+          "slug": "decisions",
+          "title": "内容生产能力解决方案（寻数 Tide Brand Pack 复用链路） · decisions",
+          "body": "[\n  {\n    \"decision\": \"七岗错峰、岗位与物料解耦：六类物料只切换 playbook，不按物料重建岗位\",\n    \"consequence\": \"素材与审片口径统一，Brand Pack 复用可审计\"\n  },\n  {\n    \"decision\": \"审片结论只能经 decide_event 以 accepted/rejected 留档；缺 Brand Pack、泛化 AI 开场或审美闸不通过必打回，第 4 轮升级人工\",\n    \"consequence\": \"制作位不能自审自放，用户确认门先于生产\"\n  }\n]",
+          "metadata": {
+            "domain": "content",
+            "relation": "taste",
+            "audience": "team"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "query": "所有对外物料绑定品牌资产 id@version",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ]
+        },
+        {
+          "query": "无证据不立题",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ]
+        },
+        {
+          "query": "审片结论只能经 decide_event",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        }
+      ]
+    }
+  ]
+}

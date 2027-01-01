@@ -22,7 +22,7 @@ import { newPage } from "../okf.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
 import { validateMemoryProfile } from "../memory-profile.js";
-import { indexCodeRepo, loadCodeSymbols, codeVectorKey, parseCodeFile } from "../code-index.js";
+import { indexCodeRepo, loadCodeSymbols, codeVectorKey, parseCodeFile, buildCodeEdges } from "../code-index.js";
 
 const PG = () => (process.env.FD_MEMORY_PG_URL ||= "postgresql://fd@127.0.0.1:5432/fd_memory");
 const RECIPES_DIR = fileURLToPath(new URL("../../docs/memory-recipes", import.meta.url));
@@ -478,4 +478,111 @@ const f = function () { return 1; };
   assert.ok(js!.symbols.some((x) => x.kind === "class" && x.name === "B"));
   assert.ok(js!.symbols.some((x) => x.kind === "method" && x.name === "n"));
   assert.ok(js!.symbols.some((x) => x.kind === "function" && x.name === "f"));
+});
+
+const PY_APP = `from .util import helper
+
+class Planner:
+    def run(self, task: str) -> str:
+        return helper(task)
+
+def dispatch(task: str) -> str:
+    return Planner().run(task)
+`;
+
+const PY_UTIL = `def helper(task: str) -> str:
+    return task.strip()
+`;
+
+const GO_MAIN = `package main
+
+import (
+  "fmt"
+  "example.com/acme/internal/util"
+)
+
+type Worker struct { Name string }
+type Store interface { Load() string }
+
+func (w *Worker) Run(id int) string {
+  return util.Format(fmt.Sprintf("%d", id))
+}
+
+func entry() {
+  w := &Worker{}
+  w.Run(1)
+}
+`;
+
+const GO_UTIL = `package util
+
+func Format(s string) string {
+  return s
+}
+`;
+
+test("code-index parses Python and Go symbols, resolves their imports and links calls/contains", async () => {
+  const repoDir = mkdtempSync(join(tmpdir(), "fd-memory-code-polyglot-"));
+  mkdirSync(join(repoDir, "pkg"), { recursive: true });
+  mkdirSync(join(repoDir, "internal", "util"), { recursive: true });
+  writeFileSync(join(repoDir, "pkg", "app.py"), PY_APP);
+  writeFileSync(join(repoDir, "pkg", "util.py"), PY_UTIL);
+  writeFileSync(join(repoDir, "main.go"), GO_MAIN);
+  writeFileSync(join(repoDir, "internal", "util", "format.go"), GO_UTIL);
+  try {
+    const parsedPy = parseCodeFile("pkg/app.py", PY_APP)!;
+    assert.equal(parsedPy.language, "python");
+    assert.ok(parsedPy.imports.includes("./util"));
+    const planner = parsedPy.symbols.find((s) => s.name === "Planner")!;
+    assert.equal(planner.kind, "class");
+    const run = parsedPy.symbols.find((s) => s.name === "run")!;
+    assert.equal(run.kind, "method");
+    assert.equal(run.parent, "Planner");
+    assert.equal(run.signature, "def run(self, task: str) -> str");
+    assert.ok(run.calls.includes("helper"));
+
+    const parsedGo = parseCodeFile("main.go", GO_MAIN)!;
+    assert.equal(parsedGo.language, "go");
+    assert.ok(parsedGo.imports.includes("example.com/acme/internal/util"));
+    assert.equal(parsedGo.symbols.find((s) => s.name === "Worker")!.kind, "class");
+    assert.equal(parsedGo.symbols.find((s) => s.name === "Store")!.kind, "interface");
+    const goRun = parsedGo.symbols.find((s) => s.name === "Run")!;
+    assert.equal(goRun.kind, "method");
+    assert.equal(goRun.parent, "Worker");
+    assert.ok(goRun.calls.includes("Format"));
+    assert.ok(goRun.calls.includes("Sprintf"));
+
+    const files = [
+      { path: "pkg/app.py", imports: parsedPy.imports },
+      { path: "pkg/util.py", imports: parseCodeFile("pkg/util.py", PY_UTIL)!.imports },
+      { path: "main.go", imports: parsedGo.imports },
+      { path: "internal/util/format.go", imports: parseCodeFile("internal/util/format.go", GO_UTIL)!.imports },
+    ];
+    const symbols = [
+      ...parsedPy.symbols,
+      ...parseCodeFile("pkg/util.py", PY_UTIL)!.symbols,
+      ...parsedGo.symbols,
+      ...parseCodeFile("internal/util/format.go", GO_UTIL)!.symbols,
+    ];
+    const edges = buildCodeEdges(files, symbols);
+    assert.ok(edges.some((e) => e.relation === "imports" && e.fromRef === "file:pkg/app.py" && e.toRef === "file:pkg/util.py"));
+    assert.ok(edges.some((e) => e.relation === "imports" && e.fromRef === "file:main.go" && e.toRef === "file:internal/util/format.go"));
+    assert.ok(edges.some((e) => e.relation === "contains" && e.fromRef === "sym:pkg/app.py#Planner" && e.toRef === "sym:pkg/app.py#Planner.run"));
+    assert.ok(edges.some((e) => e.relation === "calls" && e.fromRef === "sym:pkg/app.py#Planner.run" && e.toRef === "sym:pkg/util.py#helper"));
+    assert.ok(edges.some((e) => e.relation === "contains" && e.fromRef === "sym:main.go#Worker" && e.toRef === "sym:main.go#Worker.Run"));
+    assert.ok(edges.some((e) => e.relation === "calls" && e.fromRef === "sym:main.go#Worker.Run" && e.toRef === "sym:internal/util/format.go#Format"));
+
+    await withRoot(async (root) => {
+      const stats = await indexCodeRepo(root, repoDir, { repo: "polyglot", now: new Date("2027-01-01T00:00:00Z") });
+      assert.equal(stats.filesScanned, 4);
+      assert.equal(stats.filesChanged, 4);
+      const langs = root.db.db.prepare("SELECT language, COUNT(*) AS n FROM code_files WHERE repo='polyglot' GROUP BY language ORDER BY language").all() as Array<{ language: string; n: number }>;
+      assert.deepEqual(langs.map((r) => [r.language, Number(r.n)]), [["go", 2], ["python", 2]]);
+      const storedEdges = edgesOf(root, "polyglot");
+      assert.ok(storedEdges.some((e) => e.relation === "imports" && e.from_ref === "file:pkg/app.py" && e.to_ref === "file:pkg/util.py"));
+      assert.ok(storedEdges.some((e) => e.relation === "contains" && e.from_ref === "sym:main.go#Worker" && e.to_ref === "sym:main.go#Worker.Run"));
+    });
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
 });

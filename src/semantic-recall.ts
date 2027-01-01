@@ -249,6 +249,7 @@ export async function semanticRecall(root: StoreRoot, query: string, opts: Seman
  *   FD_MEMORY_SEMANTIC_URL   base URL, e.g. http://host:port (required)
  *   FD_MEMORY_SEMANTIC_KEY   x-api-key (required)
  *   FD_MEMORY_SEMANTIC_MODEL default "deepseek-flash"
+ *   FD_MEMORY_SEMANTIC_TIMEOUT_MS per-call timeout (default 90000)
  * Returns null when unconfigured — the caller answers semantic_unavailable
  * rather than silently degrading to keyword recall.
  */
@@ -257,6 +258,8 @@ export function semanticLlmFromEnv(env: Record<string, string | undefined> = pro
   const key = String(env.FD_MEMORY_SEMANTIC_KEY ?? "").trim();
   if (!base || !key) return null;
   const model = String(env.FD_MEMORY_SEMANTIC_MODEL ?? "").trim() || "deepseek-flash";
+  const timeoutRaw = Number(env.FD_MEMORY_SEMANTIC_TIMEOUT_MS ?? "");
+  const timeoutMs = Number.isFinite(timeoutRaw) && timeoutRaw > 0 ? timeoutRaw : 90_000;
   return async (prompt: string, maxTokens = 800) => {
     const res = await fetch(`${base}/v1/messages`, {
       method: "POST",
@@ -268,7 +271,7 @@ export function semanticLlmFromEnv(env: Record<string, string | undefined> = pro
         temperature: 0,
         messages: [{ role: "user", content: prompt }],
       }),
-      signal: AbortSignal.timeout(90_000),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) throw new Error(`semantic llm ${res.status}: ${(await res.text()).slice(0, 200)}`);
     const d = (await res.json()) as { content?: Array<{ type?: string; text?: string }> };

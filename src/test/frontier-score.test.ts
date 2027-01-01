@@ -48,7 +48,14 @@ async function startStub(): Promise<{ url: string; close: () => Promise<void> }>
         prompt = String(JSON.parse(body || "{}")?.messages?.[0]?.content ?? "");
       } catch { /* unparseable */ }
       let text = "no";
-      if (prompt.includes("factually INCORRECT")) {
+      if (prompt.includes("You are a recall assistant")) {
+        // Semantic recall expansion prompt: return terms that appear in the
+        // evidence page so the semantic face actually retrieves it.
+        text = JSON.stringify(["widget", "red", "color"]);
+      } else if (prompt.includes("You are selecting memory notes that answer a question")) {
+        // Semantic recall rerank prompt: the only candidate answers the question.
+        text = "[1]";
+      } else if (prompt.includes("factually INCORRECT")) {
         text = "blue";
       } else if (prompt.includes("I will give you several history chats between you and a user")) {
         // Official answer prompt. The stale control injects a
@@ -166,6 +173,41 @@ test("A1: the real QA CLI produces a pinned report — dataset sha, model ids, p
     assert.equal(report.runs.clean.qa_accuracy, 1, JSON.stringify(report.runs.clean));
     assert.equal(report.runs.clean.by_type["single-session-user"].accuracy, 1);
     assert.equal(report.runs.clean.by_type["multi-session"].accuracy, 1);
+  } finally {
+    await stub.close();
+    rmSync(tmp, { recursive: true, force: true });
+  }
+});
+
+test("A3: --semantic runs semanticRecall and --question-type filters the report face", { skip: !hasPg() }, async () => {
+  const stub = await startStub();
+  const tmp = mkdtempSync(join(tmpdir(), "lme-qa-semantic-"));
+  try {
+    const { file } = tinyDataset();
+    const out = join(tmp, "report.json");
+    const env = {
+      FD_QA_BASE_URL: stub.url,
+      FD_QA_API_KEY: "test-key",
+      FD_MEMORY_SEMANTIC_URL: stub.url,
+      FD_MEMORY_SEMANTIC_KEY: "test-key",
+      FD_MEMORY_SEMANTIC_MODEL: "stub-semantic",
+      FD_MEMORY_PG_URL: pgUrl(),
+      FD_MEMORY_PG_POOL_MAX: "8",
+    };
+    const r = await runCli(
+      ["--dataset", file, "--out", out, "--question-type", "single-session-user", "--semantic", "--k", "10",
+        "--answer-model", "stub-answer", "--judge-model", "stub-judge", "--concurrency", "1"],
+      env,
+    );
+    assert.equal(r.status, 0, `CLI failed: ${r.stderr.slice(0, 400)}`);
+    const report = JSON.parse(readFileSync(out, "utf8"));
+    assert.equal(report.semantic, true);
+    assert.equal(report.question_type_filter, "single-session-user");
+    assert.match(String(report.retrieval_face), /semanticRecall/);
+    assert.equal(report.runs.clean.questions, 1);
+    assert.equal(report.runs.clean.qa_accuracy, 1, JSON.stringify(report.runs.clean));
+    assert.equal(report.runs.clean.errors, 0);
+    assert.equal(report.per_question.clean.length, 1);
   } finally {
     await stub.close();
     rmSync(tmp, { recursive: true, force: true });

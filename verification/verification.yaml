@@ -252,3 +252,46 @@ bindings:
       committed at bench/code-memory-live-report.json and bench/code-memory-internal-report.json. Related suite:
       25/25 tests pass on Mac against real PG (memory-recipes, memory-mechanisms, memory-profiles, code-memory,
       code-eval); live com.finddata.yongyi-server restarted on the new build and /healthz ok.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
+    scenario: A1
+    tests:
+      - "src/test/code-memory.test.ts::code-index parses Python and Go symbols, resolves their imports and links calls/contains"
+    evidenceMode: real
+    note: >-
+      2027-01-01 Python/Go parser: @ast-grep/napi's built-in Lang does not expose Python/Go, so
+      @ast-grep/lang-python@0.0.7 and @ast-grep/lang-go@0.0.7 are registered via registerDynamicLanguage;
+      parseCodeFile extracts Python class/function/method + Go function/method/type(struct/interface/type)
+      with receiver/class parenting, relative Python imports (./util -> pkg/util.py or __init__.py) and Go
+      import suffix resolution; calls/references/contains edges are built. Polyglot fixture test (4 files:
+      2 Python + 2 Go) validates language counts, imports, contains and calls edges; npm run build passes and
+      code-memory.test.js 7/7 pass on Mac against real PG fd_memory. The earlier live 221-file index was
+      TS/TSX/JS; Python/Go live reindex is not claimed here.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-recipe-matrix
+    scenario: A4
+    tests:
+      - "src/test/domain-eval.test.ts::domain-eval ingests real four-domain solution snapshots and scores shipped recipes"
+    evidenceMode: real
+    note: >-
+      2027-01-01 src/domain-eval.ts adds memory-domain-eval/1: bench/domain-eval.json snapshots real solution
+      documents from investment-research/law-workbench/erp/content-production instances with source_path +
+      source_sha256, maps their pages to each shipped recipe's domain/relation/audience, and runs
+      recallWithProfile in an isolated temp root (purged afterwards). CLI `yongyi domain-eval <dataset> --k 5
+      --out report` writes memory-domain-eval-report/1; report bench/domain-eval-report.json: 4 domains,
+      12 anchor questions, hit@1=1, hit@k=1, MRR=1, recall@k=1, admitted>=1. Honest retrieval face is only
+      "profile keyword recall (recallWithProfile)" — contiguous Chinese anchor phrases, not semantic/vector
+      quality. Test 1/1 passes on Mac against real PG; source sha256 pins provenance.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-frontier-score
+    scenario: A3
+    tests:
+      - "src/test/frontier-score.test.ts::A3: --semantic runs semanticRecall and --question-type filters the report face"
+    evidenceMode: real
+    note: >-
+      2027-01-01 scripts/longmemeval-qa.mjs adds --semantic (LLM query expansion + rerank semanticRecall,
+      requires FD_MEMORY_SEMANTIC_URL/KEY) and --question-type filter, reporting semantic,
+      question_type_filter and retrieval_face. Stub-driven CLI test asserts the semantic face runs, the
+      question-type filter selects 1 of 2 tiny questions, accuracy 1 and 0 errors; frontier-score.test.js
+      5/5 passes on Mac against real PG. Live preference-subset keyword vs semantic k=10 runs are recorded
+      separately under bench/longmemeval-s-pref-*.json (not part of this unit test).

@@ -10,7 +10,8 @@
 //             calls     symbol → symbol   (callee name resolved against symbols)
 //             references symbol → symbol  (identifier mention, non-call)
 //
-// Parsing is AST-based through @ast-grep/napi (TypeScript / TSX / JavaScript).
+// Parsing is AST-based through @ast-grep/napi (TypeScript / TSX / JavaScript,
+// plus dynamically registered Python and Go grammars from @ast-grep/lang-*).
 // Incremental by file sha256: unchanged files are skipped, removed files drop
 // their symbols and vectors, and edges are rebuilt only when something changed.
 // Edges are a rebuildable projection; markdown/wiki truth is untouched.
@@ -23,9 +24,13 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, extname, resolve } from "node:path";
 import { posix as posixPath } from "node:path";
-import { Lang, parse, type SgNode } from "@ast-grep/napi";
+import { Lang, parse, registerDynamicLanguage, type SgNode } from "@ast-grep/napi";
+import pythonLang from "@ast-grep/lang-python";
+import goLang from "@ast-grep/lang-go";
 import type { StoreRoot } from "./store.js";
 import type { EmbedFn } from "./profile-recall.js";
+
+registerDynamicLanguage({ python: pythonLang as never, go: goLang as never });
 
 export type CodeSymbolKind = "function" | "class" | "method" | "interface" | "type" | "enum";
 
@@ -45,7 +50,7 @@ export interface CodeSymbol {
 
 export interface ParsedCodeFile {
   path: string;
-  language: "typescript" | "tsx" | "javascript";
+  language: "typescript" | "tsx" | "javascript" | "python" | "go";
   imports: string[];
   symbols: CodeSymbol[];
 }
@@ -83,6 +88,8 @@ const CODE_EXTENSIONS: Record<string, ParsedCodeFile["language"]> = {
   ".mjs": "javascript",
   ".cjs": "javascript",
   ".jsx": "javascript",
+  ".py": "python",
+  ".go": "go",
 };
 
 const SKIP_DIRS = new Set([
@@ -137,16 +144,6 @@ export function discoverRepoFiles(repoDir: string, opts: { maxFiles?: number; ma
   return out.sort();
 }
 
-function normSignature(text: string): string {
-  let t = text.replace(/\s+/g, " ").trim();
-  const brace = t.indexOf("{");
-  if (brace > 0) t = t.slice(0, brace).trim();
-  const arrow = t.indexOf("=>");
-  if (arrow > 0) t = t.slice(0, arrow + 2).trim();
-  if (t.length > MAX_SIGNATURE) t = t.slice(0, MAX_SIGNATURE - 1) + "…";
-  return t;
-}
-
 const kindOf = (n: SgNode | null | undefined): string => (n ? String(n.kind()) : "");
 
 function calleeName(fn: SgNode | null | undefined): string | null {
@@ -158,31 +155,36 @@ function calleeName(fn: SgNode | null | undefined): string | null {
     if (prop && kindOf(prop) === "property_identifier") return prop.text();
     return null;
   }
+  if (kind === "attribute" || kind === "selector_expression") {
+    const prop = fn.field(kind === "attribute" ? "attribute" : "field");
+    return prop ? prop.text() : null;
+  }
   if (kind === "parenthesized_expression" || kind === "non_null_expression" || kind === "as_expression") {
     return calleeName(fn.namedChildren()[0] ?? null);
   }
   return null;
 }
 
-function collectCalls(node: SgNode): string[] {
+const CALL_STOP = new Set(["if", "for", "while", "switch", "require", "print", "len", "range", "str", "int", "float", "bool", "list", "dict", "set", "tuple", "super", "open", "make", "new", "append", "cap", "copy", "delete", "panic", "recover", "self", "cls"]);
+
+function collectCalls(node: SgNode, language: ParsedCodeFile["language"] = "typescript"): string[] {
   const names = new Set<string>();
-  for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
+  const callKind = language === "python" ? "call" : "call_expression";
+  for (const call of node.findAll({ rule: { kind: callKind } })) {
     const name = calleeName(call.field("function"));
     if (name && name.length >= 2) names.add(name);
     if (names.size >= 60) break;
   }
-  for (const nw of node.findAll({ rule: { kind: "new_expression" } })) {
-    const ctor = nw.field("constructor");
-    if (!ctor) continue;
-    const name = kindOf(ctor) === "identifier" ? ctor.text() : calleeName(ctor);
-    if (name && name.length >= 2) names.add(name);
-    if (names.size >= 60) break;
+  if (language === "typescript" || language === "tsx" || language === "javascript") {
+    for (const nw of node.findAll({ rule: { kind: "new_expression" } })) {
+      const ctor = nw.field("constructor");
+      if (!ctor) continue;
+      const name = kindOf(ctor) === "identifier" ? ctor.text() : calleeName(ctor);
+      if (name && name.length >= 2) names.add(name);
+      if (names.size >= 60) break;
+    }
   }
-  names.delete("if");
-  names.delete("for");
-  names.delete("while");
-  names.delete("switch");
-  names.delete("require");
+  for (const stop of CALL_STOP) names.delete(stop);
   return [...names];
 }
 
@@ -192,18 +194,36 @@ const REF_STOP = new Set([
   "undefined", "string", "number", "boolean", "void", "any", "unknown", "never",
   "object", "Array", "Promise", "Error", "Record", "Partial", "Readonly", "Map",
   "Set", "Date", "JSON", "Math", "console", "process", "Buffer", "Object",
+  // Python / Go keywords and common builtins
+  "self", "cls", "def", "lambda", "None", "True", "False", "and", "or", "not", "in", "is",
+  "if", "else", "elif", "for", "while", "try", "except", "finally", "with", "as", "pass",
+  "break", "continue", "yield", "global", "nonlocal", "assert", "del", "raise", "print",
+  "len", "range", "str", "int", "float", "bool", "list", "dict", "set", "tuple", "super", "open",
+  "nil", "func", "package", "var", "defer", "go", "select", "case", "default", "chan", "map",
+  "struct", "range", "error", "byte", "rune", "uint", "int64", "float64", "make", "new",
 ]);
 
-function collectRefs(node: SgNode, selfName: string, calls: string[]): string[] {
+const REF_KINDS_BY_LANG: Record<ParsedCodeFile["language"], string[]> = {
+  typescript: ["identifier"],
+  tsx: ["identifier"],
+  javascript: ["identifier"],
+  python: ["identifier"],
+  go: ["identifier", "type_identifier"],
+};
+
+function collectRefs(node: SgNode, selfName: string, calls: string[], language: ParsedCodeFile["language"] = "typescript"): string[] {
   const callSet = new Set(calls);
   const out = new Set<string>();
-  for (const id of node.findAll({ rule: { kind: "identifier" } })) {
-    const t = id.text();
-    if (t.length < 3 || t === selfName || callSet.has(t) || REF_STOP.has(t)) continue;
-    // skip the declaration name occurrence itself
-    const parent = id.parent();
-    if (parent && parent.field("name")?.id() === id.id()) continue;
-    out.add(t);
+  for (const refKind of REF_KINDS_BY_LANG[language] ?? ["identifier"]) {
+    for (const id of node.findAll({ rule: { kind: refKind } })) {
+      const t = id.text();
+      if (t.length < 3 || t === selfName || callSet.has(t) || REF_STOP.has(t)) continue;
+      // skip the declaration name occurrence itself
+      const parent = id.parent();
+      if (parent && parent.field("name")?.id() === id.id()) continue;
+      out.add(t);
+      if (out.size >= 80) break;
+    }
     if (out.size >= 80) break;
   }
   return [...out];
@@ -217,6 +237,35 @@ function lineSpan(node: SgNode): { startLine: number; endLine: number } {
 function snippetOf(text: string): string {
   const t = text.trim();
   return t.length > MAX_SNIPPET ? t.slice(0, MAX_SNIPPET) + "\n…" : t;
+}
+
+function normSignature(text: string, language: ParsedCodeFile["language"] = "typescript"): string {
+  let t = text.replace(/\s+/g, " ").trim();
+  if (language === "python") {
+    // Drop leading decorators and keep the `def ...:` / `class ...:` header;
+    // colons inside annotations are nested in brackets, so cut only at a
+    // top-level colon.
+    if (t.startsWith("@")) {
+      const kw = t.match(/(?:^| )(class|def) /);
+      if (kw && kw.index !== undefined) t = t.slice(kw.index).trim();
+    }
+    let depth = 0;
+    let cut = -1;
+    for (let i = 0; i < t.length; i++) {
+      const ch = t[i];
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") depth = Math.max(0, depth - 1);
+      else if (ch === ":" && depth === 0) { cut = i; break; }
+    }
+    if (cut > 0) t = t.slice(0, cut).trim();
+  } else {
+    const brace = t.indexOf("{");
+    if (brace > 0) t = t.slice(0, brace).trim();
+    const arrow = t.indexOf("=>");
+    if (arrow > 0) t = t.slice(0, arrow + 2).trim();
+  }
+  if (t.length > MAX_SIGNATURE) t = t.slice(0, MAX_SIGNATURE - 1) + "…";
+  return t;
 }
 
 function uniqueSymId(base: string, file: string, taken: Set<string>): string {
@@ -236,12 +285,12 @@ function uniqueSymId(base: string, file: string, taken: Set<string>): string {
   return id;
 }
 
-function symbolFrom(node: SgNode, kind: CodeSymbolKind, file: string, name: string, parent: string, taken: Set<string>): CodeSymbol | null {
+function symbolFrom(node: SgNode, kind: CodeSymbolKind, file: string, name: string, parent: string, taken: Set<string>, language: ParsedCodeFile["language"] = "typescript"): CodeSymbol | null {
   if (!name) return null;
   const span = lineSpan(node);
   const text = node.text();
-  const calls = collectCalls(node);
-  const refs = collectRefs(node, name, calls);
+  const calls = collectCalls(node, language);
+  const refs = collectRefs(node, name, calls, language);
   const base = parent ? `${file}#${parent}.${name}` : `${file}#${name}`;
   return {
     symId: uniqueSymId(base, file, taken),
@@ -251,21 +300,38 @@ function symbolFrom(node: SgNode, kind: CodeSymbolKind, file: string, name: stri
     parent,
     startLine: span.startLine,
     endLine: span.endLine,
-    signature: normSignature(text) || name,
+    signature: normSignature(text, language) || name,
     snippet: snippetOf(text),
     calls,
     refs,
   };
 }
 
+function normalizePythonImport(mod: string): string {
+  const m = mod.match(/^(\.+)(.*)$/);
+  if (!m) return mod;
+  const dots = m[1].length;
+  const rest = m[2].replace(/\./g, "/");
+  if (dots === 1) return rest ? `./${rest}` : "./";
+  return `${"../".repeat(dots - 1)}${rest}`;
+}
+
+const isPyFunction = (n: SgNode): boolean => kindOf(n) === "function_definition" || kindOf(n) === "async_function_definition";
+const isPyClass = (n: SgNode): boolean => kindOf(n) === "class_definition";
+
 /**
- * Parse one TS/JS/TSX file into symbols, callee names, referenced identifiers
- * and relative import specifiers. AST-based (ast-grep), synchronous.
+ * Parse one TS/JS/TSX/Python/Go file into symbols, callee names, referenced
+ * identifiers and import specifiers. AST-based (ast-grep), synchronous.
  */
 export function parseCodeFile(relPath: string, source: string): ParsedCodeFile | null {
   const language = languageOf(relPath);
   if (!language) return null;
-  const lang = (language === "typescript" ? Lang.TypeScript : language === "tsx" ? Lang.Tsx : Lang.JavaScript) as unknown as Parameters<typeof parse>[0];
+  let lang: Parameters<typeof parse>[0];
+  if (language === "python" || language === "go") {
+    lang = language as unknown as Parameters<typeof parse>[0];
+  } else {
+    lang = (language === "typescript" ? Lang.TypeScript : language === "tsx" ? Lang.Tsx : Lang.JavaScript) as unknown as Parameters<typeof parse>[0];
+  }
   let root: SgNode;
   try {
     root = parse(lang, source).root();
@@ -281,9 +347,88 @@ export function parseCodeFile(relPath: string, source: string): ParsedCodeFile |
     const key = `${span.startLine}:${span.endLine}:${name}`;
     if (seenRanges.has(key)) return;
     seenRanges.add(key);
-    const s = symbolFrom(node, kind, relPath, name, parent, taken);
+    const s = symbolFrom(node, kind, relPath, name, parent, taken, language);
     if (s) symbols.push(s);
   };
+
+  if (language === "python") {
+    const imports = new Set<string>();
+    const top: SgNode[] = [];
+    for (const stmt of root.children()) {
+      if (kindOf(stmt) === "decorated_definition") {
+        for (const ch of stmt.namedChildren()) {
+          if (isPyFunction(ch) || isPyClass(ch)) top.push(stmt);
+        }
+      } else if (isPyFunction(stmt) || isPyClass(stmt)) {
+        top.push(stmt);
+      }
+    }
+    for (const stmt of top) {
+      const def = kindOf(stmt) === "decorated_definition"
+        ? (stmt.namedChildren().find((c) => isPyFunction(c) || isPyClass(c)) ?? stmt)
+        : stmt;
+      const name = def.field("name")?.text() ?? "";
+      if (!name) continue;
+      if (isPyClass(def)) {
+        push(stmt, "class", name);
+        const body = def.field("body") ?? def.namedChildren().find((c) => kindOf(c) === "block") ?? null;
+        if (!body) continue;
+        for (const member of body.namedChildren()) {
+          const mDef = kindOf(member) === "decorated_definition"
+            ? (member.namedChildren().find((c) => isPyFunction(c)) ?? null)
+            : member;
+          if (!mDef || !isPyFunction(mDef)) continue;
+          const mName = mDef.field("name")?.text() ?? "";
+          if (mName) push(member, "method", mName, name);
+        }
+      } else if (isPyFunction(def)) {
+        push(stmt, "function", name);
+      }
+    }
+    for (const imp of root.findAll({ rule: { kind: "import_statement" } })) {
+      const line = imp.text().replace(/\\\r?\n/g, " ").split("\n")[0].trim();
+      if (!line.startsWith("import ")) continue;
+      for (const part of line.slice(7).split(",")) {
+        const mod = part.trim().split(/\s+as\s+/)[0].trim();
+        if (mod) imports.add(mod);
+      }
+    }
+    for (const imp of root.findAll({ rule: { kind: "import_from_statement" } })) {
+      const line = imp.text().replace(/\\\r?\n/g, " ");
+      const m = line.match(/^from\s+([.\w]+)\s+import\b/);
+      if (m) imports.add(normalizePythonImport(m[1]));
+    }
+    return { path: relPath, language, imports: [...imports], symbols };
+  }
+
+  if (language === "go") {
+    const imports = new Set<string>();
+    for (const stmt of root.children()) {
+      const k = kindOf(stmt);
+      if (k === "function_declaration") {
+        const name = stmt.field("name")?.text() ?? "";
+        if (name) push(stmt, "function", name);
+      } else if (k === "method_declaration") {
+        const name = stmt.field("name")?.text() ?? "";
+        const recv = (stmt.field("receiver")?.text() ?? "").replace(/\)\s*$/, "");
+        const m = recv.match(/([A-Za-z_]\w*)\s*$/);
+        const parent = m?.[1] ?? "";
+        if (name) push(stmt, "method", name, parent);
+      } else if (k === "type_declaration") {
+        for (const spec of stmt.findAll({ rule: { kind: "type_spec" } })) {
+          const name = spec.field("name")?.text() ?? "";
+          if (!name) continue;
+          const typeKind = kindOf(spec.field("type"));
+          const sk: CodeSymbolKind = typeKind === "struct_type" ? "class" : typeKind === "interface_type" ? "interface" : "type";
+          push(spec, sk, name);
+        }
+      }
+    }
+    for (const imp of root.findAll({ rule: { kind: "import_declaration" } })) {
+      for (const m of imp.text().matchAll(/"([^"]+)"/g)) imports.add(m[1]);
+    }
+    return { path: relPath, language, imports: [...imports], symbols };
+  }
 
   const TOP_KINDS: Record<string, CodeSymbolKind> = {
     function_declaration: "function",
@@ -356,8 +501,45 @@ export function parseCodeFile(relPath: string, source: string): ParsedCodeFile |
 
 /** Resolve a relative import specifier to a file that exists in the indexed set. */
 export function resolveImport(fromFile: string, spec: string, fileSet: Set<string>): string | null {
-  if (!spec.startsWith(".")) return null;
+  if (!spec) return null;
+  const fromExt = extname(fromFile).toLowerCase();
   const clean = spec.split("?")[0].split("#")[0];
+
+  if (fromExt === ".go") {
+    // Go imports are module-qualified; match the longest repo directory whose
+    // path is a suffix of the import path (works without reading go.mod).
+    const dirs = new Map<string, string>();
+    for (const f of fileSet) {
+      if (!f.endsWith(".go") || f.endsWith("_test.go")) continue;
+      const dir = posixPath.dirname(f);
+      if (!dir || dir === ".") continue;
+      if (spec === dir || spec.endsWith("/" + dir)) {
+        const prev = dirs.get(dir);
+        if (!prev || f < prev) dirs.set(dir, f);
+      }
+    }
+    const matches = [...dirs.entries()].sort((a, b) => b[0].length - a[0].length || a[1].localeCompare(b[1]));
+    return matches[0]?.[1] ?? null;
+  }
+
+  if (fromExt === ".py") {
+    const candidates: string[] = [];
+    if (clean.startsWith(".")) {
+      const base = posixPath.normalize(posixPath.join(posixPath.dirname(fromFile), clean));
+      if (!base.startsWith("../")) {
+        candidates.push(base, `${base}.py`, `${base}/__init__.py`);
+      }
+    } else {
+      const rel = clean.replace(/\./g, "/");
+      candidates.push(`${rel}.py`, `${rel}/__init__.py`);
+    }
+    for (const c of candidates) {
+      if (fileSet.has(c)) return c;
+    }
+    return null;
+  }
+
+  if (!clean.startsWith(".")) return null;
   let base = posixPath.normalize(posixPath.join(posixPath.dirname(fromFile), clean));
   if (base.startsWith("../")) return null;
   const exts = [".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"];

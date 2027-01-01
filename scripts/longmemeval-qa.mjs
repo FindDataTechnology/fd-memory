@@ -22,6 +22,7 @@ import { createHash } from "node:crypto";
 import { StoreRoot } from "../dist/store.js";
 import { newPage } from "../dist/okf.js";
 import { queryTerms } from "../dist/longmemeval.js";
+import { semanticLlmFromEnv, semanticRecall } from "../dist/semantic-recall.js";
 
 const PROMPT_VERSION = "longmemeval-qa/3";
 // Prompt texts below are copied verbatim from the official LongMemEval repo
@@ -163,6 +164,18 @@ function retrieveWithin(root, project, question, k) {
   }
 }
 
+async function retrieveSemanticWithin(root, project, question, k, llm) {
+  const sem = await semanticRecall(root, question, { llm, limit: k, projects: [project] });
+  const out = [];
+  for (const hit of sem.results) {
+    const row = root.db.db
+      .prepare("SELECT path, body FROM pages WHERE project = ? AND path = ?")
+      .get(project, hit.path);
+    if (row) out.push({ path: String(row.path), body: String(row.body) });
+  }
+  return out;
+}
+
 // Official LongMemEval answer prompt (run_generation.py, no-CoT, nl history).
 // Identical in clean and stale mode: the only difference between the two runs
 // is the retrieved context, never the instructions.
@@ -251,7 +264,7 @@ function purgeActiveRoots() {
 process.on("SIGINT", () => { purgeActiveRoots(); process.exit(130); });
 process.on("SIGTERM", () => { purgeActiveRoots(); process.exit(143); });
 
-async function runQuestion({ q, mode, k, llm, answerModel, judgeModel }) {
+async function runQuestion({ q, mode, k, llm, answerModel, judgeModel, semanticLlm = null }) {
   const qid = q.question_id ?? `q-${sha256(q.question).slice(0, 8)}`;
   const benchDir = mkdtempSync(join(tmpdir(), "fd-lmeval-qa-"));
   let root = null;
@@ -260,7 +273,9 @@ async function runQuestion({ q, mode, k, llm, answerModel, judgeModel }) {
     activeRoots.add(root);
     root.ensureProject("q");
     const { pathById } = writeHaystack(root, "q", q);
-    const retrieved = retrieveWithin(root, "q", q.question ?? "", k);
+    const retrieved = semanticLlm
+      ? await retrieveSemanticWithin(root, "q", q.question ?? "", k, semanticLlm)
+      : retrieveWithin(root, "q", q.question ?? "", k);
     let excerpts = retrieved.map((r) => r.body);
     if (mode === "stale") {
       // Negative control (us-mkf-frontier-score A2): simulate a read path that
@@ -337,10 +352,33 @@ async function main() {
   const staleControl = args.includes("--stale-control") || args.includes("--stale-only");
   const staleOnly = args.includes("--stale-only");
   const resume = args.includes("--resume");
+  const semantic = args.includes("--semantic");
+  const questionTypeFilter = argOf(args, "--question-type");
 
   const baseUrl = process.env.FD_QA_BASE_URL || process.env.ANTHROPIC_BASE_URL || "http://127.0.0.1:15721";
   const apiKey = process.env.FD_QA_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN;
   if (!apiKey) throw new Error("FD_QA_API_KEY or ANTHROPIC_AUTH_TOKEN is required");
+  const rawSemanticLlm = semantic ? semanticLlmFromEnv() : null;
+  if (semantic && !rawSemanticLlm) throw new Error("--semantic needs FD_MEMORY_SEMANTIC_URL and FD_MEMORY_SEMANTIC_KEY");
+  // LongMemEval preference questions have dozens of candidate memory pages;
+  // the rerank call can be slow on a shared gateway, and a transient network
+  // timeout must not turn a question into a counted error. Retry each
+  // semantic LLM call up to 3 times with linear backoff.
+  const semanticLlm = rawSemanticLlm
+    ? async (prompt, maxTokens = 800) => {
+        let last;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          try {
+            return await rawSemanticLlm(prompt, maxTokens);
+          } catch (err) {
+            last = err;
+            process.stderr.write(`[qa] semantic llm attempt ${attempt} failed: ${String(err?.message ?? err).slice(0, 120)}\n`);
+            await new Promise((resolve) => setTimeout(resolve, 3000 * attempt));
+          }
+        }
+        throw last;
+      }
+    : null;
 
   const raw = readFileSync(datasetFile, "utf8");
   const datasetSha = sha256(raw);
@@ -350,6 +388,7 @@ async function main() {
   // 500-question total, graded with the abstention judge template.
   let questions = all.map(normalizeQuestion);
   const abstentionQuestions = questions.filter((q) => q.abstention).length;
+  if (questionTypeFilter) questions = questions.filter((q) => String(q.question_type ?? "unknown") === questionTypeFilter);
   if (limit > 0) questions = questions.slice(0, limit);
 
   const llm = (prompt, model, maxTokens) => callLlm({ baseUrl, apiKey, model, prompt, maxTokens });
@@ -389,7 +428,7 @@ async function main() {
         if (i >= questions.length) return;
         if (rows[i]) continue;
         try {
-          rows[i] = await runQuestion({ q: questions[i], mode, k, llm, answerModel, judgeModel });
+          rows[i] = await runQuestion({ q: questions[i], mode, k, llm, answerModel, judgeModel, semanticLlm });
         } catch (err) {
           // One broken question must not reject Promise.all and abandon the
           // workers still in flight (that is how a run used to crash and leak
@@ -455,7 +494,11 @@ async function main() {
     stale_note_version: STALE_NOTE_VERSION,
     k,
     concurrency,
-    retrieval_face: "pages ILIKE term-OR (per-question haystack)",
+    semantic,
+    question_type_filter: questionTypeFilter,
+    retrieval_face: semantic
+      ? "semanticRecall: LLM expansion + rerank over keyword index (per-question haystack)"
+      : "pages ILIKE term-OR (per-question haystack)",
     runs: Object.fromEntries(runs.map((r) => [r.mode, { questions: r.questions, correct: r.correct, judge_unparsed: r.judge_unparsed, errors: r.errors, qa_accuracy: r.qa_accuracy, abstention: r.abstention, by_type: r.by_type }])),
     stale_control: stale
       ? {

@@ -50,7 +50,7 @@ MCP 面等价工具：`memory_profile_declare`（`profile` 可带 `mechanisms`�
 `code-repo.profile.json` 声明 `subject: "code"`，`memory_query profile=code-repo` 读的不是 wiki 页面而是仓库符号图：
 
 ```bash
-# 索引/增量刷新一个仓库（TS/TSX/JS；按文件 sha256 增量，改动的文件重建符号与边）
+# 索引/增量刷新一个仓库（TS/TSX/JS/Python/Go；按文件 sha256 增量，改动的文件重建符号与边）
 yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 ```
 
@@ -60,14 +60,29 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 - 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
 - 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
 - 代码检索消融评测（A3）：`bench/code-memory-internal.json` 是内部仓库题集（RepoQA 风格 / bug localisation / internal 三类，18 条，ref 形如 `fd-memory/src/code-index.ts#parseCodeFile`）。用 `yongyi code-eval <dataset.json> --root <rootKey> [--embed] --out report.json` 在同一索引上跑 `keyword` / `keyword+graph` / `keyword+vector` / `keyword+vector+graph`，输出 hit@1、hit@k、recall@k、MRR、NDCG@k、平均 tokens，以及只保留正增益机制的 `gate`（没有 embed 边车时 vector 变体标记 unavailable，不冒充向量召回）。
-- 线上实测（2027-01-01，live root `u-chengsishi@finddata`，索引 fd-memory 221 文件 / 1531 符号 / 2992 边）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 因嵌入边车未运行标 unavailable。报告见 `bench/code-memory-live-report.json`。
+- 线上实测（2027-01-01，live root `u-chengsishi@finddata`，索引 fd-memory 221 文件 / 1531 符号 / 2992 边）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 因嵌入边车未运行标 unavailable。报告见 `bench/code-memory-live-report.json`。（该次 live 索引的 221 个 TS/TSX/JS 文件；Python/Go 解析在随后落地）。
+- 多语言解析（2027-01-01）：`src/code-index.ts` 用 `@ast-grep/lang-python@0.0.7` 与 `@ast-grep/lang-go@0.0.7` 动态注册 Python/Go，抽取 class/function/method/struct/interface/type 与 import/call/reference 边；Python 相对导入与 Go import 后缀路径可解析到仓库内文件。`src/test/code-memory.test.ts` 新增 polyglot 测试（4 文件，Python 2 / Go 2，验证 imports/contains/calls 边），7/7 通过（真实 PG，Mac 本地）。
 - 图检索的口径：graph 以**精确符号名 token**（或向量种子）锚定，只做实体锚定扩展，描述型查询不乱扩；问题明确问「谁调用/调用方」时提升 callers，普通标识符查询不挤掉符号本身。graph 作为独立 RRF 面参与融合，避免 100 个弱关键词候选把它淹没。
-- 仍未做：Python/Go 语法解析。
+
+
+### 领域配方真实文档评测 `yongyi domain-eval`
+
+`bench/domain-eval.json` 是从本机四份真实领域解决方案文档（investment-research / law-workbench / erp / content-production 的 solution instance）抽取的 `memory-domain-eval/1` 快照：每域带 `source_instance`、`source_path` 与源文件 `source_sha256`，收录该域真实页面的正文与领域元数据（domain/relation/audience），并配 3 条锚点题；共 4 域、12 题。
+
+```bash
+yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.json
+```
+
+评测在隔离临时 root 内声明对应配方、写入语料、调用 `recallWithProfile`，输出 hit@1 / hit@k / MRR / recall@k、admitted/excluded 与 `retrieval_face: "profile keyword recall (recallWithProfile)"`。当前结果（`bench/domain-eval-report.json`）：12/12 hit@1、MRR=1、recall@k=1。**口径限制**：这是「配方过滤 + 关键词面」的连续中文锚点题，不代表语义泛化或向量质量；semantic/vector 消融另见 LongMemEval preference 与 code-memory A3。
+
+### LongMemEval-S 偏好子集消融
+
+`scripts/longmemeval-qa.mjs` 增加 `--semantic`（需 `FD_MEMORY_SEMANTIC_URL` / `FD_MEMORY_SEMANTIC_KEY`，语义召回面为 LLM 查询扩展 + 重排）与 `--question-type <type>` 过滤；报告记录 `semantic`、`question_type_filter` 与 `retrieval_face`。用于在同一 LongMemEval-S `single-session-preference` 30 题上对照 keyword k=10 与 semantic k=10 的真实 QA 准确率（结果与限制见报告；两者都受同一 judge 口径约束）。
 
 ## 后续可加的机制（不属于当前已实现范围）
 
 `vector`、`graph`（`page_links` 共享实体一跳/两跳）、`temporal`（`as_of`）已登记并接入 `memory_query profile=`（`src/profile-recall.ts`，测试 `src/test/memory-mechanisms.test.ts`）。
 代码符号图索引（`src/code-index.ts`，ast-grep AST 抽 defines/contains/calls/references/imports）与 `code-repo` 召回（`src/code-recall.ts`，测试 `src/test/code-memory.test.ts`）已落地 A1。
-仍属后续：聚合/计数、衰减加权排序、Python/Go 语法解析——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
+仍属后续：聚合/计数、衰减加权排序——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
 
 五个急需领域（金融 / 法律 / ERP / 编程代码 / 自媒体）的现状盘点、方案设计与机制原语缺口见 `domain-memory-solutions.md`（Tide change `memory-knowledge-fabric-m3`）。

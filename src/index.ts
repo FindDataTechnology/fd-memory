@@ -14,6 +14,9 @@ import { validateMemoryProfile } from "./memory-profile.js";
 import { indexCodeRepo } from "./code-index.js";
 import { evaluateCodeRecall, loadCodeEvalDataset } from "./code-eval.js";
 import { profileEmbedFromEnv } from "./profile-recall.js";
+import { aggregateDomainReport, evaluateDomain, loadDomainEvalDataset } from "./domain-eval.js";
+import { createHash } from "node:crypto";
+import { join } from "node:path";
 
 function dataDir(): string {
   return process.env.FD_MEMORY_DATA || process.env.HOME + "/Library/Application Support/fd-memory";
@@ -51,6 +54,7 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]   index a repository's symbol graph (code-repo profiles)
   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]   code retrieval ablation
+  yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json]   four-domain recipe recall eval
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -309,6 +313,25 @@ if (cmd === "serve") {
   }
   const root = new StoreRoot(dataDir(), rootKey);
   const report = await evaluateCodeRecall(root, { repo: dataset.repo, cases: dataset.cases, k, budget, embed, asOf: argValue("--as-of") });
+  const outPath = argValue("--out");
+  if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
+  console.log(JSON.stringify(report, null, 1));
+} else if (cmd === "domain-eval") {
+  // Domain memory recipe evaluation (`memory-domain-eval/1`): ingest a
+  // provenance-pinned corpus snapshot, declare the shipped recipe in an
+  // isolated root and measure profile-filtered keyword recall metrics.
+  const file = process.argv[3];
+  if (!file) { console.error("usage: yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json]"); process.exit(2); }
+  const k = Number(argValue("--k") ?? 5) || 5;
+  const recipeDir = argValue("--recipe-dir") ?? join(process.cwd(), "docs", "memory-recipes");
+  const dataset = loadDomainEvalDataset(file);
+  const datasetSha = createHash("sha256").update(readFileSync(file)).digest("hex");
+  const domains = [];
+  for (const d of dataset.domains) {
+    const recipe = JSON.parse(readFileSync(join(recipeDir, `${d.profile}.profile.json`), "utf8"));
+    domains.push(await evaluateDomain(datasetSha, d, recipe, { k }));
+  }
+  const report = aggregateDomainReport(datasetSha, k, domains);
   const outPath = argValue("--out");
   if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 1));

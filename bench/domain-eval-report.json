@@ -1,0 +1,287 @@
+{
+  "schema": "memory-domain-eval-report/1",
+  "dataset_sha256": "9e1d69a68fdd9595655a0b3716e6ea53fe985f603400c8b5d197230223939398",
+  "k": 5,
+  "retrieval_face": "profile keyword recall (recallWithProfile)",
+  "domains": [
+    {
+      "profile": "finance-facts",
+      "domain": "finance",
+      "source_instance": "investment-research-solution",
+      "source_sha256": "1bab978bc2b1acd3322ff53012c7a1e824d49c05eaa87ac1a9d4ba37cfbef312",
+      "pages_ingested": 6,
+      "questions": 3,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "recall_at_k": 1,
+      "cases": [
+        {
+          "query": "按商业问题列出信息源、指标口径",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "GTA 上市公司财务面板",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "单店金额/比率只能由三个计算器产出",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "profile": "legal-dossier",
+      "domain": "legal",
+      "source_instance": "law-workbench-solution",
+      "source_sha256": "7e6961915abf6c301dd1647a0927f3dd81506c652760af35f23fcfc8e27d1e6a",
+      "pages_ingested": 6,
+      "questions": 3,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "recall_at_k": 1,
+      "cases": [
+        {
+          "query": "按事项归集材料、审查运行与技能",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/summary.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "OOXML 文件级修订稿导出",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "引用前须人工复核",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "profile": "erp-ops",
+      "domain": "erp",
+      "source_instance": "erp-solution",
+      "source_sha256": "9cd934f5ecb0d7f7c678d5631aa238a4ea0ed60a5c4fb21218f3c49654b9464c",
+      "pages_ingested": 6,
+      "questions": 3,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "recall_at_k": 1,
+      "cases": [
+        {
+          "query": "复式记账与科目余额查询",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/summary.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "acme 租户科目余额",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "三方对账差异输出尚无独立测试样本",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "profile": "content-preference",
+      "domain": "content",
+      "source_instance": "content-production-solution",
+      "source_sha256": "b98c55ebaa0220beb5b8b8c4f5f529b564644b8d4bc889b4129fd8a8f6074ed3",
+      "pages_ingested": 7,
+      "questions": 3,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "recall_at_k": 1,
+      "cases": [
+        {
+          "query": "所有对外物料绑定品牌资产 id@version",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/summary.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "无证据不立题",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "审片结论只能经 decide_event",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        }
+      ]
+    }
+  ],
+  "aggregate": {
+    "questions": 12,
+    "hit_at_1": 1,
+    "hit_at_k": 1,
+    "mrr": 1,
+    "recall_at_k": 1
+  }
+}
