@@ -1,0 +1,23 @@
+schema: acceptance/1
+change: memory-domain-verifiers-write-path
+criteria:
+  - id: gate-unit-semantics
+    given: 已 build 的 dist/domain-write-gate.js
+    when: 以四域 pass 输入、enforce fail 输入、record fail 输入、畸形输入调用 evaluateDomainWriteGate
+    then: pass 返回 ok record(passed=true)；enforce fail 返回 domain_verification_failed(422) 且 record.passed=false 带 findings；record fail 返回 ok record(passed=false)；畸形/未知 domain/mode 返回对应错误码且不放行
+    verify: node --test dist/test/domain-write-gate.test.js
+  - id: mcp-write-boundary
+    given: 真实 TokenStore/StoreRoot/buildTools 的 memory_write_page
+    when: 传 enforce 失败 verification、传通过 verification、传 record 失败 verification、传未知 domain、不传 verification
+    then: 失败 isError:true 且不产生新页；通过落页且 frontmatter.domain_verification.passed=true；record 落页且 passed=false；未知 domain 拒绝；不传时响应无 domain_verification 字段
+    verify: node --test dist/test/domain-write-gate.test.js
+  - id: http-write-boundary
+    given: 真实 Service + HTTP server + platform token 的 POST /pages/write
+    when: 传 enforce 失败/通过/record 失败/未知 domain 的 verification
+    then: 失败 422 且 readPageByRel 为空；通过 201 且页面 frontmatter 记录 passed=true；record 201 且记录 passed=false/decision=deny；未知 domain 400 不落页
+    verify: node --test dist/test/domain-write-gate.test.js
+  - id: docs-sync
+    given: docs/memory-recipes/domain-verifiers.md 写路径接入章节
+    when: 对照 src/domain-write-gate.ts、http.ts、mcp.ts 与测试
+    then: 语义表、记录 schema、错误码与实现一致；边界条目不再声称未接入生产写路径
+    verify: 人工对照 + npm run build
