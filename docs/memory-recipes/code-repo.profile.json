@@ -7,5 +7,5 @@
   "retention": { "kind": "decay", "halfLifeDays": 90, "floor": 0.1 },
   "recallRelations": ["definition", "reference", "call", "import", "decision", "gotcha", "convention"],
   "visibility": ["team"],
-  "mechanisms": ["keyword", "vector", "graph"]
+  "mechanisms": ["keyword", "vector", "graph", "temporal"]
 }

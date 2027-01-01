@@ -208,3 +208,17 @@ bindings:
       mechanism/applied_mechanisms/vector/graph, and returns a token-budgeted repo-map view (budget 30 → truncated=true,
       used_tokens ≤ budget_tokens). With the embedder disabled the vector-declaring code profile returns the named error
       vector_unavailable (no silent keyword fallback). A keyword+graph code profile works synchronously without an embedder.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
+    scenario: A2
+    tests:
+      - "src/test/code-memory.test.ts::a code profile surfaces symbol-attached knowledge pages and as_of brings back the superseded conclusion"
+    evidenceMode: real
+    note: >-
+      A wiki page opts into the code graph with metadata.code_refs = ["demo/src/retry.ts#computeBackoff"]
+      (domain=code, audience=team). With mechanisms keyword|graph|temporal, memory_query profile=code-repo-kt
+      returns the symbol plus the attached knowledge page (kind=knowledge, via relation=knowledge, code_refs
+      preserved in metadata); today only the revision (backoff-new) is alive after supersedes=[backoff-old];
+      with as_of before the revision the old conclusion (backoff-old) comes back carrying
+      superseded_by=default/notes/backoff-new.md and applied_mechanisms includes temporal / temporal.as_of;
+      a page with the same code_ref but domain=research is excluded by the profile's domain.

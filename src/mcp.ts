@@ -541,7 +541,11 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             }
             const repoArg = typeof args.repo === "string" && args.repo.trim() ? args.repo.trim() : null;
             const budget = typeof args.budget === "number" && Number.isFinite(args.budget) ? args.budget : 2000;
-            return codeRecall({ root, query: String(args.q), limit: cap, mechanisms: [...mech], repo: repoArg, embed, budget }).then((out) => text({
+            return codeRecall({
+              root, query: String(args.q), limit: cap, mechanisms: [...mech], repo: repoArg, embed, budget,
+              profileDomain: profile.domain, profileVisibility: profile.visibility,
+              ...(a.asOf ? { asOf: a.asOf } : {}),
+            }).then((out) => text({
               results: out.hits,
               total: out.hits.length,
               candidates: out.candidates,
@@ -550,10 +554,14 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
               applied_mechanisms: out.applied_mechanisms,
               ...(out.vector ? { vector: out.vector } : {}),
               ...(out.graph ? { graph: out.graph } : {}),
+              ...(out.temporal ? { temporal: out.temporal } : {}),
+              knowledge_pages: out.knowledge_pages ?? 0,
               code: {
                 keyword: out.keyword,
                 ...(out.vector ? { vector: out.vector } : {}),
                 ...(out.graph ? { graph: out.graph } : {}),
+                ...(out.temporal ? { temporal: out.temporal } : {}),
+                knowledge_pages: out.knowledge_pages ?? 0,
                 budget_tokens: out.budget_tokens,
                 used_tokens: out.used_tokens,
                 repos: out.repos,

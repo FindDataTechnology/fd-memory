@@ -24,6 +24,11 @@ export interface CodeRecallArgs {
   /** token budget for the repo-map view (default 2000) */
   budget?: number;
   now?: Date;
+  /** domain / visibility of the calling profile, used to admit knowledge pages */
+  profileDomain?: string;
+  profileVisibility?: string[];
+  /** bitemporal read for symbol-attached knowledge pages */
+  asOf?: string;
 }
 
 export interface CodeKeywordInfo {
@@ -66,6 +71,11 @@ export interface CodeHit {
   score: number;
   sources: string[];
   via?: CodeVia[];
+  /** knowledge pages attached to a symbol (kind=decision/gotcha/convention/…) */
+  project?: string;
+  page_type?: string;
+  metadata?: Record<string, unknown>;
+  superseded_by?: string | null;
 }
 
 export interface CodeRecallOutcome {
@@ -80,6 +90,8 @@ export interface CodeRecallOutcome {
   keyword: CodeKeywordInfo;
   vector?: CodeVectorInfo;
   graph?: CodeGraphInfo;
+  temporal?: { as_of: string };
+  knowledge_pages?: number;
   budget_tokens: number;
   used_tokens: number;
   repos: string[];
@@ -101,8 +113,8 @@ export function codeQueryTokens(query: string): string[] {
 }
 
 /** Estimate the repo-map token cost of one hit (whitespace-free char/4 heuristic). */
-export function codeHitTokens(hit: Pick<CodeHit, "signature" | "name" | "path">): number {
-  return Math.max(4, Math.ceil((hit.signature.length + hit.name.length + hit.path.length + 8) / 4));
+export function codeHitTokens(hit: Pick<CodeHit, "signature" | "name" | "path" | "snippet">): number {
+  return Math.max(4, Math.ceil((hit.signature.length + hit.name.length + hit.path.length + Math.min(hit.snippet.length, 400) + 8) / 4));
 }
 
 export function codeRef(repo: string, symId: string): string {
@@ -319,6 +331,83 @@ export function listIndexedRepos(root: StoreRoot): Array<{ repo: string; files: 
   return rows.map((r) => ({ repo: String(r.repo), files: Number(r.files), symbols: Number(r.symbols), edges: Number(r.edges) }));
 }
 
+interface KnowledgeRow {
+  path: string;
+  title: string;
+  snippet: string;
+  project: string;
+  type: string;
+  metadata?: string | Record<string, unknown> | null;
+  superseded_by?: string | null;
+  superseded_at?: string | null;
+}
+
+function parseMetaObject(raw: unknown): Record<string, unknown> {
+  if (!raw) return {};
+  if (typeof raw === "object") return raw as Record<string, unknown>;
+  if (typeof raw === "string") {
+    try {
+      const v = JSON.parse(raw);
+      return v && typeof v === "object" ? (v as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  }
+  return {};
+}
+
+/**
+ * Knowledge pages attached to symbols (decision / gotcha / convention): a wiki
+ * page opts in by carrying metadata.code_refs = ["<repo>/<sym_id>", …].
+ * Loaded through pagesByPaths so alive / supersede / as_of semantics apply —
+ * at an as_of instant the old conclusion is returned (with superseded_by),
+ * today only the revision is.
+ */
+function knowledgePagesFor(
+  root: StoreRoot,
+  repo: string,
+  symbolIds: string[],
+  args: { asOf?: string; visibility?: string[]; domain?: string },
+): Array<{ row: KnowledgeRow; viaSym: string; ref: string; meta: Record<string, unknown> }> {
+  if (symbolIds.length === 0) return [];
+  const wanted = new Map(symbolIds.map((id) => [codeRef(repo, id), id]));
+  let rows: Array<{ path: string; metadata?: string }> = [];
+  try {
+    rows = root.db.db.prepare("SELECT path, metadata FROM pages WHERE metadata LIKE '%\"code_refs\"%' LIMIT 1000").all() as unknown as Array<{ path: string; metadata?: string }>;
+  } catch {
+    rows = [];
+  }
+  const matchRef = new Map<string, string>();
+  for (const r of rows) {
+    const meta = parseMetaObject(r.metadata);
+    const refs = Array.isArray(meta.code_refs) ? meta.code_refs.map(String) : [];
+    const hit = refs.find((x) => wanted.has(x));
+    if (!hit) continue;
+    if (args.domain && typeof meta.domain === "string" && meta.domain !== args.domain) continue;
+    if (args.visibility && args.visibility.length > 0) {
+      const audience = typeof meta.audience === "string" ? meta.audience : "";
+      if (audience && !args.visibility.includes(audience)) continue;
+    }
+    matchRef.set(String(r.path), wanted.get(hit)!);
+  }
+  if (matchRef.size === 0) return [];
+  let pages: KnowledgeRow[] = [];
+  try {
+    pages = root.db.pagesByPaths([...matchRef.keys()], args.asOf ? { asOf: args.asOf } : undefined) as unknown as KnowledgeRow[];
+  } catch {
+    pages = [];
+  }
+  const out: Array<{ row: KnowledgeRow; viaSym: string; ref: string; meta: Record<string, unknown> }> = [];
+  for (const p of pages) {
+    const meta = parseMetaObject(p.metadata);
+    const refs = Array.isArray(meta.code_refs) ? meta.code_refs.map(String) : [];
+    const linked = refs.find((x) => wanted.has(x));
+    if (!linked) continue;
+    out.push({ row: p, viaSym: wanted.get(linked)!, ref: linked, meta });
+  }
+  return out;
+}
+
 /**
  * Recall over the code symbol graph under a code profile's mechanisms.
  */
@@ -339,6 +428,7 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
   const keywordInfo: CodeKeywordInfo = { tokens, candidates: 0 };
   let vectorInfo: CodeVectorInfo | undefined;
   let graphInfo: CodeGraphInfo | undefined;
+  let knowledgeCount = 0;
   let repoOrder = 0;
 
   for (const repo of repos) {
@@ -373,6 +463,47 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
     const ordered = [...fused.entries()].sort(
       (a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]),
     );
+
+    // Symbol-attached knowledge pages (A2): only when graph is enabled; the
+    // page inherits a fraction of its best seed's score and carries via=knowledge.
+    if (useGraph && ordered.length > 0) {
+      const bestScore = ordered[0][1].score;
+      const linked = knowledgePagesFor(root, repo, ordered.map(([id]) => id), {
+        asOf: args.asOf,
+        visibility: args.profileVisibility,
+        domain: args.profileDomain,
+      });
+      linked.forEach((k, i) => {
+        const p = k.row;
+        const meta = k.meta;
+        const title = String(p.title ?? p.path);
+        knowledgeCount++;
+        allHits.push({
+          repoOrder,
+          index: ordered.length + i,
+          hit: {
+            ref: `page:${p.path}`,
+            repo,
+            path: p.path,
+            name: title,
+            kind: "knowledge",
+            parent: k.ref,
+            start_line: 0,
+            end_line: 0,
+            signature: `${String(meta.relation ?? p.type ?? "knowledge")}: ${title}`,
+            snippet: String(p.snippet ?? "").length > 400 ? String(p.snippet).slice(0, 400) + "…" : String(p.snippet ?? ""),
+            score: Math.round(bestScore * 0.8 * 1e6) / 1e6,
+            sources: ["graph"],
+            via: [{ from: k.ref, relation: "knowledge", hop: 1 }],
+            project: String(p.project ?? ""),
+            page_type: String(p.type ?? ""),
+            metadata: meta,
+            ...(p.superseded_by ? { superseded_by: String(p.superseded_by) } : {}),
+          },
+        });
+      });
+    }
+
     ordered.forEach(([id, f], i) => {
       const order: string[] = ["keyword", "vector", "graph"];
       const sources = order.filter((s) => f.sources.has(s));
@@ -423,6 +554,8 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
   if (keywordInfo.candidates > 0 || !useVector) applied.push("keyword");
   if (vectorInfo) applied.push("vector");
   if (graphInfo) applied.push("graph");
+  const useTemporal = mech.includes("temporal") && Boolean(args.asOf);
+  if (useTemporal) applied.push("temporal");
 
   return {
     hits: picked,
@@ -433,6 +566,8 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
     keyword: keywordInfo,
     ...(vectorInfo ? { vector: vectorInfo } : {}),
     ...(graphInfo ? { graph: graphInfo } : {}),
+    ...(useTemporal ? { temporal: { as_of: String(args.asOf) } } : {}),
+    knowledge_pages: knowledgeCount,
     budget_tokens: budget,
     used_tokens: used,
     repos,

@@ -25,7 +25,7 @@
 | `content-preference.profile.json` | content | decay 120d / floor 0.15 | keyword + semantic | 内容口味：措辞改写大，偏好漂移慢 |
 | `research-snapshot.profile.json` | research | window 30d | keyword | 投研时点快照与修订史 |
 | `legal-dossier.profile.json` | legal | permanent | keyword | 法律判例/条款永久留存 |
-| `code-repo.profile.json` | code（`subject: "code"`） | decay 90d / floor 0.1 | keyword + vector + graph | 仓库符号图（`yongyi code-index` 派生）+ 代码向量 + 调用/引用图 |
+| `code-repo.profile.json` | code（`subject: "code"`） | decay 90d / floor 0.1 | keyword + vector + graph + temporal | 仓库符号图（`yongyi code-index` 派生）+ 代码向量 + 调用/引用图 + 知识页双时态 |
 
 ## 使用
 
@@ -56,7 +56,8 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 - 带 `--embed` 时（或通过 MCP 服务配置 `FD_MEMORY_DISTILLER_URL`）把每个符号的 `name + signature + snippet` 嵌入并写入既有 `page_vectors`，键为 `code:<repo>@<sym_id>`。
 - `memory_query { q, profile: "code-repo", repo?: <name>, budget?: 2000 }`：keyword（标识符/路径/签名/片段）∪ vector（余弦 ≥ 0.2 的种子）→ graph 沿 `code_edges` 扩 1–2 跳（callers/callees 分开计数）→ RRF 融合 → token 预算内输出 repo-map 视图（`ref`、`path`、`start_line/end_line`、`signature`、`snippet`、`sources`、`via`）。
 - 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
-- 仍未做：知识页（decision/gotcha/convention）挂到符号节点、代码检索消融评测（见 `domain-memory-solutions.md` 与 change `memory-knowledge-fabric-m3` 的 A2/A3）。
+- 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
+- 仍未做：代码检索消融评测（见 `domain-memory-solutions.md` 与 change `memory-knowledge-fabric-m3` 的 A3）；Python/Go 语法解析。
 
 ## 后续可加的机制（不属于当前已实现范围）
 

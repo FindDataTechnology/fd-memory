@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
 import { StoreRoot } from "../store.js";
+import { newPage } from "../okf.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
 import { validateMemoryProfile } from "../memory-profile.js";
@@ -234,7 +235,7 @@ test("memory_query profile=code-repo-kg recalls through the symbol graph and hon
       assert.equal(body.code.unindexed, false);
 
       // Token budget: a tiny budget admits fewer hits and marks the view truncated.
-      const tight = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", limit: 10, budget: 30 }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      const tight = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", limit: 10, budget: 200 }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
       assert.equal(tight.isError === true, false, tight.content?.[0]?.text);
       const tb = JSON.parse(tight.content[0].text) as { results: unknown[]; truncated: boolean; code: { budget_tokens: number; used_tokens: number } };
       assert.equal(tb.truncated, true);
@@ -260,7 +261,7 @@ test("the shipped code-repo recipe recalls a zero-overlap paraphrase via code ve
   const v = validateMemoryProfile(recipe);
   assert.equal(v.ok, true, JSON.stringify(v));
   assert.equal((recipe as { subject?: string }).subject, "code");
-  assert.deepEqual(recipe.mechanisms, ["keyword", "vector", "graph"]);
+  assert.deepEqual(recipe.mechanisms, ["keyword", "vector", "graph", "temporal"]);
 
   // Scripted embed sidecar: concept axes, no lexical overlap with the query.
   const embedOf = (text: string): number[] => {
@@ -367,6 +368,76 @@ test("code-index CLI indexes a repo and skips it on the second run", () => {
       root.db.close();
     } catch { /* best-effort */ }
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("a code profile surfaces symbol-attached knowledge pages and as_of brings back the superseded conclusion", async () => {
+  const repoDir = makeRepo();
+  try {
+    await withRoot(async (root, scope) => {
+      await indexCodeRepo(root, repoDir, { repo: "demo", now: new Date("2027-01-01T00:00:00Z") });
+      root.ensureProject("default");
+      const oldAt = new Date(Date.now() - 3_600_000).toISOString();
+      const asOf = new Date(Date.now() - 600_000).toISOString();
+      const meta = {
+        domain: "code",
+        relation: "decision",
+        audience: "team",
+        code_refs: ["demo/src/retry.ts#computeBackoff"],
+      };
+      root.writePage("default", "notes", "backoff-old", newPage("note", "退避上限（旧）", "决策：退避上限 30 秒。", {
+        generated: { by: "process:fd-memory/0.1", at: oldAt },
+        metadata: meta,
+      }));
+      root.writePage("default", "notes", "backoff-new", newPage("note", "退避上限（新）", "决策：退避上限改为 60 秒。", {
+        metadata: meta,
+        supersedes: ["backoff-old"],
+      }));
+      // Same code_ref but another domain — excluded by the code profile's domain.
+      root.writePage("default", "notes", "other-domain-code", newPage("note", "外域备注", "别的领域的记录", {
+        metadata: { domain: "research", relation: "decision", audience: "team", code_refs: ["demo/src/retry.ts#computeBackoff"] },
+      }));
+
+      const tools = buildTools(scope, root, { allows: () => true });
+      const memQuery = tools.find((t) => t.name === "memory_query")!;
+      declare(tools, {
+        schema: "memory-profile/1",
+        name: "code-repo-kt",
+        domain: "code",
+        subject: "code",
+        retention: { kind: "decay", halfLifeDays: 90, floor: 0.1 },
+        recallRelations: ["definition", "decision"],
+        visibility: ["team"],
+        mechanisms: ["keyword", "graph", "temporal"],
+      });
+
+      type Body = {
+        results: Array<{ kind: string; name: string; path: string; ref: string; metadata?: Record<string, unknown>; superseded_by?: string }>;
+        applied_mechanisms: string[];
+        knowledge_pages: number;
+        temporal?: { as_of: string };
+      };
+      const today = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kt", limit: 10 }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      assert.equal(today.isError === true, false, today.content?.[0]?.text);
+      const t = JSON.parse(today.content[0].text) as Body;
+      const knowledgeToday = t.results.filter((r) => r.kind === "knowledge");
+      assert.deepEqual(knowledgeToday.map((r) => r.path), ["default/notes/backoff-new.md"], "today only the revised conclusion is alive");
+      assert.equal((knowledgeToday[0].metadata?.code_refs as string[] | undefined)?.[0], "demo/src/retry.ts#computeBackoff");
+      assert.equal(t.knowledge_pages, 1);
+      assert.ok(!t.applied_mechanisms.includes("temporal"), "temporal only applies when as_of is given");
+
+      const past = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kt", limit: 10, as_of: asOf }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      assert.equal(past.isError === true, false, past.content?.[0]?.text);
+      const p = JSON.parse(past.content[0].text) as Body;
+      const knowledgePast = p.results.filter((r) => r.kind === "knowledge");
+      assert.deepEqual(knowledgePast.map((r) => r.path), ["default/notes/backoff-old.md"], "as_of returns the conclusion that was in force then");
+      assert.equal(knowledgePast[0].superseded_by, "default/notes/backoff-new.md");
+      assert.equal(p.knowledge_pages, 1);
+      assert.ok(p.applied_mechanisms.includes("temporal"));
+      assert.equal(p.temporal?.as_of, asOf);
+    });
+  } finally {
     rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
