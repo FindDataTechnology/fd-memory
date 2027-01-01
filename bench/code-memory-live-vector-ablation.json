@@ -1,0 +1,86 @@
+{
+  "schema": "code-memory-live-vector-ablation/1",
+  "date": "2027-01-01",
+  "root": "u-chengsishi@finddata",
+  "repo": "fd-memory",
+  "dataset": "bench/code-memory-internal.json",
+  "cases": 18,
+  "k": 10,
+  "budget": 2000,
+  "index": {
+    "files": 245,
+    "languages": {
+      "typescript": 186,
+      "javascript": 37,
+      "python": 22
+    },
+    "symbols": 1885,
+    "edges": 8430,
+    "vectors": 1885,
+    "vector_model": "jinaai/jina-embeddings-v2-base-code",
+    "vector_dim": 768
+  },
+  "embedding": {
+    "provider": "local fastembed 0.10.1 TextEmbedding (ONNX CPU, HF mirror)",
+    "model": "jinaai/jina-embeddings-v2-base-code",
+    "production_gateway": "unavailable: /v1/models has 21 models with no embedding model; Qwen/Qwen3-Embedding-8B returns 404 model_not_found"
+  },
+  "report": "bench/code-memory-live-vector-report.json",
+  "variants": [
+    {
+      "variant": "keyword",
+      "available": true,
+      "hit1": 0.4444,
+      "hit_k": 0.7778,
+      "recall": 0.7778,
+      "mrr": 0.5556,
+      "ndcg": 0.6097,
+      "avg_tokens": 1059.4
+    },
+    {
+      "variant": "keyword+graph",
+      "available": true,
+      "hit1": 0.4444,
+      "hit_k": 0.8333,
+      "recall": 0.8333,
+      "mrr": 0.5635,
+      "ndcg": 0.6282,
+      "avg_tokens": 1057.7
+    },
+    {
+      "variant": "keyword+vector",
+      "available": true,
+      "hit1": 0.6667,
+      "hit_k": 0.9444,
+      "recall": 0.9444,
+      "mrr": 0.7524,
+      "ndcg": 0.7983,
+      "avg_tokens": 1068.6
+    },
+    {
+      "variant": "keyword+vector+graph",
+      "available": true,
+      "hit1": 0.6667,
+      "hit_k": 0.9444,
+      "recall": 0.9444,
+      "mrr": 0.7524,
+      "ndcg": 0.7983,
+      "avg_tokens": 1072.2
+    }
+  ],
+  "gate": {
+    "baseline": "keyword",
+    "kept_mechanisms": [
+      "keyword",
+      "graph",
+      "vector"
+    ],
+    "dropped_mechanisms": [],
+    "reason": "graph +0.074 (ndcg+recall); vector +0.355 (ndcg+recall)"
+  },
+  "notes": [
+    "Real dense vectors over the live root with a code-specialized embedding model, not the production gateway lane.",
+    "page_vectors is derived data; the 1885 local-model rows were removed after evaluation so the live store stays aligned with FD_MEMORY_EMBED=off and does not lock the store to a transient model.",
+    "keyword+vector+graph equals keyword+vector on this 18-case set (vector subsumes the graph gain here); the gate still keeps both because each individually beats keyword."
+  ]
+}

@@ -251,7 +251,14 @@ bindings:
       NDCG 0.657; gate kept keyword+graph (NDCG +0.075); vector variants unavailable (embed sidecar off); reports
       committed at bench/code-memory-live-report.json and bench/code-memory-internal-report.json. Related suite:
       25/25 tests pass on Mac against real PG (memory-recipes, memory-mechanisms, memory-profiles, code-memory,
-      code-eval); live com.finddata.yongyi-server restarted on the new build and /healthz ok.
+      code-eval); live com.finddata.yongyi-server restarted on the new build and /healthz ok. 2027-01-01 follow-up:
+      full live reindex (245 files: TS 186 / JS 37 / Python 22; 1885 symbols; 8430 edges) and a real dense-vector
+      ablation using local fastembed 0.10.1 Jina code model (jinaai/jina-embeddings-v2-base-code, 768d,
+      1885/1885 symbol vectors): keyword NDCG@10 0.610 / hit@10 0.778 → keyword+vector NDCG@10 0.798 /
+      hit@10 0.944 (+0.355 gate); keyword+vector+graph identical to keyword+vector; gate keeps keyword+graph+vector.
+      This is a local code-specialized embedding, not the production gateway (which still has no embedding model:
+      Qwen/Qwen3-Embedding-8B 404 model_not_found); local vectors were removed after evaluation. Reports:
+      bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
     scenario: A1

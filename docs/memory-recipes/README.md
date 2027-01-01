@@ -60,7 +60,17 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 - 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
 - 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
 - 代码检索消融评测（A3）：`bench/code-memory-internal.json` 是内部仓库题集（RepoQA 风格 / bug localisation / internal 三类，18 条，ref 形如 `fd-memory/src/code-index.ts#parseCodeFile`）。用 `yongyi code-eval <dataset.json> --root <rootKey> [--embed] --out report.json` 在同一索引上跑 `keyword` / `keyword+graph` / `keyword+vector` / `keyword+vector+graph`，输出 hit@1、hit@k、recall@k、MRR、NDCG@k、平均 tokens，以及只保留正增益机制的 `gate`（没有 embed 边车时 vector 变体标记 unavailable，不冒充向量召回）。
-- 线上实测（2027-01-01，live root `u-chengsishi@finddata`，索引 fd-memory 221 文件 / 1531 符号 / 2992 边）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 因嵌入边车未运行标 unavailable。报告见 `bench/code-memory-live-report.json`。（该次 live 索引的 221 个 TS/TSX/JS 文件；Python/Go 解析在随后落地）。
+- 线上实测（2027-01-01 早段，live root `u-chengsishi@finddata`，旧索引 221 文件 / 1531 符号 / 2992 边，无 embed）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 标 unavailable。历史基线报告 `bench/code-memory-live-report.json`。
+- **线上真实向量消融（2027-01-01 完成）**：重新全量索引 live root `u-chengsishi@finddata` 的 fd-memory（245 文件：TS 186 / JS 37 / Python 22；1885 符号 / 8430 边），用本机 code 专用嵌入模型 `jinaai/jina-embeddings-v2-base-code`（fastembed 0.10.1 ONNX CPU，768 维）为 1885/1885 符号写入真实 `page_vectors`，跑同一 18 题集（k=10，budget=2000）：
+
+| 变体 | hit@1 | hit@10 | recall@10 | MRR | NDCG@10 | 平均 tokens |
+|---|---:|---:|---:|---:|---:|---:|
+| keyword | 0.444 | 0.778 | 0.778 | 0.556 | 0.610 | 1059 |
+| keyword+graph | 0.444 | 0.833 | 0.833 | 0.563 | 0.628 | 1058 |
+| keyword+vector | 0.667 | 0.944 | 0.944 | 0.752 | 0.798 | 1069 |
+| keyword+vector+graph | 0.667 | 0.944 | 0.944 | 0.752 | 0.798 | 1072 |
+
+  `gate`：`graph +0.074`、`vector +0.355`（相对 keyword 的 NDCG+recall），保留 `keyword+graph+vector`；`vector+graph` 与 `vector` 相同（本数据集上向量已覆盖图的增量，融合不叠加）。**口径**：这是真实 dense vector 消融，但嵌入来自本机 Jina code 模型而非生产网关——生产网关 `/v1/models` 21 个模型仍无 embedding，`Qwen/Qwen3-Embedding-8B` 返回 404 `model_not_found`；`page_vectors` 为派生数据，评测后已清回，生产配置仍为 `FD_MEMORY_EMBED=off`。报告：`bench/code-memory-live-vector-report.json`、汇总 `bench/code-memory-live-vector-ablation.json`。
 - 多语言解析（2027-01-01）：`src/code-index.ts` 用 `@ast-grep/lang-python@0.0.7` 与 `@ast-grep/lang-go@0.0.7` 动态注册 Python/Go，抽取 class/function/method/struct/interface/type 与 import/call/reference 边；Python 相对导入与 Go import 后缀路径可解析到仓库内文件。`src/test/code-memory.test.ts` 新增 polyglot 测试（4 文件，Python 2 / Go 2，验证 imports/contains/calls 边），7/7 通过（真实 PG，Mac 本地）。
 - 图检索的口径：graph 以**精确符号名 token**（或向量种子）锚定，只做实体锚定扩展，描述型查询不乱扩；问题明确问「谁调用/调用方」时提升 callers，普通标识符查询不挤掉符号本身。graph 作为独立 RRF 面参与融合，避免 100 个弱关键词候选把它淹没。
 
