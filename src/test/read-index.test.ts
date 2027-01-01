@@ -27,8 +27,20 @@ import { rootDbFor, hasPg } from "./pg-helpers.js";
 // PG 版计划探针：EXPLAIN (FORMAT TEXT) 不接受 $n 占位符，调用方把字面量
 // 直接写进 SQL（SQLite 时代的 params 形参因此删掉）。
 function plan(db: RootDb, sql: string): string {
-  const rows = db.db.prepare(`EXPLAIN (FORMAT TEXT) ${sql}`).all() as Array<Record<string, unknown>>;
-  return rows.map((r) => String(Object.values(r)[0] ?? "")).join("\n");
+  // All test files share the same memory schema and run concurrently on CI;
+  // table stats include other roots, so the planner can overestimate how many
+  // rows match project+type and fall back to pages_project + Sort when it
+  // assumes random I/O is expensive. The fleet runs on SSD-backed PG, where
+  // random_page_cost is ~1; probe with that same cost model so this test pins
+  // "the covering index is usable and chosen over a Seq Scan" instead of the
+  // planner's guess on a busy shared stats snapshot.
+  db.db.exec("SET random_page_cost = 1.1");
+  try {
+    const rows = db.db.prepare(`EXPLAIN (FORMAT TEXT) ${sql}`).all() as Array<Record<string, unknown>>;
+    return rows.map((r) => String(Object.values(r)[0] ?? "")).join("\n");
+  } finally {
+    db.db.exec("RESET random_page_cost");
+  }
 }
 
 // PG 计划里读面必须落在 pages_proj_type_updated（Index Scan 或 Bitmap Index

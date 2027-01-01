@@ -56,12 +56,14 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 
 - 索引落三张表：`code_files`（路径/sha/语言/相对导入）、`code_symbols`（file/class/function/method/interface/type/enum，签名、片段、callee、refs）、`code_edges`（`defines`、`contains`、`imports`、`calls`、`references`）。结构性符号图是随 commit 刷新的派生快照，不进衰减。
 - 带 `--embed` 时（或通过 MCP 服务配置 `FD_MEMORY_DISTILLER_URL`）把每个符号的 `name + signature + snippet` 嵌入并写入既有 `page_vectors`，键为 `code:<repo>@<sym_id>`。
-- `memory_query { q, profile: "code-repo", repo?: <name>, budget?: 2000 }`：keyword（标识符/路径/签名/片段）∪ vector（余弦 ≥ 0.2 的种子）→ graph 沿 `code_edges` 扩 1–2 跳（callers/callees 分开计数）→ RRF 融合 → token 预算内输出 repo-map 视图（`ref`、`path`、`start_line/end_line`、`signature`、`snippet`、`sources`、`via`）。
+- 换嵌入模型或全量回填时带 `--reembed`：忽略文件 sha 增量跳过，把该 repo 当前全部符号重新嵌入；全批预计算成功后才删除并重写 `code:<repo>@%` 旧向量（任一批失败保留旧向量并报 `vectorError`；store 里其他前缀的向量模型不同会抛 `CodeVectorModelConflictError` / `code_vector_model_conflict`，同样不删旧向量）。`--reembed` 单独出现即开启 embedding。迁移步骤、冲突与回滚见 [`code-embed-migration.md`](./code-embed-migration.md)。
+- `memory_query { q, profile: "code-repo", repo?: <name>, budget?: 2000 }`：keyword（标识符/路径/签名/片段）∪ vector（余弦 ≥ 0.2 的种子）→ graph 默认走 ego 图排序（`rankEgoGraph`：双向遍历、边权 × 每跳 decay、最多 3 跳、环只计一次；callers/callees 分开计数）→ RRF 融合 → token 预算内输出 repo-map 视图（`ref`、`path`、`start_line/end_line`、`signature`、`snippet`、`sources`、`via`）。
+- 代码 ego 图排序（2027-01-01）：默认 `graphRanking: "ego"` 从融合结果 top 5 的 keyword/vector 命中起跳，按边权（calls 1.0 > references 0.6 > imports 0.5 > contains 0.4 > defines 0.3 > 未知 0.2）× 每跳 decay 0.5 传播，最多 3 跳（不要求精确符号名，描述型查询也能沿调用链命中 2 跳邻居）；`graphRanking: "legacy"` 保留旧的精确符号名/向量种子 1–2 跳 `graphExpand` 作为回切。上面评测报告里的 graph 数字是 legacy 口径，默认切 ego 后尚未重跑评测；算法参数与测试判据见 [`code-ego-graph-ranking.md`](./code-ego-graph-ranking.md)。
 - 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
 - 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
 - 代码检索消融评测（A3）：`bench/code-memory-internal.json` 是内部仓库题集（RepoQA 风格 / bug localisation / internal 三类，18 条，ref 形如 `fd-memory/src/code-index.ts#parseCodeFile`）。用 `yongyi code-eval <dataset.json> --root <rootKey> [--embed] --out report.json` 在同一索引上跑 `keyword` / `keyword+graph` / `keyword+vector` / `keyword+vector+graph`，输出 hit@1、hit@k、recall@k、MRR、NDCG@k、平均 tokens，以及只保留正增益机制的 `gate`（没有 embed 边车时 vector 变体标记 unavailable，不冒充向量召回）。
-- 线上实测（2027-01-01 早段，live root `u-chengsishi@finddata`，旧索引 221 文件 / 1531 符号 / 2992 边，无 embed）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 标 unavailable。历史基线报告 `bench/code-memory-live-report.json`。
-- **线上真实向量消融（2027-01-01 完成）**：重新全量索引 live root `u-chengsishi@finddata` 的 fd-memory（245 文件：TS 186 / JS 37 / Python 22；1885 符号 / 8430 边），用本机 code 专用嵌入模型 `jinaai/jina-embeddings-v2-base-code`（fastembed 0.10.1 ONNX CPU，768 维）为 1885/1885 符号写入真实 `page_vectors`，跑同一 18 题集（k=10，budget=2000）：
+- 线上实测（2027-01-01 早段，live root `<live-root>`，旧索引 221 文件 / 1531 符号 / 2992 边，无 embed）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 标 unavailable。历史基线报告 `bench/code-memory-live-report.json`。
+- **线上真实向量消融（2027-01-01 完成）**：重新全量索引 live root `<live-root>` 的 fd-memory（245 文件：TS 186 / JS 37 / Python 22；1885 符号 / 8430 边），用本机 code 专用嵌入模型 `jinaai/jina-embeddings-v2-base-code`（fastembed 0.10.1 ONNX CPU，768 维）为 1885/1885 符号写入真实 `page_vectors`，跑同一 18 题集（k=10，budget=2000）：
 
 | 变体 | hit@1 | hit@10 | recall@10 | MRR | NDCG@10 | 平均 tokens |
 |---|---:|---:|---:|---:|---:|---:|
@@ -72,7 +74,7 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 
   `gate`：`graph +0.074`、`vector +0.355`（相对 keyword 的 NDCG+recall），保留 `keyword+graph+vector`；`vector+graph` 与 `vector` 相同（本数据集上向量已覆盖图的增量，融合不叠加）。**口径**：这是真实 dense vector 消融，但嵌入来自本机 Jina code 模型而非生产网关——生产网关 `/v1/models` 21 个模型仍无 embedding，`Qwen/Qwen3-Embedding-8B` 返回 404 `model_not_found`；`page_vectors` 为派生数据，评测后已清回，生产配置仍为 `FD_MEMORY_EMBED=off`。报告：`bench/code-memory-live-vector-report.json`、汇总 `bench/code-memory-live-vector-ablation.json`。
 - 多语言解析（2027-01-01）：`src/code-index.ts` 用 `@ast-grep/lang-python@0.0.7` 与 `@ast-grep/lang-go@0.0.7` 动态注册 Python/Go，抽取 class/function/method/struct/interface/type 与 import/call/reference 边；Python 相对导入与 Go import 后缀路径可解析到仓库内文件。`src/test/code-memory.test.ts` 新增 polyglot 测试（4 文件，Python 2 / Go 2，验证 imports/contains/calls 边），7/7 通过（真实 PG，Mac 本地）。
-- 图检索的口径：graph 以**精确符号名 token**（或向量种子）锚定，只做实体锚定扩展，描述型查询不乱扩；问题明确问「谁调用/调用方」时提升 callers，普通标识符查询不挤掉符号本身。graph 作为独立 RRF 面参与融合，避免 100 个弱关键词候选把它淹没。
+- 图检索的口径：默认 `graphRanking: "ego"` 从融合结果 top 5 的 keyword/vector 命中起跳（不要求精确符号名），按边权 × 每跳 decay 传播，最多 3 跳；旧口径 `graphRanking: "legacy"` 才以**精确符号名 token**（或向量种子）锚定、只做 1–2 跳实体锚定扩展，描述型查询不乱扩。两者都在问题明确问「谁调用/调用方」时提升 callers，普通标识符查询不挤掉符号本身；graph 作为独立 RRF 面参与融合，避免 100 个弱关键词候选把它淹没。
 
 
 ### 领域配方真实文档评测 `yongyi domain-eval`
@@ -98,6 +100,10 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 
 结论：**k=5→10 是可复现的增益（+0.267）**；语义面（LLM 扩展+重排）首轮只返回约 3 条摘录导致 -0.10，`semanticRecall` 改为「重排结果在前、剩余 keyword 候选补到 limit」后追平到 20/30（5 题翻转获益、5 题翻转变差），相对 keyword k=10 没有净增益。因此 preference 题型的默认建议是 **keyword k=10**，semantic 保留为可声明机制，但不把「语义召回提升偏好 QA」写成已证实结论。报告：`bench/longmemeval-s-pref-keyword-k10.json`、`bench/longmemeval-s-pref-semantic-k10-filtered.json`、`bench/longmemeval-s-pref-semantic-k10.json`、`bench/longmemeval-s-pref-ablation.json`。
 
+### LongMemEval-S 全量错题归因与 k=10 检索上限（2027-01-01 离线分析）
+
+`scripts/longmemeval-analysis.mjs` 把全量 500 题 k=5 QA 报告（0.684，342/500）与 470 题 k=5/10 检索明细逐题连接，输出 `bench/longmemeval-s-error-analysis.json` / `.md`（schema `longmemeval-error-analysis/1`）。非 abstention 的 153 道错因：`context_present_answer_wrong` 141（92.2%，k=5 已命中仍答错）、`retrieval_only_at_10` 4（k=10 检索上限）、`retrieval_miss_k10` 8、`retrieval_record_missing` 0；abstention 30 题（25 对 / 5 错）单列。**口径**：`k10_qa_executed=false`，k=10 端到端 QA 未实跑，`k10_retrieval_upside=4` 只是检索可达上限，不是 k=10 QA 分数。数据 sha256、复跑命令与下一步 `scripts/longmemeval-qa.mjs --k 10` 模板见 `docs/memory-recipes/longmemeval-k10-attribution.md`。
+
 ## 后续可加的机制（不属于当前已实现范围）
 
 `vector`、`graph`（`page_links` 共享实体一跳/两跳）、`temporal`（`as_of`）已登记并接入 `memory_query profile=`（`src/profile-recall.ts`，测试 `src/test/memory-mechanisms.test.ts`）。
@@ -105,3 +111,7 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 仍属后续：聚合/计数、衰减加权排序——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
 
 五个急需领域（金融 / 法律 / ERP / 编程代码 / 自媒体）的现状盘点、方案设计与机制原语缺口见 `domain-memory-solutions.md`（Tide change `memory-knowledge-fabric-m3`）。
+
+### 领域记忆确定性校验原语（2027-01-01）
+
+四个领域配方此前只验证了「能召回/画像」，没有验证「记忆内容在业务判断上正确」。`src/domain-verify.ts` 新增四个纯函数校验器：`verifyFinanceRestatement`（数值/单位/期间/口径复算）、`verifyLegalCitations`（法规生效/废止/替代状态与引文逐字校验）、`verifyErpReadOnlyAction`（只读策略、关账期间、审批、unknown effect fail-closed）、`verifyContentPreferences`（跨会话最新偏好与同时间戳冲突）。它们不联网、不读 DB，由上层采集事实后调用；契约、finding code 表与边界见 `docs/memory-recipes/domain-verifiers.md`。fixture 报告 `bench/domain-verify-report.json`（`schema: domain-verify-report/1`）由 `scripts/domain-verify.mjs` 生成：22/22 通过（四域正反例），单测 `src/test/domain-verify.test.ts` 18 个用例通过。接入生产写路径尚未完成。

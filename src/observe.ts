@@ -71,7 +71,7 @@ export interface NormalizedObserveEvent {
    * merged on `root+project+type`, so three different sessions' `stop` events
    * landing inside one 5 s window became ONE page with no way to tell them
    * apart — measured on this machine, `e6c8b836.md` held stops from
-   * `acp-handshake-ws-qwen`, `paas-acp-rollout` and `chengsishi` together. An
+   * `acp-handshake-ws-qwen`, `paas-acp-rollout` and the local user together. An
    * observation you cannot attribute to a session is not an observation.
    */
   sessionId?: string;
@@ -364,7 +364,7 @@ export function landObserveEvent(root: StoreRoot, project: string, ev: Normalize
   // …and per SESSION (2026-12-31). It used to be root+project+type only, so
   // every session's `stop` inside one 5-second window landed in a single page:
   // measured `e6c8b836.md` holding stops from acp-handshake-ws-qwen,
-  // paas-acp-rollout and chengsishi at once. Coalescing is a write-batching
+  // paas-acp-rollout and the local user at once. Coalescing is a write-batching
   // optimisation, not a claim that two sessions are the same actor — batching
   // within a session still works, batching across sessions destroys provenance.
   // Events with no session id keep the old key, so un-attributed captures still

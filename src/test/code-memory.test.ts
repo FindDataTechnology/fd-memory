@@ -16,13 +16,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { StoreRoot } from "../store.js";
 import { newPage } from "../okf.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { buildTools } from "../mcp.js";
 import { validateMemoryProfile } from "../memory-profile.js";
-import { indexCodeRepo, loadCodeSymbols, codeVectorKey, parseCodeFile, buildCodeEdges } from "../code-index.js";
+import { indexCodeRepo, loadCodeSymbols, codeVectorKey, parseCodeFile, buildCodeEdges, CodeVectorModelConflictError } from "../code-index.js";
 
 const PG = () => (process.env.FD_MEMORY_PG_URL ||= "postgresql://fd@127.0.0.1:5432/fd_memory");
 const RECIPES_DIR = fileURLToPath(new URL("../../docs/memory-recipes", import.meta.url));
@@ -583,6 +583,220 @@ test("code-index parses Python and Go symbols, resolves their imports and links 
       assert.ok(storedEdges.some((e) => e.relation === "contains" && e.from_ref === "sym:main.go#Worker" && e.to_ref === "sym:main.go#Worker.Run"));
     });
   } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+// ── memory-code-embed-reembed: vector model migration ────────────────────────
+
+type EmbedResult = { vectors: number[][]; model: string; tokens: number };
+type EmbedFn = (texts: string[]) => Promise<EmbedResult>;
+
+/**
+ * Scripted embedder for reembed tests: each batch answers with `model` and
+ * deterministic 4-d vectors; `failOnCall` makes that 1-based call throw and
+ * `calls.n` counts invocations.
+ */
+function scriptedEmbed(model: string, opts: { failOnCall?: number; calls?: { n: number } } = {}): EmbedFn {
+  return async (texts) => {
+    if (opts.calls) opts.calls.n++;
+    const call = opts.calls?.n ?? 0;
+    if (opts.failOnCall !== undefined && call === opts.failOnCall) throw new Error(`embed sidecar 503 on call ${call}`);
+    return { model, vectors: texts.map((t, i) => [1, (t.length % 11) + 1, i + 1, 0.25]), tokens: texts.length };
+  };
+}
+
+/** Stored model of every `code:<repo>@…` vector row (sorted by key). */
+function codeVectorModels(root: StoreRoot, repo: string): string[] {
+  const rows = root.db.db.prepare("SELECT model FROM page_vectors WHERE page_rel LIKE ? ESCAPE '\\' ORDER BY page_rel").all(`code:${repo}@%`) as Array<{ model: string }>;
+  return rows.map((r) => String(r.model));
+}
+
+/** Async CLI spawn: keeps this process's event loop free to serve the mock embed sidecar. */
+function runCli(args: string[], env: NodeJS.ProcessEnv): Promise<{ status: number | null; stdout: string; stderr: string }> {
+  return new Promise((resolve) => {
+    const child = spawn(process.execPath, [CLI, ...args], { env });
+    let stdout = "";
+    let stderr = "";
+    child.stdout.on("data", (c) => (stdout += c));
+    child.stderr.on("data", (c) => (stderr += c));
+    child.on("close", (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+test("reembed rewrites every symbol vector to model-B, unchanged files included, and clears model-A", async () => {
+  const repoDir = makeRepo();
+  try {
+    await withRoot(async (root) => {
+      const now = new Date("2027-01-01T00:00:00Z");
+      const a = await indexCodeRepo(root, repoDir, { repo: "demo", now, embed: scriptedEmbed("model-A") });
+      const symbolsBefore = loadCodeSymbols(root, "demo").length;
+      assert.equal(a.vectors, symbolsBefore);
+      assert.equal(root.db.allPageVectors("model-A").length, symbolsBefore);
+
+      // One file changes: the graph refresh stays incremental, but reembed must
+      // also re-embed the symbols of the files whose sha did not change.
+      writeFileSync(join(repoDir, "src", "retry.ts"), RETRY_TS + `\nexport function cancelRetry(n: number) {\n  return retryLoop(async () => {}, n);\n}\n`);
+      const b = await indexCodeRepo(root, repoDir, { repo: "demo", now, embed: scriptedEmbed("model-B"), reembed: true });
+      const symbolsAfter = loadCodeSymbols(root, "demo").length;
+      assert.ok(symbolsAfter > symbolsBefore, "the changed file added a symbol");
+      assert.equal(b.reembed, true);
+      assert.equal(b.filesChanged, 1, "structure refresh stays incremental");
+      assert.equal(b.vectorModel, "model-B");
+      assert.equal(b.vectorsCleared, symbolsBefore);
+      assert.equal(b.vectors, symbolsAfter);
+      assert.equal(b.vectorsSkipped, 0);
+      assert.equal(b.vectorError, undefined);
+      assert.equal(root.db.allPageVectors("model-A").length, 0, "no model-A row survives");
+      assert.equal(root.db.allPageVectors("model-B").length, symbolsAfter, "every symbol has a model-B vector");
+      assert.equal(root.db.getPageVector(codeVectorKey("demo", "src/util.ts#sleep"))?.model, "model-B", "unchanged file symbol got the new model");
+      assert.equal(root.db.getPageVector(codeVectorKey("demo", "src/unrelated.ts#weekendReport"))?.model, "model-B");
+      assert.ok(codeVectorModels(root, "demo").every((m) => m === "model-B"));
+    });
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("incremental index with a new model but without reembed is rejected by the model guard (existing behaviour)", async () => {
+  const repoDir = makeRepo();
+  try {
+    await withRoot(async (root) => {
+      const now = new Date("2027-01-01T00:00:00Z");
+      await indexCodeRepo(root, repoDir, { repo: "demo", now, embed: scriptedEmbed("model-A") });
+      writeFileSync(join(repoDir, "src", "retry.ts"), RETRY_TS + `\nexport function cancelRetry(n: number) {\n  return retryLoop(async () => {}, n);\n}\n`);
+      const inc = await indexCodeRepo(root, repoDir, { repo: "demo", now, embed: scriptedEmbed("model-B") });
+      assert.equal(inc.reembed, undefined);
+      assert.equal(inc.vectors, 0, "guard rejects the new model outside reembed");
+      assert.ok(inc.vectorsSkipped > 0, `vectorsSkipped=${inc.vectorsSkipped}`);
+      assert.equal(root.db.allPageVectors("model-B").length, 0);
+      assert.equal(root.db.getPageVector(codeVectorKey("demo", "src/util.ts#sleep"))?.model, "model-A", "untouched symbol keeps its model-A vector");
+      // The changed file's old vectors were dropped for the re-parse and the new model was refused.
+      assert.equal(root.db.getPageVector(codeVectorKey("demo", "src/retry.ts#withRetry")), undefined);
+    });
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("reembed throws CodeVectorModelConflictError when foreign vectors use another model and keeps every old vector", async () => {
+  const repoDir = makeRepo();
+  try {
+    await withRoot(async (root) => {
+      const now = new Date("2027-01-01T00:00:00Z");
+      await indexCodeRepo(root, repoDir, { repo: "demo", now, embed: scriptedEmbed("model-A") });
+      const symbols = loadCodeSymbols(root, "demo").length;
+      root.db.setPageVector("notes/keep.md", "model-A", Float32Array.from([0.1, 0.2, 0.3, 0.4]));
+
+      await assert.rejects(
+        () => indexCodeRepo(root, repoDir, { repo: "demo", now, embed: scriptedEmbed("model-B"), reembed: true }),
+        (e: unknown) => {
+          assert.ok(e instanceof CodeVectorModelConflictError, String(e));
+          assert.equal(e.code, "code_vector_model_conflict");
+          assert.equal(e.dominantModel, "model-A");
+          assert.equal(e.requestedModel, "model-B");
+          return true;
+        },
+      );
+
+      assert.equal(root.db.allPageVectors("model-A").length, symbols + 1, "code vectors and the foreign page vector are intact");
+      assert.equal(root.db.allPageVectors("model-B").length, 0);
+      assert.equal(root.db.getPageVector("notes/keep.md")?.model, "model-A");
+      assert.ok(codeVectorModels(root, "demo").every((m) => m === "model-A"));
+    });
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("reembed aborts before deleting anything when a later embedding batch fails", async () => {
+  const repoDir = mkdtempSync(join(tmpdir(), "fd-memory-code-many-"));
+  mkdirSync(join(repoDir, "src"), { recursive: true });
+  writeFileSync(join(repoDir, "src", "many.ts"), Array.from({ length: 40 }, (_, i) => `export function fn${i}(x: number) {\n  return x + ${i};\n}`).join("\n\n") + "\n");
+  try {
+    await withRoot(async (root) => {
+      const now = new Date("2027-01-01T00:00:00Z");
+      const a = await indexCodeRepo(root, repoDir, { repo: "many", now, embed: scriptedEmbed("model-A") });
+      const symbols = loadCodeSymbols(root, "many").length;
+      assert.ok(symbols > 32, `need a second batch, got ${symbols} symbols`);
+      assert.equal(a.vectors, symbols);
+
+      const calls = { n: 0 };
+      const failed = await indexCodeRepo(root, repoDir, { repo: "many", now, embed: scriptedEmbed("model-B", { calls, failOnCall: 2 }), reembed: true });
+      assert.equal(calls.n, 2, "the second batch was attempted");
+      assert.equal(failed.reembed, true);
+      assert.equal(failed.vectors, 0);
+      assert.equal(failed.vectorsSkipped, symbols);
+      assert.equal(failed.vectorsCleared, 0);
+      assert.equal(failed.vectorModel, null);
+      assert.match(String(failed.vectorError), /batch 2/);
+      assert.equal(root.db.allPageVectors("model-B").length, 0, "no partial model-B write");
+      assert.equal(root.db.allPageVectors("model-A").length, symbols, "old model-A vectors fully preserved");
+      assert.ok(codeVectorModels(root, "many").every((m) => m === "model-A"));
+    });
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("code-index CLI usage lists --reembed, exits 2 without a provider and accepts --reembed alone", async () => {
+  const repoDir = makeRepo();
+  const data = mkdtempSync(join(tmpdir(), "fd-memory-code-reembed-cli-"));
+  const rootKey = `u-reembed-${Math.random().toString(36).slice(2, 8)}`;
+  const server = await startEmbedServer(() => [1, 2, 3, 4]);
+  try {
+    const baseEnv = { ...process.env, FD_MEMORY_DATA: data, FD_MEMORY_PG_URL: process.env.FD_MEMORY_PG_URL ?? "postgresql://fd@127.0.0.1:5432/fd_memory" };
+    const usage = spawnSync(process.execPath, [CLI, "code-index"], { env: baseEnv, encoding: "utf8" });
+    assert.notEqual(usage.status, 0);
+    assert.ok((usage.stdout + usage.stderr).includes("--reembed"), "usage text mentions --reembed");
+
+    const noProvider = spawnSync(process.execPath, [CLI, "code-index", repoDir, "--root", rootKey, "--reembed"], {
+      env: { ...baseEnv, FD_MEMORY_DISTILLER_URL: "", FD_MEMORY_EMBED: "on" },
+      encoding: "utf8",
+    });
+    assert.equal(noProvider.status, 2, noProvider.stderr);
+    assert.match(noProvider.stderr, /reembed/);
+
+    // --reembed alone implies embedding (no --embed needed) and writes vectors on a fresh repo.
+    // Async spawn: the mock sidecar is served by this process, so spawnSync would block it.
+    const providerEnv = { ...baseEnv, FD_MEMORY_DISTILLER_URL: `http://127.0.0.1:${server.port}`, DISTILLER_SHARED_TOKEN: "test-token", FD_MEMORY_EMBED: "on" };
+    const first = await runCli(["code-index", repoDir, "--root", rootKey, "--repo", "cli-reembed", "--reembed"], providerEnv);
+    assert.equal(first.status, 0, first.stderr);
+    const out = JSON.parse(first.stdout) as { indexed: boolean; reembed: boolean; vectorModel: string | null; vectors: number; vectorsCleared: number };
+    assert.equal(out.indexed, true);
+    assert.equal(out.reembed, true);
+    assert.equal(out.vectorModel, "test-embed");
+    assert.ok(out.vectors >= 6, `vectors=${out.vectors}`);
+    assert.equal(out.vectorsCleared, 0);
+
+    // A second --reembed run clears the repo's code vectors and rewrites the same number.
+    const again = await runCli(["code-index", repoDir, "--root", rootKey, "--repo", "cli-reembed", "--reembed"], providerEnv);
+    assert.equal(again.status, 0, again.stderr);
+    const out2 = JSON.parse(again.stdout) as { vectors: number; vectorsCleared: number };
+    assert.equal(out2.vectorsCleared, out.vectors);
+    assert.equal(out2.vectors, out.vectors);
+
+    // Conflict: a foreign page vector on another model makes --reembed exit non-zero and delete nothing.
+    const seed = new StoreRoot(data, rootKey);
+    try {
+      seed.db.setPageVector("notes/other.md", "other-model", Float32Array.from([1, 2, 3, 4]));
+      const conflict = await runCli(["code-index", repoDir, "--root", rootKey, "--repo", "cli-reembed", "--reembed"], providerEnv);
+      assert.equal(conflict.status, 1, conflict.stderr);
+      assert.match(conflict.stderr, /code_vector_model_conflict/);
+      assert.match(conflict.stderr, /other-model/);
+      assert.equal(seed.db.allPageVectors("test-embed").length, out.vectors, "old code vectors kept on conflict");
+      assert.equal(seed.db.allPageVectors("other-model").length, 1);
+    } finally {
+      try { seed.db.close(); } catch { /* already closed */ }
+    }
+  } finally {
+    server.close();
+    try {
+      const root = new StoreRoot(data, rootKey);
+      root.db.purgeRootData();
+      root.db.close();
+    } catch { /* best-effort */ }
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

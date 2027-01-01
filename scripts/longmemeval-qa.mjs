@@ -342,7 +342,7 @@ async function runQuestion({ q, mode, k, llm, answerModel, judgeModel, semanticL
 
 async function main() {
   const args = process.argv.slice(2);
-  const datasetFile = argOf(args, "--dataset") ?? "/Users/chengsishi/finddata/.bench-data/longmemeval_s_cleaned.json";
+  const datasetFile = argOf(args, "--dataset") ?? join(process.env.HOME ?? process.cwd(), ".bench-data", "longmemeval_s_cleaned.json");
   const outPath = argOf(args, "--out") ?? join(process.cwd(), "bench", "longmemeval-s-qa-report.json");
   const answerModel = argOf(args, "--answer-model") ?? "deepseek-flash";
   const judgeModel = argOf(args, "--judge-model") ?? "ssmart";

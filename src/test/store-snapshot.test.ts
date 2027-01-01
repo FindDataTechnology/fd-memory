@@ -25,6 +25,10 @@ import { join } from "node:path";
 import { execFileSync } from "node:child_process";
 import { StoreRoot } from "../store.js";
 
+// This file owns the snapshot contract: opt back in even when CI disables
+// background snapshots for the rest of the suite.
+delete process.env.FD_MEMORY_DISABLE_SNAPSHOT;
+
 function gitCount(dir: string): number {
   try {
     return Number(execFileSync("git", ["-C", dir, "rev-list", "--count", "HEAD"], { encoding: "utf8" }).trim());

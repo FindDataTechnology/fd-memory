@@ -3,7 +3,9 @@
 // Pipeline over the indexed symbol graph (src/code-index.ts):
 //   keyword   identifier / path / signature / snippet word match
 //   vector    embed the query, cosine over code:<repo>@<sym_id> page_vectors
-//   graph     caller/callee/defines/imports expansion 1–2 hops over code_edges
+//   graph     caller/callee/defines/imports expansion over code_edges: default
+//             ego ranking (rankEgoGraph, weighted + decayed, 3 hops max, cycles
+//             scored once); graphRanking="legacy" keeps the 1–2 hop graphExpand
 //   fusion    reciprocal-rank fusion (RRF) across the faces that ran
 //   view      token-budgeted repo-map (signature-level hits, snippet preview)
 //
@@ -13,6 +15,7 @@
 import type { StoreRoot } from "./store.js";
 import { type CodeSymbol, CODE_VECTOR_PREFIX, codeVectorKey, loadCodeSymbols } from "./code-index.js";
 import { cosine, type EmbedFn } from "./profile-recall.js";
+import { type EgoEdge, rankEgoGraph } from "./code-ego-graph.js";
 
 export interface CodeRecallArgs {
   root: StoreRoot;
@@ -29,6 +32,12 @@ export interface CodeRecallArgs {
   profileVisibility?: string[];
   /** bitemporal read for symbol-attached knowledge pages */
   asOf?: string;
+  /**
+   * graph face ranking: "ego" (default) ranks seeds + neighbourhood with
+   * weighted/decayed multi-hop propagation (rankEgoGraph, 3 hops max);
+   * "legacy" keeps the original exact-name/vector-seed 1–2 hop graphExpand.
+   */
+  graphRanking?: "ego" | "legacy";
 }
 
 export interface CodeKeywordInfo {
@@ -359,6 +368,89 @@ function graphExpand(
   return info;
 }
 
+const EGO_SEED_LIMIT = 5;
+const EGO_NODE_CAP = 60;
+
+/**
+ * Ego-graph expansion (memory-code-graph-ranking): seeds are the top fused
+ * keyword/vector candidates — not only exact symbol-name tokens — so a
+ * natural-language description can still walk the call/reference graph.
+ * Neighbours come from rankEgoGraph (bidirectional, weighted, decayed, 3 hops
+ * max, cycles scored once); they are fused with the same RRF face weighting
+ * as the legacy path while existing candidates keep their keyword/vector rank
+ * unless the query is relational.
+ */
+function graphExpandEgo(
+  root: StoreRoot,
+  repo: string,
+  symbolsById: Map<string, CodeSymbol>,
+  fused: Map<string, Fused>,
+  opts: { weight?: number; boostExisting?: boolean; cap?: number; seedLimit?: number } = {},
+): CodeGraphInfo {
+  const cap = Math.max(1, opts.cap ?? EGO_NODE_CAP);
+  const weight = opts.weight ?? 0.35;
+  const boostExisting = opts.boostExisting === true;
+  const seeds = [...fused.entries()]
+    .filter(([, f]) => f.sources.has("keyword") || f.sources.has("vector"))
+    .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
+    .slice(0, Math.max(1, opts.seedLimit ?? EGO_SEED_LIMIT))
+    .map(([id]) => id);
+  const info: CodeGraphInfo = { seeds: seeds.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  if (seeds.length === 0) return info;
+
+  let rows: Array<{ from_ref: string; to_ref: string; relation: string }> = [];
+  try {
+    rows = root.db.db.prepare("SELECT from_ref, to_ref, relation FROM code_edges WHERE repo=?").all(repo) as unknown as Array<{ from_ref: string; to_ref: string; relation: string }>;
+  } catch {
+    rows = [];
+  }
+  const edges: EgoEdge[] = [];
+  for (const r of rows) {
+    const fromRef = String(r.from_ref);
+    const toRef = String(r.to_ref);
+    if (!fromRef.startsWith("sym:") || !toRef.startsWith("sym:")) continue;
+    const from = fromRef.slice(4);
+    const to = toRef.slice(4);
+    if (!symbolsById.has(from) || !symbolsById.has(to)) continue;
+    edges.push({ from, to, relation: String(r.relation) });
+  }
+
+  const ranked = rankEgoGraph(edges, { seeds });
+  let order = 0;
+  for (const node of ranked) {
+    const sym = symbolsById.get(node.symId);
+    if (!sym) continue;
+    const existing = fused.get(node.symId);
+    if (existing && !boostExisting) {
+      // Keep the keyword/vector rank, only annotate the graph arrival.
+      existing.sources.add("graph");
+      for (const v of node.via) existing.via.push({ from: v.from, relation: v.relation, hop: v.hop });
+      info.hops = Math.max(info.hops, node.hop);
+      for (const v of node.via) {
+        if (v.direction === "out") info.outgoing++;
+        else info.incoming++;
+      }
+      continue;
+    }
+    if (!existing && info.neighbors >= cap) break;
+    const f = existing ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+    f.score += weight * (1 / (RRF_K + order + 1));
+    order++;
+    f.sources.add("graph");
+    for (const v of node.via) f.via.push({ from: v.from, relation: v.relation, hop: v.hop });
+    if (!existing) {
+      fused.set(node.symId, f);
+      info.neighbors++;
+    }
+    info.hops = Math.max(info.hops, node.hop);
+    for (const v of node.via) {
+      if (v.direction === "out") info.outgoing++;
+      else info.incoming++;
+    }
+  }
+  return info;
+}
+
 /** List repositories that have a code index in this root. */
 export function listIndexedRepos(root: StoreRoot): Array<{ repo: string; files: number; symbols: number; edges: number }> {
   const rows = root.db.db.prepare(
@@ -485,33 +577,42 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
         : v;
     }
     if (useGraph && fused.size > 0) {
-      // Entity-anchored graph expansion: only anchor on symbols named exactly
-      // by a query token (e.g. "who calls parseCodeFile"). Expanding from
-      // generic description matches flooded results with unrelated neighbours;
-      // description-only queries stay on keyword/vector faces.
-      const tokenSet = new Set(tokens);
-      const exactSeeds = [...fused.keys()].filter((id) => {
-        const sym = byId.get(id);
-        if (!sym) return false;
-        const n = sym.name.toLowerCase();
-        return tokenSet.has(n) || tokenSet.has(n.split(".").pop() ?? n);
-      });
-      const vectorSeeds = useVector
-        ? [...fused.entries()]
-            .filter(([, f]) => f.sources.has("vector"))
-            .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
-            .slice(0, 3)
-            .map(([id]) => id)
-        : [];
-      const seeds = [...new Set([...exactSeeds, ...vectorSeeds])];
-      if (seeds.length > 0) {
-        const relational =
-          /\b(who|which|what)\b[^?]*\bcalls?\b|\bcallers?\b|\bwho calls\b|\breferences? to\b/i.test(query) ||
-          /谁调用|调用方|谁引用|引用方/.test(query);
-        const g = graphExpand(root, repo, seeds, byId, fused, {
+      const relational =
+        /\b(who|which|what)\b[^?]*\bcalls?\b|\bcallers?\b|\bwho calls\b|\breferences? to\b/i.test(query) ||
+        /谁调用|调用方|谁引用|引用方/.test(query);
+      let g: CodeGraphInfo | null = null;
+      if (args.graphRanking === "legacy") {
+        // Legacy entity-anchored expansion: only anchor on symbols named exactly
+        // by a query token (e.g. "who calls parseCodeFile") or vector seeds.
+        const tokenSet = new Set(tokens);
+        const exactSeeds = [...fused.keys()].filter((id) => {
+          const sym = byId.get(id);
+          if (!sym) return false;
+          const n = sym.name.toLowerCase();
+          return tokenSet.has(n) || tokenSet.has(n.split(".").pop() ?? n);
+        });
+        const vectorSeeds = useVector
+          ? [...fused.entries()]
+              .filter(([, f]) => f.sources.has("vector"))
+              .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
+              .slice(0, 3)
+              .map(([id]) => id)
+          : [];
+        const seeds = [...new Set([...exactSeeds, ...vectorSeeds])];
+        if (seeds.length > 0) {
+          g = graphExpand(root, repo, seeds, byId, fused, {
+            weight: relational ? 1 : 0.35,
+            boostExisting: relational,
+          });
+        }
+      } else {
+        const ego = graphExpandEgo(root, repo, byId, fused, {
           weight: relational ? 1 : 0.35,
           boostExisting: relational,
         });
+        if (ego.seeds > 0) g = ego;
+      }
+      if (g) {
         graphInfo = graphInfo
           ? {
               seeds: graphInfo.seeds + g.seeds,

@@ -204,6 +204,10 @@ export class StoreRoot {
   private static readonly SNAPSHOT_THROTTLE_MS = 30_000;
 
   snapshotSoon(label: string): void {
+    // Tests that do not exercise git snapshots disable the background child
+    // processes so fast temp-dir cleanup cannot race `git add/commit/gc`
+    // (ENOTEMPTY flakes on CI). store-snapshot.test.ts opts back in itself.
+    if (process.env.FD_MEMORY_DISABLE_SNAPSHOT === "1") return;
     this.pendingSnapshotLabel = label;
     if (this.gitTimer || this.snapshotInFlight) return;
     // If a snapshot ran recently, wait out the remainder of the throttle rather

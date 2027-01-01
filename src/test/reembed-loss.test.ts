@@ -17,8 +17,21 @@ import { newPage } from "../okf.js";
 import { __resetEmbedGate } from "../embed-gate.js";
 
 const dirs: string[] = [];
-afterEach(() => {
-  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+afterEach(async () => {
+  // The service can still be flushing git objects when the request resolves;
+  // wait/retry briefly so a fast CI filesystem does not turn cleanup into an
+  // ENOTEMPTY flake after an otherwise green test.
+  for (const dir of dirs.splice(0)) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+        break;
+      } catch (err) {
+        if (attempt >= 9) throw err;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+    }
+  }
 });
 
 // A fake embed lane: batch N (0-based) fails, later batches succeed.

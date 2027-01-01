@@ -92,7 +92,7 @@ bindings:
       - src/test/cross-session-qa.test.ts::broadenTerms slides 2-char windows over CJK phrases, keeps latin words, and stays bounded
     evidenceMode: real
     note: >-
-      Real StoreRoot + PG; 3 sessions write conclusions, one superseded; the test asserts zero character-bigram overlap and zero keyword hits, then semanticRecall (scripted LLM double) returns camera-2 attributed sess-cam-2. Live run against the real gateway LLM: bench/cross-session-qa.json (pass=true, expanded terms, candidates=2, reranked). Live service 2026-12-31: yongyi-server plist now carries FD_MEMORY_SEMANTIC_URL/MODEL=deepseek-v4.1-flash/KEY (plist chmod 600); live /mcp memory_query on the u/chengsishi@finddata root — keyword face 0 hits for 「验证绑定是怎么补挂的」, semantic=true expanded 8 terms, 82 candidates, 3 results (top default/notes/9ccd9d8c.md). 2027-01-01 live rerun: the gateway expansion returned only compound phrases (「相机品牌」「镜头型号」…) that matched nothing, so candidates came back 0 — semanticRecall now broadens once (2-char CJK windows / latin words) when the first pass is empty and reports broadened_terms; the two new tests pin that path. Plist FD_MEMORY_SEMANTIC_URL moved to the LAN gateway http://192.168.1.3:32080 because the 100.64.0.10 tailscale path went offline.
+      Real StoreRoot + PG; 3 sessions write conclusions, one superseded; the test asserts zero character-bigram overlap and zero keyword hits, then semanticRecall (scripted LLM double) returns camera-2 attributed sess-cam-2. Live run against the real gateway LLM: bench/cross-session-qa.json (pass=true, expanded terms, candidates=2, reranked). Live service 2026-12-31: yongyi-server plist now carries FD_MEMORY_SEMANTIC_URL/MODEL=deepseek-v4.1-flash/KEY (plist chmod 600); live /mcp memory_query on the <live-root> root — keyword face 0 hits for 「验证绑定是怎么补挂的」, semantic=true expanded 8 terms, 82 candidates, 3 results (top default/notes/9ccd9d8c.md). 2027-01-01 live rerun: the gateway expansion returned only compound phrases (「相机品牌」「镜头型号」…) that matched nothing, so candidates came back 0 — semanticRecall now broadens once (2-char CJK windows / latin words) when the first pass is empty and reports broadened_terms; the two new tests pin that path. Plist FD_MEMORY_SEMANTIC_URL moved to a LAN gateway URL after the previous remote path went offline.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-cross-session-qa
     scenario: A2
@@ -178,7 +178,7 @@ bindings:
       keyword|semantic|graph|temporal), legal-dossier (legal, keyword|semantic|graph|temporal), erp-ops (erp,
       keyword|semantic|graph|temporal), code-repo (code, keyword|vector|graph|temporal); the CLI (spawned
       dist/index.js against a temp data dir) validates, rejects an unknown mechanism with non-zero exit, declares a
-      recipe into a root and lists it back. On the live root u-chengsishi@finddata all five new/updated recipes were
+      recipe into a root and lists it back. On the live root <live-root> all five new/updated recipes were
       also declared via `memory-profile declare` on 2027-01-01 and listed back with their mechanisms.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-domain-recipe-matrix
@@ -217,6 +217,25 @@ bindings:
       error vector_unavailable (no silent keyword fallback). A keyword+graph code profile works synchronously without an embedder.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
+    scenario: A1
+    tests:
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph decays weighted propagation per hop and records via direction"
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph prefers stronger edge relations and honours weight overrides"
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph scores cycles once, never double-counting a loop back"
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph truncates to maxNodes, caps hops at 3 and breaks ties deterministically"
+      - "src/test/code-ego-graph.test.ts::codeRecall ego ranking finds a 2-hop neighbour from a description-only query, legacy does not"
+    evidenceMode: real
+    note: >-
+      memory-code-graph-ranking: src/code-ego-graph.ts adds pure rankEgoGraph (3 hops max, calls 1.0 > references 0.6 >
+      imports 0.5 > contains 0.4 > defines 0.3 > unknown 0.2, decay 0.5, bidirectional traversal with via direction,
+      best single-path score so cycles score once, maxNodes=64, score desc/hop asc/symId asc). src/code-recall.ts defaults
+      graphRanking="ego" (seeds = top-5 fused keyword/vector hits; neighbours fused as the graph RRF face) and keeps
+      graphRanking="legacy" as the old exact-name graphExpand. Real StoreRoot + PG + ast-grep TS parse: description query
+      "load profile" (no exact symbol name) hits parseUser at hop 2 (sources graph, via calls hop=2) in ego mode, legacy
+      returns only fetchUser. Existing code-memory.test.ts assertions (retryLoop 1 hop, withRetry 2 hops via calls hop=2,
+      graph stats) pass unchanged.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
     scenario: A2
     tests:
       - "src/test/code-memory.test.ts::a code profile surfaces symbol-attached knowledge pages and as_of brings back the superseded conclusion"
@@ -246,7 +265,7 @@ bindings:
       graph caller via retryLoop→withRetry/sleep, vector paraphrase) passes with kept_mechanisms=[keyword,graph,vector]
       and dropped=[]; no-embed fixture marks vector unavailable and drops graph on a single keyword case. Shipped
       internal dataset bench/code-memory-internal.json has 18 cases across repoqa (10), bug_localisation (4), internal
-      (4). Real run on live root u-chengsishi@finddata (fd-memory indexed 221 files / 1531 symbols / 2992 edges,
+      (4). Real run on live root <live-root> (fd-memory indexed 221 files / 1531 symbols / 2992 edges,
       no embed sidecar): keyword hit@10 0.833 / recall 0.833 / NDCG 0.637; keyword+graph hit@10 0.889 / recall 0.889 /
       NDCG 0.657; gate kept keyword+graph (NDCG +0.075); vector variants unavailable (embed sidecar off); reports
       committed at bench/code-memory-live-report.json and bench/code-memory-internal-report.json. Related suite:
@@ -274,6 +293,28 @@ bindings:
       2 Python + 2 Go) validates language counts, imports, contains and calls edges; npm run build passes and
       code-memory.test.js 7/7 pass on Mac against real PG fd_memory. The earlier live 221-file index was
       TS/TSX/JS; Python/Go live reindex is not claimed here.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
+    scenario: A1
+    tests:
+      - "src/test/code-memory.test.ts::reembed rewrites every symbol vector to model-B, unchanged files included, and clears model-A"
+      - "src/test/code-memory.test.ts::incremental index with a new model but without reembed is rejected by the model guard (existing behaviour)"
+      - "src/test/code-memory.test.ts::reembed throws CodeVectorModelConflictError when foreign vectors use another model and keeps every old vector"
+      - "src/test/code-memory.test.ts::reembed aborts before deleting anything when a later embedding batch fails"
+      - "src/test/code-memory.test.ts::code-index CLI usage lists --reembed, exits 2 without a provider and accepts --reembed alone"
+    evidenceMode: mixed
+    note: >-
+      memory-code-embed-reembed: src/code-index.ts adds indexCodeRepo({reembed:true}) and
+      CodeVectorModelConflictError. All current symbols (unchanged files included) are embedded in 32-item batches
+      in memory first; any failed/empty/model-switching batch returns vectorError with vectorsCleared=0 and leaves
+      old vectors untouched; foreign-prefix page_vectors on another model throw code_vector_model_conflict before
+      deleting anything; on success only code:<repo>@% rows are deleted then rewritten, with reembed /
+      vectorsCleared / vectorModel / vectorError stats. src/index.ts adds `yongyi code-index --reembed` (implies
+      the embedding provider, missing provider exits 2, conflict or vectorError exits 1). Tests use real StoreRoot +
+      real PG fd_memory with a scripted in-process EmbedFn double (model-A/model-B, second-batch failure) and a
+      local mock embed HTTP sidecar for the CLI path; no production embedding model is claimed. Runbook:
+      docs/memory-recipes/code-embed-migration.md. 2027-01-01: npm run build exit 0; node --test
+      dist/test/code-memory.test.js 12/12 pass; node dist/index.js code-index exits 2 with usage containing --reembed.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-domain-recipe-matrix
     scenario: A4
@@ -307,6 +348,25 @@ bindings:
       keyword k=10 — no net gain). Reports: bench/longmemeval-s-pref-{keyword-k10,semantic-k10,
       semantic-k10-filtered,ablation}.json. Not part of this unit test.
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-frontier-score
+    scenario: A4
+    tests:
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval classifies a synthetic 8-question report into the 4 modes and keeps every identity"
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval counts a non-abstention wrong answer with no retrieval record as retrieval_record_missing"
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval accepts the retrieval per_question list shape and rejects reports that disagree"
+      - "src/test/longmemeval-analysis.test.ts::analyzeLongMemEval joins the real LongMemEval-S k=5 QA report with the k=5/10 retrieval report"
+    evidenceMode: real
+    note: >-
+      memory-longmemeval-k10-attribution: src/longmemeval-analysis.ts adds pure analyzeLongMemEval joining the
+      committed LongMemEval-S k=5 QA report with the 470-question k=5/10 retrieval detail into
+      longmemeval-error-analysis/1. A synthetic 8-question fixture covers context_present_answer_wrong /
+      retrieval_only_at_10 / retrieval_miss_k10 plus abstention and asserts totals / by_type / overall_modes
+      identities; separate fixtures cover retrieval_record_missing and reject mis-aligned reports. Real report
+      join: questions 500 = 342 correct + 158 wrong, abstention 30 (25 correct / 5 wrong), non-abstention
+      470 = 317 + 153, modes context_present_answer_wrong 141, retrieval_only_at_10 4, retrieval_miss_k10 8,
+      retrieval_record_missing 0, k10_qa_executed false (no k=10 QA score is fabricated). Reports:
+      bench/longmemeval-s-error-analysis.json and .md; doc docs/memory-recipes/longmemeval-k10-attribution.md.
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-cross-session-qa
     scenario: A1
     tests:
@@ -319,3 +379,21 @@ bindings:
       remaining keyword candidates up to `limit`; the regression test asserts the reranked answer
       stays first, results reach the requested limit with no duplicate paths, and real PG is used.
       Full padded semantic k=10 rerun report is recorded under bench/longmemeval-s-pref-*.json.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory
+    scenario: A1
+    tests:
+      - "src/test/domain-verify.test.ts::finding code registry is complete and unique"
+      - "src/test/domain-verify.test.ts::finance: unit mismatch fails with unit_mismatch"
+      - "src/test/domain-verify.test.ts::legal: pre-effective citation fails not_yet_effective"
+      - "src/test/domain-verify.test.ts::erp: write on read-only policy or closed period is denied with fixed reasons"
+      - "src/test/domain-verify.test.ts::preferences: same timestamp with different value is a conflict, last session wins deterministically"
+    evidenceMode: real
+    note: >-
+      2027-01-01 src/domain-verify.ts adds four pure, JSON-serialisable verifiers for the four domain
+      recipes (finance restatement arithmetic/unit/period/basis; legal citation status + quote fidelity;
+      ERP read-only/closed-period/approval fail-closed; content preference recency/conflict). FINDING_CODES
+      is the single source of truth; docs/memory-recipes/domain-verifiers.md mirrors the contract and code
+      table. No DB/network in the verifiers. Fixture report bench/domain-verify-report.json 22/22 passed
+      with scripts/domain-verify.mjs; src/test/domain-verify.test.ts 18/18 pass. Production write-path
+      wiring is not claimed here.

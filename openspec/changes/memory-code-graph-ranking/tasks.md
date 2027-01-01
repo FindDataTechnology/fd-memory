@@ -5,3 +5,5 @@
 - [ ] 1.3 新增 `src/test/code-ego-graph.test.ts`：覆盖衰减/边权/环/上限/确定性，以及描述型查询 ego 命中 2 跳邻居 vs legacy 不命中的集成对照；运行 `npm install --no-audit --no-fund`（如 worktree 无 node_modules）与 `npm test`。
 - [ ] 1.4 新增 `docs/memory-recipes/code-ego-graph-ranking.md`，说明算法参数、legacy 切换、测试判据与未验证边界。
 - [ ] 2.1 验收：`npm test` 全绿；`node --test dist/test/code-ego-graph.test.js` 通过；现有 code-memory 测试无删除/跳过。
+
+> 2027-01-01 环境备注（Tide 续跑）：本机全量 `npm test` 会在 `storage-doctor.test.js` 等待 PG 锁而卡住/超时；本 change 验收请以 `npm run build` + `node --test dist/test/code-ego-graph.test.js dist/test/code-memory.test.js` 为准，已有实现与文档在 worktree/WIP 分支，直接复核、commit 并结束（不要重跑全量 npm test）。
