@@ -1,0 +1,635 @@
+// Code symbol graph indexer — `code-repo` domain memory (us-mkf-code-memory).
+//
+// Structural facts are derived from the repository and refreshed per commit:
+//   files   — path, sha256, language, relative imports
+//   symbols — file / class / function / method / interface / type / enum, with
+//             signature, snippet, callee names and referenced identifier names
+//   edges   — defines   file → symbol     (top-level symbol lives in file)
+//             contains  class → method
+//             imports   file → file       (relative specifiers resolved in-repo)
+//             calls     symbol → symbol   (callee name resolved against symbols)
+//             references symbol → symbol  (identifier mention, non-call)
+//
+// Parsing is AST-based through @ast-grep/napi (TypeScript / TSX / JavaScript).
+// Incremental by file sha256: unchanged files are skipped, removed files drop
+// their symbols and vectors, and edges are rebuilt only when something changed.
+// Edges are a rebuildable projection; markdown/wiki truth is untouched.
+//
+// Symbol vectors reuse the existing page_vectors companion store under
+//   code:<repo>@<sym_id>
+// so the embed sidecar, kill switch and one-model-per-store guard keep working.
+
+import { createHash } from "node:crypto";
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, extname, resolve } from "node:path";
+import { posix as posixPath } from "node:path";
+import { Lang, parse, type SgNode } from "@ast-grep/napi";
+import type { StoreRoot } from "./store.js";
+import type { EmbedFn } from "./profile-recall.js";
+
+export type CodeSymbolKind = "function" | "class" | "method" | "interface" | "type" | "enum";
+
+export interface CodeSymbol {
+  symId: string;
+  file: string;
+  name: string;
+  kind: CodeSymbolKind;
+  parent: string;
+  startLine: number;
+  endLine: number;
+  signature: string;
+  snippet: string;
+  calls: string[];
+  refs: string[];
+}
+
+export interface ParsedCodeFile {
+  path: string;
+  language: "typescript" | "tsx" | "javascript";
+  imports: string[];
+  symbols: CodeSymbol[];
+}
+
+export interface CodeEdge {
+  fromRef: string;
+  toRef: string;
+  relation: "defines" | "contains" | "imports" | "calls" | "references";
+  evidence: string;
+}
+
+export interface CodeIndexStats {
+  repo: string;
+  filesScanned: number;
+  filesChanged: number;
+  filesUnchanged: number;
+  filesRemoved: number;
+  symbols: number;
+  edges: number;
+  vectors: number;
+  vectorsSkipped: number;
+}
+
+export const CODE_VECTOR_PREFIX = "code:";
+
+/** Vector key for one symbol row (also the page_vectors.page_rel value). */
+export function codeVectorKey(repo: string, symId: string): string {
+  return `${CODE_VECTOR_PREFIX}${repo}@${symId}`;
+}
+
+const CODE_EXTENSIONS: Record<string, ParsedCodeFile["language"]> = {
+  ".ts": "typescript",
+  ".tsx": "tsx",
+  ".js": "javascript",
+  ".mjs": "javascript",
+  ".cjs": "javascript",
+  ".jsx": "javascript",
+};
+
+const SKIP_DIRS = new Set([
+  "node_modules", ".git", "dist", "build", "coverage", ".next", ".nuxt", ".turbo",
+  ".cache", "vendor", "target", "__pycache__", ".venv", "venv", ".idea", ".vscode",
+  "out", ".output", ".parcel-cache", ".svelte-kit",
+]);
+
+const MAX_FILE_BYTES = 512 * 1024;
+const MAX_FILES = 4000;
+const MAX_SNIPPET = 1200;
+const MAX_SIGNATURE = 220;
+
+export function languageOf(file: string): ParsedCodeFile["language"] | null {
+  if (file.endsWith(".d.ts")) return null;
+  if (file.endsWith(".min.js")) return null;
+  const ext = extname(file).toLowerCase();
+  return CODE_EXTENSIONS[ext] ?? null;
+}
+
+export function discoverRepoFiles(repoDir: string, opts: { maxFiles?: number; maxBytes?: number } = {}): string[] {
+  const maxFiles = opts.maxFiles ?? MAX_FILES;
+  const maxBytes = opts.maxBytes ?? MAX_FILE_BYTES;
+  const out: string[] = [];
+  const walk = (dir: string, rel: string): void => {
+    if (out.length >= maxFiles) return;
+    let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>;
+    try {
+      entries = readdirSync(dir, { withFileTypes: true }) as unknown as Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>;
+    } catch {
+      return;
+    }
+    for (const ent of entries) {
+      if (out.length >= maxFiles) return;
+      const name = String(ent.name);
+      const childRel = rel ? `${rel}/${name}` : name;
+      if (ent.isDirectory()) {
+        if (SKIP_DIRS.has(name) || name.startsWith(".")) continue;
+        walk(resolve(dir, name), childRel);
+      } else if (ent.isFile()) {
+        if (!languageOf(name)) continue;
+        try {
+          if (statSync(resolve(dir, name)).size > maxBytes) continue;
+        } catch {
+          continue;
+        }
+        out.push(childRel);
+      }
+    }
+  };
+  walk(resolve(repoDir), "");
+  return out.sort();
+}
+
+function normSignature(text: string): string {
+  let t = text.replace(/\s+/g, " ").trim();
+  const brace = t.indexOf("{");
+  if (brace > 0) t = t.slice(0, brace).trim();
+  const arrow = t.indexOf("=>");
+  if (arrow > 0) t = t.slice(0, arrow + 2).trim();
+  if (t.length > MAX_SIGNATURE) t = t.slice(0, MAX_SIGNATURE - 1) + "…";
+  return t;
+}
+
+const kindOf = (n: SgNode | null | undefined): string => (n ? String(n.kind()) : "");
+
+function calleeName(fn: SgNode | null | undefined): string | null {
+  if (!fn) return null;
+  const kind = kindOf(fn);
+  if (kind === "identifier") return fn.text();
+  if (kind === "member_expression") {
+    const prop = fn.field("property");
+    if (prop && kindOf(prop) === "property_identifier") return prop.text();
+    return null;
+  }
+  if (kind === "parenthesized_expression" || kind === "non_null_expression" || kind === "as_expression") {
+    return calleeName(fn.namedChildren()[0] ?? null);
+  }
+  return null;
+}
+
+function collectCalls(node: SgNode): string[] {
+  const names = new Set<string>();
+  for (const call of node.findAll({ rule: { kind: "call_expression" } })) {
+    const name = calleeName(call.field("function"));
+    if (name && name.length >= 2) names.add(name);
+    if (names.size >= 60) break;
+  }
+  for (const nw of node.findAll({ rule: { kind: "new_expression" } })) {
+    const ctor = nw.field("constructor");
+    if (!ctor) continue;
+    const name = kindOf(ctor) === "identifier" ? ctor.text() : calleeName(ctor);
+    if (name && name.length >= 2) names.add(name);
+    if (names.size >= 60) break;
+  }
+  names.delete("if");
+  names.delete("for");
+  names.delete("while");
+  names.delete("switch");
+  names.delete("require");
+  return [...names];
+}
+
+const REF_STOP = new Set([
+  "function", "return", "const", "let", "var", "class", "interface", "type", "enum",
+  "export", "import", "from", "async", "await", "this", "true", "false", "null",
+  "undefined", "string", "number", "boolean", "void", "any", "unknown", "never",
+  "object", "Array", "Promise", "Error", "Record", "Partial", "Readonly", "Map",
+  "Set", "Date", "JSON", "Math", "console", "process", "Buffer", "Object",
+]);
+
+function collectRefs(node: SgNode, selfName: string, calls: string[]): string[] {
+  const callSet = new Set(calls);
+  const out = new Set<string>();
+  for (const id of node.findAll({ rule: { kind: "identifier" } })) {
+    const t = id.text();
+    if (t.length < 3 || t === selfName || callSet.has(t) || REF_STOP.has(t)) continue;
+    // skip the declaration name occurrence itself
+    const parent = id.parent();
+    if (parent && parent.field("name")?.id() === id.id()) continue;
+    out.add(t);
+    if (out.size >= 80) break;
+  }
+  return [...out];
+}
+
+function lineSpan(node: SgNode): { startLine: number; endLine: number } {
+  const r = node.range();
+  return { startLine: r.start.line + 1, endLine: r.end.line + 1 };
+}
+
+function snippetOf(text: string): string {
+  const t = text.trim();
+  return t.length > MAX_SNIPPET ? t.slice(0, MAX_SNIPPET) + "\n…" : t;
+}
+
+function uniqueSymId(base: string, file: string, taken: Set<string>): string {
+  if (!taken.has(base)) {
+    taken.add(base);
+    return base;
+  }
+  for (let i = 2; i < 100; i++) {
+    const id = `${base}~${i}`;
+    if (!taken.has(id)) {
+      taken.add(id);
+      return id;
+    }
+  }
+  const id = `${base}~${file.length}`;
+  taken.add(id);
+  return id;
+}
+
+function symbolFrom(node: SgNode, kind: CodeSymbolKind, file: string, name: string, parent: string, taken: Set<string>): CodeSymbol | null {
+  if (!name) return null;
+  const span = lineSpan(node);
+  const text = node.text();
+  const calls = collectCalls(node);
+  const refs = collectRefs(node, name, calls);
+  const base = parent ? `${file}#${parent}.${name}` : `${file}#${name}`;
+  return {
+    symId: uniqueSymId(base, file, taken),
+    file,
+    name,
+    kind,
+    parent,
+    startLine: span.startLine,
+    endLine: span.endLine,
+    signature: normSignature(text) || name,
+    snippet: snippetOf(text),
+    calls,
+    refs,
+  };
+}
+
+function isTopLevel(node: SgNode): boolean {
+  const p = node.parent();
+  if (!p) return true;
+  if (kindOf(p) === "program") return true;
+  if (kindOf(p) === "export_statement") {
+    const gp = p.parent();
+    return !gp || kindOf(gp) === "program";
+  }
+  return false;
+}
+
+/**
+ * Parse one TS/JS/TSX file into symbols, callee names, referenced identifiers
+ * and relative import specifiers. AST-based (ast-grep), synchronous.
+ */
+export function parseCodeFile(relPath: string, source: string): ParsedCodeFile | null {
+  const language = languageOf(relPath);
+  if (!language) return null;
+  const lang = (language === "typescript" ? Lang.TypeScript : language === "tsx" ? Lang.Tsx : Lang.JavaScript) as unknown as Parameters<typeof parse>[0];
+  let root: SgNode;
+  try {
+    root = parse(lang, source).root();
+  } catch {
+    return null;
+  }
+  const taken = new Set<string>();
+  const symbols: CodeSymbol[] = [];
+  const seenRanges = new Set<string>();
+
+  const push = (node: SgNode, kind: CodeSymbolKind, name: string, parent = ""): void => {
+    const span = lineSpan(node);
+    const key = `${span.startLine}:${span.endLine}:${name}`;
+    if (seenRanges.has(key)) return;
+    seenRanges.add(key);
+    const s = symbolFrom(node, kind, relPath, name, parent, taken);
+    if (s) symbols.push(s);
+  };
+
+  for (const [nodeKind, symKind] of [
+    ["function_declaration", "function"],
+    ["generator_function_declaration", "function"],
+    ["class_declaration", "class"],
+    ["abstract_class_declaration", "class"],
+    ["interface_declaration", "interface"],
+    ["type_alias_declaration", "type"],
+    ["enum_declaration", "enum"],
+  ] as Array<[string, CodeSymbolKind]>) {
+    for (const node of root.findAll({ rule: { kind: nodeKind } })) {
+      if (!isTopLevel(node)) continue;
+      const name = node.field("name")?.text() ?? "";
+      push(node, symKind, name);
+    }
+  }
+
+  // const foo = (...) => ... / const foo = function (...) {}
+  for (const decl of root.findAll({ rule: { kind: "variable_declarator" } })) {
+    const value = decl.field("value");
+    if (!value) continue;
+    if (!["arrow_function", "function_expression", "function"].includes(kindOf(value))) continue;
+    const stmt = decl.parent();
+    const holder = stmt?.parent();
+    const top = holder && (kindOf(holder) === "program" || (kindOf(holder) === "export_statement" && kindOf(holder.parent()) === "program"));
+    if (!top) continue;
+    const name = decl.field("name")?.text() ?? "";
+    if (!name || !/^[A-Za-z_$][\w$]*$/.test(name)) continue;
+    push(holder!, "function", name);
+  }
+
+  // Methods belong to their class (class → contains → method).
+  for (const cls of root.findAll({ rule: { kind: "class_declaration" } })) {
+    const clsName = cls.field("name")?.text() ?? "";
+    if (!clsName) continue;
+    for (const m of cls.findAll({ rule: { kind: "method_definition" } })) {
+      const owner = m.ancestors().find((a) => kindOf(a) === "class_declaration" || kindOf(a) === "abstract_class_declaration");
+      if (owner?.id() !== cls.id()) continue;
+      const mName = m.field("name")?.text() ?? "";
+      if (!mName || mName === "constructor") continue;
+      push(m, "method", mName, clsName);
+    }
+  }
+
+  const imports = new Set<string>();
+  for (const imp of root.findAll({ rule: { kind: "import_statement" } })) {
+    const src = imp.field("source")?.text() ?? "";
+    const spec = src.replace(/^['"`]|['"`]$/g, "");
+    if (spec) imports.add(spec);
+  }
+  for (const exp of root.findAll({ rule: { kind: "export_statement" } })) {
+    const src = exp.field("source")?.text() ?? "";
+    const spec = src.replace(/^['"`]|['"`]$/g, "");
+    if (spec) imports.add(spec);
+  }
+
+  return { path: relPath, language, imports: [...imports], symbols };
+}
+
+/** Resolve a relative import specifier to a file that exists in the indexed set. */
+export function resolveImport(fromFile: string, spec: string, fileSet: Set<string>): string | null {
+  if (!spec.startsWith(".")) return null;
+  const clean = spec.split("?")[0].split("#")[0];
+  let base = posixPath.normalize(posixPath.join(posixPath.dirname(fromFile), clean));
+  if (base.startsWith("../")) return null;
+  const exts = [".ts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"];
+  const candidates: string[] = [];
+  const m = base.match(/^(.*)\.(js|mjs|cjs|jsx)$/);
+  if (m) {
+    for (const e of exts) candidates.push(m[1] + e);
+  }
+  candidates.push(base);
+  for (const e of exts) candidates.push(base + e);
+  for (const e of exts) candidates.push(`${base}/index${e}`);
+  for (const c of candidates) {
+    if (fileSet.has(c)) return c;
+  }
+  return null;
+}
+
+export const symRef = (symId: string): string => `sym:${symId}`;
+export const fileRef = (path: string): string => `file:${path}`;
+
+/**
+ * Build all edges for a repo from its files + symbols. Pure function so the
+ * graph projection can be unit-tested and rebuilt deterministically.
+ */
+export function buildCodeEdges(
+  files: Array<{ path: string; imports: string[] }>,
+  symbols: CodeSymbol[],
+): CodeEdge[] {
+  const edges = new Map<string, CodeEdge>();
+  const add = (fromRef: string, toRef: string, relation: CodeEdge["relation"], evidence: string): void => {
+    if (!fromRef || !toRef) return;
+    const key = `${fromRef}\u0000${toRef}\u0000${relation}`;
+    if (edges.has(key)) return;
+    edges.set(key, { fromRef, toRef, relation, evidence: evidence.slice(0, 160) });
+  };
+  const fileSet = new Set(files.map((f) => f.path));
+  const byName = new Map<string, CodeSymbol[]>();
+  for (const s of symbols) {
+    const list = byName.get(s.name) ?? [];
+    list.push(s);
+    byName.set(s.name, list);
+  }
+  const classSym = new Map<string, string>();
+  for (const s of symbols) {
+    if (s.kind === "class") classSym.set(`${s.file}#${s.name}`, s.symId);
+  }
+
+  for (const s of symbols) {
+    if (!s.parent) add(fileRef(s.file), symRef(s.symId), "defines", s.kind);
+    if (s.kind === "method") {
+      const cls = classSym.get(`${s.file}#${s.parent}`);
+      if (cls) add(symRef(cls), symRef(s.symId), "contains", s.parent);
+    }
+  }
+
+  for (const f of files) {
+    for (const spec of f.imports) {
+      const target = resolveImport(f.path, spec, fileSet);
+      if (target) add(fileRef(f.path), fileRef(target), "imports", spec);
+    }
+  }
+
+  for (const s of symbols) {
+    let added = 0;
+    const callSet = new Set(s.calls);
+    for (const callee of s.calls) {
+      const cands = (byName.get(callee) ?? []).filter(
+        (c) => c.symId !== s.symId && (c.kind === "function" || c.kind === "method" || c.kind === "class"),
+      );
+      // Same-file callees first, then lexical order — deterministic, capped.
+      cands.sort((a, b) => Number(b.file === s.file) - Number(a.file === s.file) || a.symId.localeCompare(b.symId));
+      for (const c of cands.slice(0, 3)) {
+        add(symRef(s.symId), symRef(c.symId), "calls", callee);
+        added++;
+      }
+      if (added >= 50) break;
+    }
+    for (const ref of s.refs) {
+      if (callSet.has(ref)) continue;
+      const cands = (byName.get(ref) ?? []).filter(
+        (c) => c.symId !== s.symId && ["function", "method", "class", "type", "interface", "enum"].includes(c.kind),
+      );
+      if (cands.length === 0) continue;
+      cands.sort((a, b) => Number(b.file === s.file) - Number(a.file === s.file) || a.symId.localeCompare(b.symId));
+      for (const c of cands.slice(0, 2)) {
+        add(symRef(s.symId), symRef(c.symId), "references", ref);
+        added++;
+      }
+      if (added >= 60) break;
+    }
+  }
+
+  return [...edges.values()].sort((a, b) =>
+    a.fromRef.localeCompare(b.fromRef) || a.relation.localeCompare(b.relation) || a.toRef.localeCompare(b.toRef),
+  );
+}
+
+function sha256(buf: Buffer): string {
+  return createHash("sha256").update(buf).digest("hex");
+}
+
+interface StoredSymbolRow {
+  sym_id: string;
+  file: string;
+  name: string;
+  kind: string;
+  parent: string;
+  start_line: number;
+  end_line: number;
+  signature: string;
+  snippet: string;
+  calls: string;
+  refs: string;
+}
+
+function rowToSymbol(r: StoredSymbolRow): CodeSymbol {
+  const parseList = (s: string): string[] => {
+    try {
+      const v = JSON.parse(s);
+      return Array.isArray(v) ? v.map(String) : [];
+    } catch {
+      return [];
+    }
+  };
+  return {
+    symId: r.sym_id,
+    file: r.file,
+    name: r.name,
+    kind: r.kind as CodeSymbolKind,
+    parent: r.parent,
+    startLine: Number(r.start_line),
+    endLine: Number(r.end_line),
+    signature: r.signature,
+    snippet: r.snippet,
+    calls: parseList(r.calls),
+    refs: parseList(r.refs),
+  };
+}
+
+/** Load indexed symbols for one repo (optionally filtered by file). */
+export function loadCodeSymbols(root: StoreRoot, repo: string, file?: string): CodeSymbol[] {
+  const rows = file
+    ? (root.db.db.prepare("SELECT sym_id, file, name, kind, parent, start_line, end_line, signature, snippet, calls, refs FROM code_symbols WHERE repo=? AND file=? ORDER BY sym_id").all(repo, file) as unknown as StoredSymbolRow[])
+    : (root.db.db.prepare("SELECT sym_id, file, name, kind, parent, start_line, end_line, signature, snippet, calls, refs FROM code_symbols WHERE repo=? ORDER BY sym_id").all(repo) as unknown as StoredSymbolRow[]);
+  return rows.map(rowToSymbol);
+}
+
+/**
+ * Index (or incrementally refresh) one repository into the root's code graph.
+ */
+export async function indexCodeRepo(
+  root: StoreRoot,
+  repoDir: string,
+  opts: { repo?: string; embed?: EmbedFn | null; now?: Date; maxFiles?: number; maxBytes?: number } = {},
+): Promise<CodeIndexStats> {
+  const abs = resolve(repoDir);
+  const repo = opts.repo?.trim() || basename(abs);
+  const nowIso = (opts.now ?? new Date()).toISOString();
+  const stats: CodeIndexStats = {
+    repo, filesScanned: 0, filesChanged: 0, filesUnchanged: 0, filesRemoved: 0,
+    symbols: 0, edges: 0, vectors: 0, vectorsSkipped: 0,
+  };
+
+  const existing = new Map<string, string>();
+  for (const r of root.db.db.prepare("SELECT path, sha FROM code_files WHERE repo=?").all(repo) as Array<{ path: string; sha: string }>) {
+    existing.set(String(r.path), String(r.sha));
+  }
+
+  const files = discoverRepoFiles(abs, { maxFiles: opts.maxFiles, maxBytes: opts.maxBytes });
+  stats.filesScanned = files.length;
+  const present = new Set(files);
+
+  const changed: Array<{ rel: string; sha: string; buf: Buffer }> = [];
+  for (const rel of files) {
+    let buf: Buffer;
+    try {
+      buf = readFileSync(resolve(abs, rel));
+    } catch {
+      continue;
+    }
+    const sha = sha256(buf);
+    if (existing.get(rel) === sha) {
+      stats.filesUnchanged++;
+      continue;
+    }
+    changed.push({ rel, sha, buf });
+  }
+  const removed = [...existing.keys()].filter((p) => !present.has(p));
+
+  const insertSym = root.db.db.prepare(
+    "INSERT INTO code_symbols (repo, sym_id, file, name, kind, parent, start_line, end_line, signature, snippet, calls, refs, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+  );
+  const upsertFile = root.db.db.prepare(
+    "INSERT INTO code_files (repo, path, sha, language, imports, indexed_at) VALUES (?,?,?,?,?,?) ON CONFLICT(root_key, repo, path) DO UPDATE SET sha=excluded.sha, language=excluded.language, imports=excluded.imports, indexed_at=excluded.indexed_at",
+  );
+  const delSymFile = root.db.db.prepare("DELETE FROM code_symbols WHERE repo=? AND file=?");
+  const delFile = root.db.db.prepare("DELETE FROM code_files WHERE repo=? AND path=?");
+  const oldSymIds = root.db.db.prepare("SELECT sym_id FROM code_symbols WHERE repo=? AND file=?");
+
+  const embedQueue: CodeSymbol[] = [];
+
+  const dropVectorsForFile = (rel: string): void => {
+    for (const r of oldSymIds.all(repo, rel) as Array<{ sym_id: string }>) {
+      try { root.db.dropPageVector(codeVectorKey(repo, String(r.sym_id))); } catch { /* best effort */ }
+    }
+  };
+
+  for (const p of removed) {
+    dropVectorsForFile(p);
+    delSymFile.run(repo, p);
+    delFile.run(repo, p);
+    stats.filesRemoved++;
+  }
+
+  for (const c of changed) {
+    const parsed = parseCodeFile(c.rel, c.buf.toString("utf8"));
+    if (!parsed) continue;
+    dropVectorsForFile(c.rel);
+    delSymFile.run(repo, c.rel);
+    upsertFile.run(repo, c.rel, c.sha, parsed.language, JSON.stringify(parsed.imports), nowIso);
+    for (const s of parsed.symbols) {
+      insertSym.run(repo, s.symId, s.file, s.name, s.kind, s.parent, s.startLine, s.endLine, s.signature, s.snippet, JSON.stringify(s.calls), JSON.stringify(s.refs), nowIso);
+      embedQueue.push(s);
+    }
+    stats.filesChanged++;
+    stats.symbols += parsed.symbols.length;
+  }
+
+  if (stats.filesChanged > 0 || stats.filesRemoved > 0) {
+    // Rebuild the graph projection from the full stored snapshot.
+    const fileRows = root.db.db.prepare("SELECT path, imports FROM code_files WHERE repo=? ORDER BY path").all(repo) as Array<{ path: string; imports: string }>;
+    const parsedFiles = fileRows.map((r) => {
+      let imports: string[] = [];
+      try { const v = JSON.parse(String(r.imports)); if (Array.isArray(v)) imports = v.map(String); } catch { /* empty */ }
+      return { path: String(r.path), imports };
+    });
+    const allSymbols = loadCodeSymbols(root, repo);
+    const edges = buildCodeEdges(parsedFiles, allSymbols);
+    root.db.db.prepare("DELETE FROM code_edges WHERE repo=?").run(repo);
+    const insEdge = root.db.db.prepare("INSERT INTO code_edges (repo, from_ref, to_ref, relation, evidence) VALUES (?,?,?,?,?) ON CONFLICT(root_key, repo, from_ref, to_ref, relation) DO NOTHING");
+    for (const e of edges) insEdge.run(repo, e.fromRef, e.toRef, e.relation, e.evidence);
+    stats.edges = edges.length;
+  } else {
+    const row = root.db.db.prepare("SELECT COUNT(*) AS n FROM code_edges WHERE repo=?").get(repo) as { n: number };
+    stats.edges = Number(row?.n ?? 0);
+  }
+
+  if (opts.embed && embedQueue.length > 0) {
+    const batchSize = 32;
+    for (let i = 0; i < embedQueue.length; i += batchSize) {
+      const batch = embedQueue.slice(i, i + batchSize);
+      const texts = batch.map((s) => `${s.name}\n${s.signature}\n${s.snippet}`.slice(0, 1800));
+      let res: { vectors: number[][]; model: string; tokens: number };
+      try {
+        res = await opts.embed(texts);
+      } catch {
+        stats.vectorsSkipped += batch.length;
+        continue;
+      }
+      if (!res.model || !Array.isArray(res.vectors)) {
+        stats.vectorsSkipped += batch.length;
+        continue;
+      }
+      for (let j = 0; j < batch.length; j++) {
+        const vec = res.vectors[j];
+        if (!vec || vec.length === 0) { stats.vectorsSkipped++; continue; }
+        const guard = root.db.setPageVectorGuarded(codeVectorKey(repo, batch[j].symId), res.model, Float32Array.from(vec), { policy: "reject" });
+        if (guard.written) stats.vectors++;
+        else stats.vectorsSkipped++;
+      }
+    }
+  }
+
+  return stats;
+}

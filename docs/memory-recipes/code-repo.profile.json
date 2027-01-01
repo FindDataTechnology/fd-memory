@@ -1,0 +1,11 @@
+{
+  "schema": "memory-profile/1",
+  "name": "code-repo",
+  "domain": "code",
+  "subject": "code",
+  "description": "仓库级代码记忆：符号定义/引用/调用图 + 代码向量 + 标识符关键词；结构性符号图由 yongyi code-index 从仓库派生，不进衰减",
+  "retention": { "kind": "decay", "halfLifeDays": 90, "floor": 0.1 },
+  "recallRelations": ["definition", "reference", "call", "import", "decision", "gotcha", "convention"],
+  "visibility": ["team"],
+  "mechanisms": ["keyword", "vector", "graph"]
+}

@@ -11,6 +11,8 @@ import { runStorageDoctor, runStoragePrune } from "./storage-doctor.js";
 import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/cli.js";
 import { mkdirSync, readFileSync } from "node:fs";
 import { validateMemoryProfile } from "./memory-profile.js";
+import { indexCodeRepo } from "./code-index.js";
+import { profileEmbedFromEnv } from "./profile-recall.js";
 
 function dataDir(): string {
   return process.env.FD_MEMORY_DATA || process.env.HOME + "/Library/Application Support/fd-memory";
@@ -46,6 +48,7 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi memory-profile list --root <rootKey>             list declared domain memory profiles
   yongyi memory-profile validate <file>                   validate a domain memory recipe file (memory-profile/1)
   yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
+  yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]   index a repository's symbol graph (code-repo profiles)
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -273,6 +276,21 @@ if (cmd === "serve") {
     console.error("memory-profile subcommand: list|validate|declare");
     process.exit(2);
   }
+} else if (cmd === "code-index") {
+  // Code symbol graph index (us-mkf-code-memory): us-mkf-code-memory.
+  //   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]
+  const dir = process.argv[3];
+  const rootKey = argValue("--root");
+  if (!dir || !rootKey) { console.error("usage: yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]"); process.exit(2); }
+  const wantEmbed = process.argv.includes("--embed");
+  const embed = wantEmbed ? profileEmbedFromEnv() : null;
+  if (wantEmbed && !embed) {
+    console.error("--embed needs FD_MEMORY_DISTILLER_URL (+ DISTILLER_SHARED_TOKEN) and FD_MEMORY_EMBED not off");
+    process.exit(2);
+  }
+  const root = new StoreRoot(dataDir(), rootKey);
+  const stats = await indexCodeRepo(root, dir, { repo: argValue("--repo"), embed });
+  console.log(JSON.stringify({ indexed: true, ...stats }, null, 1));
 } else if (cmd === "replay") {
   // Rebuild the observations index from the append-only JSONL truth. This is
   // the recovery path for "the SQLite index was lost / went out of sync" —

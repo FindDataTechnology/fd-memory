@@ -15,6 +15,7 @@ import { sliceToFilter, NormalizedFeedSlice } from "./feed.js";
 import { semanticRecall, semanticLlmFromEnv } from "./semantic-recall.js";
 import { profileMechanisms } from "./memory-profile.js";
 import { recallProfileSync, recallProfileSemantic, recallProfileVector, profileEmbedFromEnv, type ProfileRecallOutcome } from "./profile-recall.js";
+import { codeRecall } from "./code-recall.js";
 
 export interface McpTool {
   name: string;
@@ -454,7 +455,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
     },
     {
       name: "memory_query",
-      description: "Full-text search across your accessible partitions (each result carries its source). Optional filter: metadata key/values, time window, layer. Pass profile=<name> to recall under a declared domain memory profile (us-mkf-domain-memory-profiles): only what the profile's domain/relations/visibility/retention allow is returned, and the response's profile_report states how many candidates were excluded and why (\"已按剖面 X 排除 N 条\"). The profile's mechanisms pick the recall faces (us-mkf-memory-recipes / us-mkf-code-memory): seed faces keyword (default), semantic (LLM query expansion + rerank; unconfigured -> semantic_unavailable) or vector (embedding cosine over page_vectors; unconfigured -> vector_unavailable), plus modifiers graph (1–2 hop page_links expansion from the admitted seeds) and temporal (honour as_of). The response states mechanism (primary seed face) and applied_mechanisms; no configured face ever silently falls back to keyword.",
+      description: "Full-text search across your accessible partitions (each result carries its source). Optional filter: metadata key/values, time window, layer. Pass profile=<name> to recall under a declared domain memory profile (us-mkf-domain-memory-profiles): only what the profile's domain/relations/visibility/retention allow is returned, and the response's profile_report states how many candidates were excluded and why (\"已按剖面 X 排除 N 条\"). The profile's mechanisms pick the recall faces (us-mkf-memory-recipes / us-mkf-code-memory): seed faces keyword (default), semantic (LLM query expansion + rerank; unconfigured -> semantic_unavailable) or vector (embedding cosine over page_vectors; unconfigured -> vector_unavailable), plus modifiers graph (1–2 hop page_links expansion from the admitted seeds) and temporal (honour as_of). The response states mechanism (primary seed face) and applied_mechanisms; no configured face ever silently falls back to keyword. A code-domain profile (profile=<code-repo>, domain=code) recalls the indexed code symbol graph (yongyi code-index): keyword ∪ vector seeds -> 1–2 hop callers/callees graph -> RRF -> token-budgeted repo-map results (ref, path, lines, signature).",
       inputSchema: {
         type: "object",
         properties: {
@@ -463,7 +464,9 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           filter: FILTER_SCHEMA,
           include_superseded: { type: "boolean", description: "Include pages retired by a newer page (history opt-in)." },
           as_of: { type: "string", description: "ISO instant: read the store as it stood then — pages written by that moment and not yet retired by a supersede edge. Rows still alive then but retired later carry superseded_by/superseded_at. Omit for today's view." },
-          profile: { type: "string", description: "Declared domain memory profile name (see memory_profile_list). When set, results are filtered by that profile and profile_report carries the exclusion counts and the retention policy cited." },
+          profile: { type: "string", description: "Declared domain memory profile name (see memory_profile_list). When set, results are filtered by that profile and profile_report carries the exclusion counts and the retention policy cited. A code-domain profile (domain=code, e.g. code-repo) recalls the indexed symbol graph instead of wiki pages." },
+          repo: { type: "string", description: "Code profiles only: restrict the code memory query to one indexed repository name." },
+          budget: { type: "number", description: "Code profiles only: token budget for the repo-map view (default 2000)." },
           semantic: { type: "boolean", description: "When true, recall is paraphrase-tolerant (us-mkf-cross-session-qa): the server asks the configured semantic LLM for related search terms, unions the keyword hits, reranks them, and returns each hit with its session_id attribution (metadata.session_id / session source / session page). Requires FD_MEMORY_SEMANTIC_URL + FD_MEMORY_SEMANTIC_KEY on the server; otherwise semantic_unavailable." },
           ...targetProps,
         },
@@ -523,6 +526,42 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           // server dependency is missing is a named error, never a silent
           // keyword fallback.
           const mech = profileMechanisms(profile);
+          // Code-domain profiles recall the symbol graph (indexed by `yongyi
+          // code-index`), not wiki pages: keyword over identifiers/signatures,
+          // vector over code:<repo>@<sym_id> embeddings, graph over code_edges,
+          // fused by RRF and rendered as a token-budgeted repo-map view.
+          if (profile.subject === "code") {
+            const embed = mech.includes("vector") ? profileEmbedFromEnv() : null;
+            if (mech.includes("vector") && !embed) {
+              return err("vector_unavailable", {
+                profile: profileName,
+                mechanism: "vector",
+                hint: "this code profile declares the vector mechanism but the embed sidecar is unavailable on the server (set FD_MEMORY_DISTILLER_URL + DISTILLER_SHARED_TOKEN, and do not set FD_MEMORY_EMBED=off); configure it or redeclare the profile without \"vector\"",
+              });
+            }
+            const repoArg = typeof args.repo === "string" && args.repo.trim() ? args.repo.trim() : null;
+            const budget = typeof args.budget === "number" && Number.isFinite(args.budget) ? args.budget : 2000;
+            return codeRecall({ root, query: String(args.q), limit: cap, mechanisms: [...mech], repo: repoArg, embed, budget }).then((out) => text({
+              results: out.hits,
+              total: out.hits.length,
+              candidates: out.candidates,
+              truncated: out.truncated,
+              mechanism: out.mechanism,
+              applied_mechanisms: out.applied_mechanisms,
+              ...(out.vector ? { vector: out.vector } : {}),
+              ...(out.graph ? { graph: out.graph } : {}),
+              code: {
+                keyword: out.keyword,
+                ...(out.vector ? { vector: out.vector } : {}),
+                ...(out.graph ? { graph: out.graph } : {}),
+                budget_tokens: out.budget_tokens,
+                used_tokens: out.used_tokens,
+                repos: out.repos,
+                unindexed: out.unindexed,
+              },
+              ...(out.unindexed ? { hint: "no code index in this root yet — run: yongyi code-index <repoDir> --root <rootKey>" } : {}),
+            }));
+          }
           const shapeOutcome = (out: ProfileRecallOutcome) => {
             const results = out.hits.slice(0, cap).map((row) => shape(row as unknown as Record<string, unknown>));
             return text({

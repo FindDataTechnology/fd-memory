@@ -1,0 +1,441 @@
+// Code memory recall — `code-repo` domain profile (us-mkf-code-memory).
+//
+// Pipeline over the indexed symbol graph (src/code-index.ts):
+//   keyword   identifier / path / signature / snippet word match
+//   vector    embed the query, cosine over code:<repo>@<sym_id> page_vectors
+//   graph     caller/callee/defines/imports expansion 1–2 hops over code_edges
+//   fusion    reciprocal-rank fusion (RRF) across the faces that ran
+//   view      token-budgeted repo-map (signature-level hits, snippet preview)
+//
+// A face that is declared but unconfigured is a named error surfaced by the
+// caller (vector_unavailable), never a silent fallback.
+
+import type { StoreRoot } from "./store.js";
+import { type CodeSymbol, CODE_VECTOR_PREFIX, codeVectorKey, loadCodeSymbols } from "./code-index.js";
+import { cosine, type EmbedFn } from "./profile-recall.js";
+
+export interface CodeRecallArgs {
+  root: StoreRoot;
+  query: string;
+  limit: number;
+  mechanisms: string[];
+  repo?: string | null;
+  embed?: EmbedFn | null;
+  /** token budget for the repo-map view (default 2000) */
+  budget?: number;
+  now?: Date;
+}
+
+export interface CodeKeywordInfo {
+  tokens: string[];
+  candidates: number;
+}
+
+export interface CodeVectorInfo {
+  model: string;
+  dim: number;
+  scanned: number;
+  seeds: number;
+}
+
+export interface CodeGraphInfo {
+  seeds: number;
+  neighbors: number;
+  hops: number;
+  incoming: number;
+  outgoing: number;
+}
+
+export interface CodeVia {
+  from: string;
+  relation: string;
+  hop: number;
+}
+
+export interface CodeHit {
+  ref: string;
+  repo: string;
+  path: string;
+  name: string;
+  kind: string;
+  parent: string;
+  start_line: number;
+  end_line: number;
+  signature: string;
+  snippet: string;
+  score: number;
+  sources: string[];
+  via?: CodeVia[];
+}
+
+export interface CodeRecallOutcome {
+  hits: CodeHit[];
+  /** number of fused candidates before limit/budget */
+  candidates: number;
+  /** hits dropped by limit or token budget */
+  truncated: boolean;
+  /** primary seed face: semantic > vector > keyword (code profiles use keyword|vector) */
+  mechanism: "keyword" | "vector";
+  applied_mechanisms: string[];
+  keyword: CodeKeywordInfo;
+  vector?: CodeVectorInfo;
+  graph?: CodeGraphInfo;
+  budget_tokens: number;
+  used_tokens: number;
+  repos: string[];
+  /** repositories with no index yet */
+  unindexed: boolean;
+}
+
+const RRF_K = 60;
+
+export function codeQueryTokens(query: string): string[] {
+  const raw = query.toLowerCase().match(/[\p{L}\p{N}_$]+/gu) ?? [];
+  const out: string[] = [];
+  for (const t of raw) {
+    if (t.length < 2) continue;
+    if (!out.includes(t)) out.push(t);
+    if (out.length >= 8) break;
+  }
+  return out;
+}
+
+/** Estimate the repo-map token cost of one hit (whitespace-free char/4 heuristic). */
+export function codeHitTokens(hit: Pick<CodeHit, "signature" | "name" | "path">): number {
+  return Math.max(4, Math.ceil((hit.signature.length + hit.name.length + hit.path.length + 8) / 4));
+}
+
+export function codeRef(repo: string, symId: string): string {
+  return `${repo}/${symId}`;
+}
+
+function parseJsonList(s: unknown): string[] {
+  if (typeof s !== "string") return [];
+  try {
+    const v = JSON.parse(s);
+    return Array.isArray(v) ? v.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
+interface SymbolRow {
+  repo: string;
+  sym_id: string;
+  file: string;
+  name: string;
+  kind: string;
+  parent: string;
+  start_line: number;
+  end_line: number;
+  signature: string;
+  snippet: string;
+}
+
+interface Fused {
+  repo: string;
+  sym: CodeSymbol;
+  score: number;
+  sources: Set<string>;
+  via: CodeVia[];
+}
+
+function keywordSeed(
+  root: StoreRoot,
+  repo: string,
+  query: string,
+  tokens: string[],
+  symbolsById: Map<string, CodeSymbol>,
+  fused: Map<string, Fused>,
+): number {
+  if (tokens.length === 0) return 0;
+  const conds: string[] = [];
+  const params: string[] = [repo];
+  for (const t of tokens) {
+    conds.push("(name ILIKE ? OR signature ILIKE ? OR file ILIKE ? OR snippet ILIKE ?)");
+    const like = `%${t}%`;
+    params.push(like, like, like, like);
+  }
+  let rows: SymbolRow[] = [];
+  try {
+    rows = root.db.db.prepare(
+      `SELECT repo, sym_id, file, name, kind, parent, start_line, end_line, signature, snippet FROM code_symbols WHERE repo=? AND (${conds.join(" OR ")}) LIMIT 500`,
+    ).all(...params) as unknown as SymbolRow[];
+  } catch {
+    rows = [];
+  }
+  const phrase = query.trim().toLowerCase();
+  const scored: Array<{ id: string; score: number }> = [];
+  for (const r of rows) {
+    const name = String(r.name).toLowerCase();
+    const file = String(r.file).toLowerCase();
+    const sig = String(r.signature).toLowerCase();
+    const snip = String(r.snippet).toLowerCase();
+    let score = 0;
+    for (const t of tokens) {
+      if (name === t) score += 12;
+      else if (name.includes(t)) score += 8;
+      if (file.includes(t)) score += 4;
+      if (sig.includes(t)) score += 3;
+      if (snip.includes(t)) score += 1;
+    }
+    if (phrase.length >= 3) {
+      if (name === phrase) score += 25;
+      else if (sig.includes(phrase)) score += 6;
+    }
+    if (score > 0) scored.push({ id: String(r.sym_id), score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  const top = scored.slice(0, 100);
+  const maxScore = top.length ? top[0].score : 1;
+  top.forEach((s, i) => {
+    const sym = symbolsById.get(s.id);
+    if (!sym) return;
+    const f = fused.get(s.id) ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+    f.score += 1 / (RRF_K + i + 1);
+    f.sources.add("keyword");
+    f.via.push({ from: `keyword:${(s.score / maxScore).toFixed(3)}`, relation: "match", hop: 0 });
+    fused.set(s.id, f);
+  });
+  return top.length;
+}
+
+async function vectorSeed(
+  root: StoreRoot,
+  repo: string,
+  query: string,
+  embed: EmbedFn,
+  symbolsById: Map<string, CodeSymbol>,
+  fused: Map<string, Fused>,
+): Promise<CodeVectorInfo> {
+  const q = await embed([query]);
+  const qv = q.vectors[0];
+  if (!qv || qv.length === 0) return { model: q.model, dim: 0, scanned: 0, seeds: 0 };
+  const prefix = `${CODE_VECTOR_PREFIX}${repo}@`;
+  const scored: Array<{ id: string; score: number }> = [];
+  let scanned = 0;
+  for (const v of root.db.allPageVectors(q.model)) {
+    if (!v.page_rel.startsWith(prefix)) continue;
+    if (v.vector.length !== qv.length) continue;
+    scanned++;
+    scored.push({ id: v.page_rel.slice(prefix.length), score: cosine(qv, v.vector) });
+  }
+  // A vector seed must be meaningfully close: low-cosine neighbours are noise
+  // and would flood the fusion (and pre-visit every node before graph expansion).
+  scored.sort((a, b) => b.score - a.score || a.id.localeCompare(b.id));
+  const top = scored.filter((s) => s.score >= 0.2).slice(0, 30);
+  let seeds = 0;
+  top.forEach((s, i) => {
+    const sym = symbolsById.get(s.id);
+    if (!sym) return;
+    seeds++;
+    const f = fused.get(s.id) ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+    f.score += 1 / (RRF_K + i + 1);
+    f.sources.add("vector");
+    f.via.push({ from: `vector:${s.score.toFixed(3)}`, relation: "similar", hop: 0 });
+    fused.set(s.id, f);
+  });
+  return { model: q.model, dim: qv.length, scanned, seeds };
+}
+
+function graphExpand(
+  root: StoreRoot,
+  repo: string,
+  seedIds: string[],
+  symbolsById: Map<string, CodeSymbol>,
+  fused: Map<string, Fused>,
+  opts: { hops?: number; cap?: number } = {},
+): CodeGraphInfo {
+  const maxHops = Math.max(1, Math.min(2, opts.hops ?? 2));
+  const cap = Math.max(1, opts.cap ?? 60);
+  const expanded = new Set<string>();
+  const visited = new Set(seedIds);
+  let frontier = seedIds.slice(0, 80);
+  const seedCount = frontier.length;
+  let incoming = 0;
+  let outgoing = 0;
+  let order = 0;
+  const info: CodeGraphInfo = { seeds: seedCount, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  for (let hop = 1; hop <= maxHops && frontier.length > 0; hop++) {
+    const step: string[] = [];
+    for (const from of frontier) {
+      if (expanded.has(from)) continue;
+      expanded.add(from);
+      const fromRef = `sym:${from}`;
+      let rows: Array<{ from_ref: string; to_ref: string; relation: string }> = [];
+      try {
+        rows = root.db.db.prepare(
+          "SELECT from_ref, to_ref, relation FROM code_edges WHERE repo=? AND (from_ref=? OR to_ref=?) LIMIT 120",
+        ).all(repo, fromRef, fromRef) as unknown as Array<{ from_ref: string; to_ref: string; relation: string }>;
+      } catch {
+        rows = [];
+      }
+      for (const e of rows) {
+        let neighborId: string | null = null;
+        if (e.from_ref === fromRef && e.to_ref.startsWith("sym:")) {
+          neighborId = e.to_ref.slice(4);
+          if (neighborId === from) continue;
+        } else if (e.to_ref === fromRef && e.from_ref.startsWith("sym:")) {
+          neighborId = e.from_ref.slice(4);
+          if (neighborId === from) continue;
+        } else {
+          continue;
+        }
+        if (visited.has(neighborId)) continue;
+        visited.add(neighborId);
+        const sym = symbolsById.get(neighborId);
+        if (!sym) { visited.delete(neighborId); continue; }
+        if (e.from_ref === fromRef) outgoing++; else incoming++;
+        const f = fused.get(neighborId) ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+        f.score += 0.5 / (RRF_K + order + 1);
+        order++;
+        f.sources.add("graph");
+        f.via.push({ from, relation: e.relation, hop });
+        fused.set(neighborId, f);
+        step.push(neighborId);
+        info.neighbors++;
+        if (info.neighbors >= cap) break;
+      }
+      if (info.neighbors >= cap) break;
+    }
+    if (step.length > 0) info.hops = hop;
+    frontier = step;
+    if (info.neighbors >= cap) break;
+  }
+  info.incoming = incoming;
+  info.outgoing = outgoing;
+  return info;
+}
+
+/** List repositories that have a code index in this root. */
+export function listIndexedRepos(root: StoreRoot): Array<{ repo: string; files: number; symbols: number; edges: number }> {
+  const rows = root.db.db.prepare(
+    `SELECT f.repo AS repo,
+            (SELECT COUNT(*) FROM code_files x WHERE x.repo=f.repo) AS files,
+            (SELECT COUNT(*) FROM code_symbols s WHERE s.repo=f.repo) AS symbols,
+            (SELECT COUNT(*) FROM code_edges e WHERE e.repo=f.repo) AS edges
+     FROM (SELECT DISTINCT repo FROM code_files) f ORDER BY f.repo`,
+  ).all() as Array<{ repo: string; files: number; symbols: number; edges: number }>;
+  return rows.map((r) => ({ repo: String(r.repo), files: Number(r.files), symbols: Number(r.symbols), edges: Number(r.edges) }));
+}
+
+/**
+ * Recall over the code symbol graph under a code profile's mechanisms.
+ */
+export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcome> {
+  const { root, query } = args;
+  const mech = args.mechanisms ?? [];
+  const useVector = mech.includes("vector");
+  const useGraph = mech.includes("graph");
+  const tokens = codeQueryTokens(query);
+  const budget = Math.max(10, Math.floor(args.budget ?? 2000));
+  const limit = Math.max(1, Math.min(200, Math.floor(args.limit)));
+
+  let repos: string[];
+  if (args.repo && args.repo.trim()) repos = [args.repo.trim()];
+  else repos = listIndexedRepos(root).map((r) => r.repo);
+
+  const allHits: Array<{ hit: CodeHit; repoOrder: number; index: number }> = [];
+  const keywordInfo: CodeKeywordInfo = { tokens, candidates: 0 };
+  let vectorInfo: CodeVectorInfo | undefined;
+  let graphInfo: CodeGraphInfo | undefined;
+  let repoOrder = 0;
+
+  for (const repo of repos) {
+    const symbols = loadCodeSymbols(root, repo);
+    if (symbols.length === 0) continue;
+    const byId = new Map(symbols.map((s) => [s.symId, s]));
+    const fused = new Map<string, Fused>();
+
+    keywordInfo.candidates += keywordSeed(root, repo, query, tokens, byId, fused);
+    if (useVector && args.embed) {
+      const v = await vectorSeed(root, repo, query, args.embed, byId, fused);
+      vectorInfo = vectorInfo
+        ? { model: v.model, dim: v.dim, scanned: vectorInfo.scanned + v.scanned, seeds: vectorInfo.seeds + v.seeds }
+        : v;
+    }
+    if (useGraph && fused.size > 0) {
+      const seeds = [...fused.entries()]
+        .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
+        .map(([id]) => id);
+      const g = graphExpand(root, repo, seeds, byId, fused);
+      graphInfo = graphInfo
+        ? {
+            seeds: graphInfo.seeds + g.seeds,
+            neighbors: graphInfo.neighbors + g.neighbors,
+            hops: Math.max(graphInfo.hops, g.hops),
+            incoming: graphInfo.incoming + g.incoming,
+            outgoing: graphInfo.outgoing + g.outgoing,
+          }
+        : g;
+    }
+
+    const ordered = [...fused.entries()].sort(
+      (a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]),
+    );
+    ordered.forEach(([id, f], i) => {
+      const order: string[] = ["keyword", "vector", "graph"];
+      const sources = order.filter((s) => f.sources.has(s));
+      allHits.push({
+        repoOrder,
+        index: i,
+        hit: {
+          ref: codeRef(repo, id),
+          repo,
+          path: f.sym.file,
+          name: f.sym.name,
+          kind: f.sym.kind,
+          parent: f.sym.parent,
+          start_line: f.sym.startLine,
+          end_line: f.sym.endLine,
+          signature: f.sym.signature,
+          snippet: f.sym.snippet.length > 400 ? f.sym.snippet.slice(0, 400) + "…" : f.sym.snippet,
+          score: Math.round(f.score * 1e6) / 1e6,
+          sources,
+          ...(f.via.length ? { via: f.via.slice(0, 4) } : {}),
+        },
+      });
+    });
+    repoOrder++;
+  }
+
+  allHits.sort((a, b) => b.hit.score - a.hit.score || a.repoOrder - b.repoOrder || a.index - b.index);
+  const candidates = allHits.length;
+
+  // Token-budgeted repo-map view: signatures first, snippets previewed.
+  const picked: CodeHit[] = [];
+  let used = 0;
+  for (const h of allHits) {
+    const cost = codeHitTokens(h.hit);
+    if (picked.length >= limit) break;
+    if (used + cost > budget) break;
+    picked.push(h.hit);
+    used += cost;
+  }
+  const truncated = candidates > picked.length;
+
+  const primary: "keyword" | "vector" = useVector && (mech.includes("keyword") === false || (vectorInfo?.seeds ?? 0) > 0)
+    ? "vector"
+    : useVector && keywordInfo.candidates === 0
+      ? "vector"
+      : "keyword";
+  const applied: string[] = [];
+  if (keywordInfo.candidates > 0 || !useVector) applied.push("keyword");
+  if (vectorInfo) applied.push("vector");
+  if (graphInfo) applied.push("graph");
+
+  return {
+    hits: picked,
+    candidates,
+    truncated,
+    mechanism: primary,
+    applied_mechanisms: applied,
+    keyword: keywordInfo,
+    ...(vectorInfo ? { vector: vectorInfo } : {}),
+    ...(graphInfo ? { graph: graphInfo } : {}),
+    budget_tokens: budget,
+    used_tokens: used,
+    repos,
+    unindexed: repos.length === 0,
+  };
+}

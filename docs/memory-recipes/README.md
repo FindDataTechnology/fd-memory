@@ -25,6 +25,7 @@
 | `content-preference.profile.json` | content | decay 120d / floor 0.15 | keyword + semantic | 内容口味：措辞改写大，偏好漂移慢 |
 | `research-snapshot.profile.json` | research | window 30d | keyword | 投研时点快照与修订史 |
 | `legal-dossier.profile.json` | legal | permanent | keyword | 法律判例/条款永久留存 |
+| `code-repo.profile.json` | code（`subject: "code"`） | decay 90d / floor 0.1 | keyword + vector + graph | 仓库符号图（`yongyi code-index` 派生）+ 代码向量 + 调用/引用图 |
 
 ## 使用
 
@@ -42,9 +43,25 @@ MCP 面等价工具：`memory_profile_declare`（`profile` 可带 `mechanisms`�
 
 给一条记忆归到某个领域：在页面 `metadata` 里写 `{ "domain": "...", "relation": "...", "audience": "..." }`（缺任一项都会被该剖面的规则排除并计数）。
 
+### 代码记忆 `code-repo`（`subject: "code"`）
+
+`code-repo.profile.json` 声明 `subject: "code"`，`memory_query profile=code-repo` 读的不是 wiki 页面而是仓库符号图：
+
+```bash
+# 索引/增量刷新一个仓库（TS/TSX/JS；按文件 sha256 增量，改动的文件重建符号与边）
+yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
+```
+
+- 索引落三张表：`code_files`（路径/sha/语言/相对导入）、`code_symbols`（file/class/function/method/interface/type/enum，签名、片段、callee、refs）、`code_edges`（`defines`、`contains`、`imports`、`calls`、`references`）。结构性符号图是随 commit 刷新的派生快照，不进衰减。
+- 带 `--embed` 时（或通过 MCP 服务配置 `FD_MEMORY_DISTILLER_URL`）把每个符号的 `name + signature + snippet` 嵌入并写入既有 `page_vectors`，键为 `code:<repo>@<sym_id>`。
+- `memory_query { q, profile: "code-repo", repo?: <name>, budget?: 2000 }`：keyword（标识符/路径/签名/片段）∪ vector（余弦 ≥ 0.2 的种子）→ graph 沿 `code_edges` 扩 1–2 跳（callers/callees 分开计数）→ RRF 融合 → token 预算内输出 repo-map 视图（`ref`、`path`、`start_line/end_line`、`signature`、`snippet`、`sources`、`via`）。
+- 剖面声明了 `vector` 而服务端没有嵌入边车（或 `FD_MEMORY_EMBED=off`）时返回 `vector_unavailable`，不静默降级；只想跑 keyword+graph 时另声明 `mechanisms: ["keyword","graph"]` 的 code 剖面（同步、不需要边车）。
+- 仍未做：知识页（decision/gotcha/convention）挂到符号节点、代码检索消融评测（见 `domain-memory-solutions.md` 与 change `memory-knowledge-fabric-m3` 的 A2/A3）。
+
 ## 后续可加的机制（不属于当前已实现范围）
 
 `vector`、`graph`（`page_links` 共享实体一跳/两跳）、`temporal`（`as_of`）已登记并接入 `memory_query profile=`（`src/profile-recall.ts`，测试 `src/test/memory-mechanisms.test.ts`）。
-仍属后续：代码符号图索引（tree-sitter 抽 defines/references/calls/imports/contains 写进图）、聚合/计数、衰减加权排序——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
+代码符号图索引（`src/code-index.ts`，ast-grep AST 抽 defines/contains/calls/references/imports）与 `code-repo` 召回（`src/code-recall.ts`，测试 `src/test/code-memory.test.ts`）已落地 A1。
+仍属后续：代码知识页挂符号与消融评测（A2/A3）、聚合/计数、衰减加权排序——每个新原语都要先登记到 `RECALL_MECHANISMS`、在剖面里可声明，并在它针对的题型上给出对照增益（例如 `bench/longmemeval-s-qa-report.json` 的 `single-session-preference` 子集）。
 
 五个急需领域（金融 / 法律 / ERP / 编程代码 / 自媒体）的现状盘点、方案设计与机制原语缺口见 `domain-memory-solutions.md`（Tide change `memory-knowledge-fabric-m3`）。

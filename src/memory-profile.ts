@@ -10,6 +10,9 @@
 //   schema:          "memory-profile/1"
 //   name:            profile id, ^[a-z0-9][a-z0-9._-]{0,63}$
 //   domain:          the domain this profile governs (e.g. "legal")
+//   subject?:        "pages" (default) | "code" — what objects recall reads:
+//                    wiki pages under the profile rules, or the indexed code
+//                    symbol graph (code-repo; yongyi code-index)
 //   description?:    free text
 //   retention:       { kind: "permanent" }
 //                  | { kind: "window", days: N }
@@ -86,6 +89,8 @@ export interface MemoryProfile {
   name: string;
   domain: string;
   description?: string;
+  /** What recall reads: wiki pages (default) or the indexed code symbol graph. */
+  subject?: "pages" | "code";
   retention: MemoryRetention;
   recallRelations: string[];
   visibility: string[];
@@ -101,7 +106,7 @@ export interface MemoryProfileError {
 }
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,63}$/;
-const TOP_KEYS = new Set(["schema", "name", "domain", "description", "retention", "recallRelations", "visibility", "mechanisms", "declaredAt"]);
+const TOP_KEYS = new Set(["schema", "name", "domain", "description", "subject", "retention", "recallRelations", "visibility", "mechanisms", "declaredAt"]);
 const RETENTION_KEYS = new Set(["kind", "days", "halfLifeDays", "floor"]);
 
 function isNonEmptyStringArray(v: unknown): v is string[] {
@@ -138,6 +143,10 @@ export function validateMemoryProfile(raw: unknown): { ok: true; profile: Memory
   else if (typeof o.domain !== "string" || !o.domain.trim()) push("profile_domain_invalid", "domain", "domain must be a non-empty string");
 
   if (o.description !== undefined && typeof o.description !== "string") push("profile_description_invalid", "description", "description must be a string");
+
+  if (o.subject !== undefined && o.subject !== "pages" && o.subject !== "code") {
+    push("profile_subject_invalid", "subject", 'subject must be "pages" or "code"');
+  }
 
   if (o.retention === undefined) {
     push("profile_required_field_missing", "retention", 'missing required field "retention" — there is no implicit "default is long-term"');
@@ -205,6 +214,7 @@ export function validateMemoryProfile(raw: unknown): { ok: true; profile: Memory
       ? [...new Set(o.mechanisms as RecallMechanism[])]
       : [...DEFAULT_RECALL_MECHANISMS],
     ...(typeof o.description === "string" ? { description: o.description } : {}),
+    ...(o.subject === "pages" || o.subject === "code" ? { subject: o.subject } : {}),
     ...(typeof o.declaredAt === "string" ? { declaredAt: o.declaredAt } : {}),
   };
   return { ok: true, profile };

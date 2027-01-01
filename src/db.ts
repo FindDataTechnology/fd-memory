@@ -33,6 +33,9 @@ export const SHARED_TABLES: string[] = [
   "distill_state",
   "tier_proposals",
   "memory_policy",
+  "code_files",
+  "code_symbols",
+  "code_edges",
 ];
 
 /**
@@ -300,7 +303,9 @@ export class RootDb {
   // 作为共享 schema 的 COMMENT 标记，applySchema 据此判断是否重放。
   // 14 — observations 主键改 (root_key, id)：全局 id 主键会让按 root 导入时
   // 各 root 的本机 id 撞键（旧 SQLite 每个 root 的 observation id 都从 1 起）。
-  static readonly SCHEMA_VERSION = 15;
+  // 16 — code_files / code_symbols / code_edges (us-mkf-code-memory)：代码符号图
+  // 快照（文件哈希增量、defines/contains/calls/references/imports 边）。
+  static readonly SCHEMA_VERSION = 16;
 
   /**
    * The closed domain-key vocabulary (add-domain-memory-schema).

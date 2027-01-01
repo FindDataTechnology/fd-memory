@@ -189,3 +189,22 @@ bindings:
       sidecar is unconfigured and otherwise recalls a zero-bigram paraphrase with profile filtering and exclusion
       counts; graph expands keyword+graph recall 2 hops along page_links and counts profile-excluded neighbours;
       temporal honours as_of (old conclusion + superseded_by at as_of, revised conclusion today).
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
+    scenario: A1
+    tests:
+      - "src/test/code-memory.test.ts::memory_query profile=code-repo-kg recalls through the symbol graph and honours the repo-map token budget"
+      - "src/test/code-memory.test.ts::the shipped code-repo recipe recalls a zero-overlap paraphrase via code vectors and degrades loudly without an embedder"
+      - "src/test/code-memory.test.ts::code-index CLI indexes a repo and skips it on the second run"
+    evidenceMode: real
+    note: >-
+      Real StoreRoot + PG schema 16 + ast-grep TS/JS/TSX parse: yongyi code-index builds code_files/code_symbols/code_edges
+      (defines / contains / imports with .js→.ts resolution / calls / references) incrementally by file sha256 (CLI run 1:
+      3 files changed, 6+ symbols, 6+ edges; run 2: 0 changed, 3 unchanged, same edges; unit test also covers one-file edit
+      and delete). memory_query profile=code-repo (shipped recipe: subject=code, mechanisms keyword|vector|graph) embeds
+      symbols through the local embed sidecar into page_vectors under code:<repo>@<sym_id>, recalls a zero-keyword
+      paraphrase via vector cosine (vector.scanned≥6, results[0]=computeBackoff, keyword.candidates=0), expands 1–2 hops
+      over code_edges to callers (retryLoop, withRetry graph-only with via relation=calls hop=1), fuses with RRF, reports
+      mechanism/applied_mechanisms/vector/graph, and returns a token-budgeted repo-map view (budget 30 → truncated=true,
+      used_tokens ≤ budget_tokens). With the embedder disabled the vector-declaring code profile returns the named error
+      vector_unavailable (no silent keyword fallback). A keyword+graph code profile works synchronously without an embedder.

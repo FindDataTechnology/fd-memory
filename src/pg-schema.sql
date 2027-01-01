@@ -273,6 +273,54 @@ CREATE TABLE IF NOT EXISTS memory_policy (
   PRIMARY KEY (root_key, scope)
 );
 
+-- ── 代码记忆（us-mkf-code-memory）：符号图快照，随 commit 刷新 ──────────────
+-- 结构性符号由仓库派生、可随时重建，不进衰减；人的 decision/gotcha 仍走 pages。
+CREATE TABLE IF NOT EXISTS code_files (
+  root_key   TEXT NOT NULL DEFAULT current_setting('app.root_key', true),
+  repo       TEXT NOT NULL,
+  path       TEXT NOT NULL,
+  sha        TEXT NOT NULL,
+  language   TEXT NOT NULL,
+  imports    TEXT NOT NULL DEFAULT '[]',
+  indexed_at TEXT NOT NULL,
+  PRIMARY KEY (root_key, repo, path)
+);
+
+CREATE TABLE IF NOT EXISTS code_symbols (
+  root_key  TEXT NOT NULL DEFAULT current_setting('app.root_key', true),
+  repo      TEXT NOT NULL,
+  sym_id    TEXT NOT NULL,
+  file      TEXT NOT NULL,
+  name      TEXT NOT NULL,
+  kind      TEXT NOT NULL,
+  parent    TEXT NOT NULL DEFAULT '',
+  start_line INTEGER NOT NULL,
+  end_line   INTEGER NOT NULL,
+  signature  TEXT NOT NULL DEFAULT '',
+  snippet    TEXT NOT NULL DEFAULT '',
+  calls      TEXT NOT NULL DEFAULT '[]',
+  refs       TEXT NOT NULL DEFAULT '[]',
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (root_key, repo, sym_id)
+);
+CREATE INDEX IF NOT EXISTS code_symbols_name ON code_symbols(root_key, repo, name);
+CREATE INDEX IF NOT EXISTS code_symbols_file ON code_symbols(root_key, repo, file);
+CREATE INDEX IF NOT EXISTS code_symbols_name_trgm ON code_symbols USING gin (name public.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS code_symbols_sig_trgm ON code_symbols USING gin (signature public.gin_trgm_ops);
+CREATE INDEX IF NOT EXISTS code_symbols_snippet_trgm ON code_symbols USING gin (snippet public.gin_trgm_ops);
+
+CREATE TABLE IF NOT EXISTS code_edges (
+  root_key TEXT NOT NULL DEFAULT current_setting('app.root_key', true),
+  repo     TEXT NOT NULL,
+  from_ref TEXT NOT NULL,
+  to_ref   TEXT NOT NULL,
+  relation TEXT NOT NULL,
+  evidence TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (root_key, repo, from_ref, to_ref, relation)
+);
+CREATE INDEX IF NOT EXISTS code_edges_from ON code_edges(root_key, repo, from_ref);
+CREATE INDEX IF NOT EXISTS code_edges_to ON code_edges(root_key, repo, to_ref);
+
 -- ── 行级隔离（RLS）──────────────────────────────────────────────────────────
 -- 应用连接以 fd_memory_app 角色运行（schema/表 owner），FORCE 让 owner 也必须
 -- 经过策略；策略按连接级 GUC app.root_key 过滤。未设置该 GUC 时
@@ -285,7 +333,8 @@ BEGIN
   FOREACH t IN ARRAY ARRAY[
     'schema_meta','pages','observations','hook_dedupe','observe_dedupe','handoffs',
     'writes','oversight_reads','superseded_edges','page_links','page_vectors',
-    'share_grants','share_reads','distill_state','tier_proposals','memory_policy'
+    'share_grants','share_reads','distill_state','tier_proposals','memory_policy',
+    'code_files','code_symbols','code_edges'
   ] LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);

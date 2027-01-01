@@ -30,8 +30,8 @@
 |---|---|---|
 | `keyword` | 全文索引 | 已实现 |
 | `semantic` | LLM 扩展 + 重排 | 已实现（非向量） |
-| `vector` | dense embedding 召回：经 embed 边车把查询变向量，对 `page_vectors` 全量余弦取 Top-N，再过剖面 | **已实现并登记**（`src/profile-recall.ts`，`memory_query profile=` 走 `vector_unavailable` 命名错误；线上 `FD_MEMORY_EMBED=off`、`memory.page_vectors=0`，要启用需配嵌入边车并写入向量）。页面向量目前由 distill 写入 facts/experiences；代码符号页的向量写入随代码索引器落地 |
-| `graph` | 图扩展：从已准入种子沿 `page_links` 扩 1–2 跳（`readPageNeighbors` + supersede 链 + `as_of`） | **已实现并登记**（共享实体图）；**代码符号图仍待做**：tree-sitter 抽 def/ref/call/import 写进图 |
+| `vector` | dense embedding 召回：经 embed 边车把查询变向量，对 `page_vectors` 全量余弦取 Top-N，再过剖面 | **已实现并登记**（`src/profile-recall.ts`，`memory_query profile=` 走 `vector_unavailable` 命名错误；线上 `FD_MEMORY_EMBED=off`、`memory.page_vectors=0`，要启用需配嵌入边车并写入向量）。页面向量目前由 distill 写入 facts/experiences；**代码符号向量**由 `yongyi code-index --embed` 写入 `code:<repo>@<sym_id>`（`src/code-index.ts`） |
+| `graph` | 图扩展：从已准入种子沿 `page_links` 扩 1–2 跳（`readPageNeighbors` + supersede 链 + `as_of`）；代码域走 `code_edges`（defines/contains/imports/calls/references） | **已实现并登记**（共享实体图）；**代码符号图已实现**（`src/code-index.ts` 用 ast-grep AST 抽取 TS/TSX/JS，落 `code_files/code_symbols/code_edges`，`yongyi code-index` 按文件 sha256 增量；`src/code-recall.ts` 在 `memory_query profile=code-repo` 里做 keyword∪vector 种子 → 1–2 跳图扩展 → RRF → token 预算 repo-map） |
 | `temporal` | `as_of` 时点读取 + `superseded_edges` 双时态（按写入时刻 + 退役时刻看当时视图） | **已实现并登记**为配方修饰机制（keyword 种子面 + graph 扩展生效；semantic 种子面暂不传 `as_of`） |
 
 每个新机制必须先登记到 `RECALL_MECHANISMS`、在配方里可声明，并在它针对的题型上给出对照增益（负/零增益不写进配方）。
@@ -89,7 +89,7 @@ q → keyword 候选 ∪ vector top-k → 种子符号
 - 内部：在 fd-memory / fd-knowledge / tide 三个仓库上出题（「谁调用 X」「改接口要动哪些文件」「上次这个坑怎么解的」）。
 - 消融：`keyword` 基线 vs `+vector` vs `+graph` vs `+vector+graph`，报 Recall@k / NDCG@10 与 token 预算（1k/2k/4k）。
 
-**实施顺序**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ② tree-sitter 符号图索引器 + 增量（按文件哈希）→ ③ `code-repo` 配方 + 检索融合 → ④ 评测集与消融 → ⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）。
+**实施顺序与状态**：① 登记 `vector`/`graph`/`temporal` 机制原语 → ✅（`src/profile-recall.ts`，测试 `memory-mechanisms.test.ts`）；② 符号图索引器 + 增量（按文件哈希）→ ✅ TS/TSX/JS 用 `@ast-grep/napi` AST（`src/code-index.ts`；Python/Go 待加）；③ `code-repo` 配方 + 检索融合 → ✅ A1（`docs/memory-recipes/code-repo.profile.json` + `src/code-recall.ts`，测试 `code-memory.test.ts`）；④ 知识页挂符号（A2）+ 评测集与消融（A3）→ 待做；⑤ 再决定是否引入更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代检索）。
 
 ## 3. 其余四域的方案要点
 
