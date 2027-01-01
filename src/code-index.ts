@@ -72,6 +72,14 @@ export interface CodeIndexStats {
   edges: number;
   vectors: number;
   vectorsSkipped: number;
+  /** Set only when `indexCodeRepo` was called with `reembed: true`. */
+  reembed?: boolean;
+  /** Old `code:<repo>@%` vectors deleted by a successful reembed (0 when aborted or refused). */
+  vectorsCleared?: number;
+  /** Embedding model a successful reembed wrote (`null` when nothing was written). */
+  vectorModel?: string | null;
+  /** Why a reembed embedding pass was aborted; the old vectors were left untouched. */
+  vectorError?: string;
 }
 
 export const CODE_VECTOR_PREFIX = "code:";
@@ -79,6 +87,101 @@ export const CODE_VECTOR_PREFIX = "code:";
 /** Vector key for one symbol row (also the page_vectors.page_rel value). */
 export function codeVectorKey(repo: string, symId: string): string {
   return `${CODE_VECTOR_PREFIX}${repo}@${symId}`;
+}
+
+/**
+ * Raised by `indexCodeRepo(..., { reembed: true })` when the store already
+ * holds `page_vectors` outside this repo's `code:<repo>@` namespace under a
+ * different embedding model. The store is one-model-per-store (see
+ * `setPageVectorGuarded`), so writing a second model would make
+ * `allPageVectors(model)` silently hide the other rows. The migration is
+ * refused before any old code vector is deleted.
+ */
+export class CodeVectorModelConflictError extends Error {
+  readonly code = "code_vector_model_conflict";
+  readonly dominantModel: string;
+  readonly requestedModel: string;
+  constructor(dominantModel: string, requestedModel: string) {
+    super(
+      `reembed refused: store holds vectors outside code:<repo>@ for model "${dominantModel}" ` +
+        `(requested model "${requestedModel}"); old code vectors were kept`,
+    );
+    this.name = "CodeVectorModelConflictError";
+    this.dominantModel = dominantModel;
+    this.requestedModel = requestedModel;
+  }
+}
+
+/** Escape LIKE metacharacters so a repo name with `_` / `%` cannot widen the match. */
+function likePrefixPattern(prefix: string): string {
+  return prefix.replace(/[\\%_]/g, (m) => `\\${m}`) + "%";
+}
+
+/** Count `page_vectors` rows whose page_rel matches an escaped LIKE pattern. */
+function countVectorsLike(root: StoreRoot, pattern: string): number {
+  const row = root.db.db.prepare("SELECT COUNT(*) AS n FROM page_vectors WHERE page_rel LIKE ? ESCAPE '\\'").get(pattern) as { n: number | string } | undefined;
+  return Number(row?.n ?? 0);
+}
+
+/** Delete this repo's code vectors only; other repos' code vectors and page vectors are untouched. */
+function deleteCodeVectors(root: StoreRoot, pattern: string): number {
+  const before = countVectorsLike(root, pattern);
+  if (before > 0) root.db.db.prepare("DELETE FROM page_vectors WHERE page_rel LIKE ? ESCAPE '\\'").run(pattern);
+  return before;
+}
+
+/**
+ * Dominant model among `page_vectors` rows outside this repo's code namespace
+ * whose model differs from the one a reembed is about to write; null when no
+ * such row exists. Rows already on the requested model do not block.
+ */
+function conflictingVectorModel(root: StoreRoot, codePattern: string, requestedModel: string): string | null {
+  const rows = root.db.db.prepare(
+    "SELECT model, COUNT(*) AS n FROM page_vectors WHERE page_rel NOT LIKE ? ESCAPE '\\' AND model <> ? GROUP BY model ORDER BY n DESC, model ASC",
+  ).all(codePattern, requestedModel) as Array<{ model: string; n: number | string }>;
+  return rows.length > 0 ? String(rows[0].model) : null;
+}
+
+function symbolEmbedText(s: CodeSymbol): string {
+  return `${s.name}\n${s.signature}\n${s.snippet}`.slice(0, 1800);
+}
+
+type PrecomputedCodeVectors =
+  | { ok: true; model: string; vectors: Float32Array[] }
+  | { ok: false; error: string };
+
+/**
+ * Reembed pre-pass: embed every symbol in memory first. Any failed / empty /
+ * model-switching batch aborts the whole run so the old vectors are never
+ * deleted for a half-finished migration.
+ */
+async function precomputeCodeVectors(symbols: CodeSymbol[], embed: EmbedFn): Promise<PrecomputedCodeVectors> {
+  const batchSize = 32;
+  const vectors: Float32Array[] = [];
+  let model = "";
+  for (let i = 0; i < symbols.length; i += batchSize) {
+    const batchNo = Math.floor(i / batchSize) + 1;
+    const batch = symbols.slice(i, i + batchSize);
+    let res: { vectors: number[][]; model: string; tokens: number };
+    try {
+      res = await embed(batch.map(symbolEmbedText));
+    } catch (e) {
+      return { ok: false, error: `embedding batch ${batchNo} failed: ${(e as Error)?.message ?? String(e)}` };
+    }
+    if (!res || !res.model || !Array.isArray(res.vectors) || res.vectors.length !== batch.length) {
+      return { ok: false, error: `embedding batch ${batchNo} returned no usable vectors` };
+    }
+    if (!model) model = res.model;
+    else if (res.model !== model) {
+      return { ok: false, error: `embedding model changed mid-run: "${model}" -> "${res.model}"` };
+    }
+    for (let j = 0; j < batch.length; j++) {
+      const vec = res.vectors[j];
+      if (!vec || vec.length === 0) return { ok: false, error: `embedding batch ${batchNo} is missing vector ${j}` };
+      vectors.push(Float32Array.from(vec));
+    }
+  }
+  return { ok: true, model, vectors };
 }
 
 const CODE_EXTENSIONS: Record<string, ParsedCodeFile["language"]> = {
@@ -689,19 +792,28 @@ export function loadCodeSymbols(root: StoreRoot, repo: string, file?: string): C
 
 /**
  * Index (or incrementally refresh) one repository into the root's code graph.
+ *
+ * `reembed: true` re-embeds every stored symbol of the repo (unchanged files
+ * included) and is all-or-nothing: all batches are computed in memory first,
+ * then the repo's old `code:<repo>@%` vectors are deleted and replaced. A
+ * failed batch keeps the old vectors and reports `vectorError`; a store that
+ * already holds vectors for another model outside `code:<repo>@` throws
+ * `CodeVectorModelConflictError` before anything is deleted.
  */
 export async function indexCodeRepo(
   root: StoreRoot,
   repoDir: string,
-  opts: { repo?: string; embed?: EmbedFn | null; now?: Date; maxFiles?: number; maxBytes?: number } = {},
+  opts: { repo?: string; embed?: EmbedFn | null; now?: Date; maxFiles?: number; maxBytes?: number; reembed?: boolean } = {},
 ): Promise<CodeIndexStats> {
   const abs = resolve(repoDir);
   const repo = opts.repo?.trim() || basename(abs);
+  const reembed = opts.reembed === true;
   const nowIso = (opts.now ?? new Date()).toISOString();
   const stats: CodeIndexStats = {
     repo, filesScanned: 0, filesChanged: 0, filesUnchanged: 0, filesRemoved: 0,
     symbols: 0, edges: 0, vectors: 0, vectorsSkipped: 0,
   };
+  if (reembed) stats.reembed = true;
 
   const existing = new Map<string, string>();
   for (const r of root.db.db.prepare("SELECT path, sha FROM code_files WHERE repo=?").all(repo) as Array<{ path: string; sha: string }>) {
@@ -741,7 +853,12 @@ export async function indexCodeRepo(
 
   const embedQueue: CodeSymbol[] = [];
 
+  // A reembed that has an embedder keeps every old code vector until the
+  // atomic clear-after-precompute step below: a failed batch must leave the
+  // store exactly as it was, changed and removed files included.
+  const deferVectorDrop = reembed && !!opts.embed;
   const dropVectorsForFile = (rel: string): void => {
+    if (deferVectorDrop) return;
     for (const r of oldSymIds.all(repo, rel) as Array<{ sym_id: string }>) {
       try { root.db.dropPageVector(codeVectorKey(repo, String(r.sym_id))); } catch { /* best effort */ }
     }
@@ -787,11 +904,40 @@ export async function indexCodeRepo(
     stats.edges = Number(row?.n ?? 0);
   }
 
-  if (opts.embed && embedQueue.length > 0) {
+  const codePattern = likePrefixPattern(`${CODE_VECTOR_PREFIX}${repo}@`);
+  if (reembed) {
+    stats.vectorsCleared = 0;
+    stats.vectorModel = null;
+    if (opts.embed) {
+      // Reembed ignores the sha-incremental skip: every symbol the repo has
+      // now — unchanged files included — goes into the embedding queue.
+      const targets = loadCodeSymbols(root, repo);
+      if (targets.length === 0) {
+        // The repo is empty now; its stale code vectors are still dropped.
+        stats.vectorsCleared = deleteCodeVectors(root, codePattern);
+      } else {
+        const pre = await precomputeCodeVectors(targets, opts.embed);
+        if (!pre.ok) {
+          stats.vectorsSkipped += targets.length;
+          stats.vectorError = pre.error;
+          return stats;
+        }
+        const conflict = conflictingVectorModel(root, codePattern, pre.model);
+        if (conflict) throw new CodeVectorModelConflictError(conflict, pre.model);
+        stats.vectorsCleared = deleteCodeVectors(root, codePattern);
+        stats.vectorModel = pre.model;
+        for (let i = 0; i < targets.length; i++) {
+          const guard = root.db.setPageVectorGuarded(codeVectorKey(repo, targets[i].symId), pre.model, pre.vectors[i], { policy: "reject" });
+          if (guard.written) stats.vectors++;
+          else stats.vectorsSkipped++;
+        }
+      }
+    }
+  } else if (opts.embed && embedQueue.length > 0) {
     const batchSize = 32;
     for (let i = 0; i < embedQueue.length; i += batchSize) {
       const batch = embedQueue.slice(i, i + batchSize);
-      const texts = batch.map((s) => `${s.name}\n${s.signature}\n${s.snippet}`.slice(0, 1800));
+      const texts = batch.map(symbolEmbedText);
       let res: { vectors: number[][]; model: string; tokens: number };
       try {
         res = await opts.embed(texts);

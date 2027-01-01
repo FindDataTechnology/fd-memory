@@ -1,0 +1,265 @@
+{
+  "schema": "object-instance/1",
+  "envelope": "spec-envelope/1",
+  "id": "pkt-002-architecture-impact",
+  "title": "架构规格更新",
+  "version": "1.0.0",
+  "status": "review",
+  "owner": "tide",
+  "objectType": "document",
+  "kind": "architecture-spec",
+  "template": {
+    "id": "doc-architecture-spec",
+    "version": "1.1.0",
+    "digest": "sha256:58d4354d8c95279a9f6045067fbfb3ae97ce42af1232804b5d2adf3c66ecc003"
+  },
+  "blocks": {
+    "summary": "本机制为 fd-memory 的代码记忆 graph 面提供纯函数 ego 图排序内核 rankEgoGraph，并在 codeRecall 中默认启用（graphRanking: \"ego\"）：从融合结果 top 5 的 keyword/vector 命中起跳，沿 code_edges 双向遍历，按 relation 边权 × 每跳 decay 传播最多 3 跳，单路径最高分防环，确定性排序并截断 maxNodes；graphRanking: \"legacy\" 保留旧 graphExpand 作为回切。不拥有 code-index 解析与边投影、数据库 schema、外部 embedding 在线评测与 MCP 参数暴露。",
+    "invariants": [
+      {
+        "id": "INV-EGO-PURE-DETERMINISTIC",
+        "statement": "rankEgoGraph 为纯函数（无 DB/IO）；输出先按 score desc、hop asc、symId asc 排序再截断 maxNodes（默认 64），同输入重复调用 deepEqual；maxHops 钳制到 1..3（默认 3）、decay 钳制到 0..1（默认 0.5）、maxViaPerNode 默认 3；self-loop 与非字符串端点忽略。",
+        "source": "src/code-ego-graph.ts rankEgoGraph；openspec/changes/memory-code-graph-ranking/design.md",
+        "verification": "node --test dist/test/code-ego-graph.test.js（rankEgoGraph truncates to maxNodes, caps hops at 3 and breaks ties deterministically）"
+      },
+      {
+        "id": "INV-EGO-WEIGHTED-DECAY",
+        "statement": "每个 seed 初始质量为 1/len(seeds)，每跳候选质量 cand = mass × edgeWeight(relation) × decay；默认边权 calls 1.0、references 0.6、imports 0.5、contains 0.4、defines 0.3，未知 relation 0.2，可由 edgeWeights 覆盖；权重非有限或 ≤0 时视为 0 不传播。",
+        "source": "src/code-ego-graph.ts EGO_DEFAULT_EDGE_WEIGHTS / weightOf",
+        "verification": "node --test dist/test/code-ego-graph.test.js（decays weighted propagation per hop and records via direction；prefers stronger edge relations and honours weight overrides）"
+      },
+      {
+        "id": "INV-EGO-CYCLE-ONCE",
+        "statement": "同一节点被多条路径到达时只保留最高单路径得分作为 score/hop，因此环（如 A↔B、A→B→C→B）不会重复增分；其它到达路径合并进 via（按路径质量降序、再按 hop/from/relation/direction 升序，最多 maxViaPerNode 条），晚于最佳路径超过 1 跳的环回声丢弃。",
+        "source": "src/code-ego-graph.ts best / recordVia / entries 过滤",
+        "verification": "node --test dist/test/code-ego-graph.test.js（scores cycles once, never double-counting a loop back）"
+      },
+      {
+        "id": "INV-EGO-BIDIRECTIONAL-VIA",
+        "statement": "每条边可正向（direction=\"out\"，from→to）与反向（direction=\"in\"，to→from）同权遍历，方向只记录在 via.direction；seed 自身不作为结果节点返回，但其质量继续向外传播；位于 hop h 的 seed 不会因较弱的回边被重新计分。",
+        "source": "src/code-ego-graph.ts adj 构建与 frontier 循环",
+        "verification": "node --test dist/test/code-ego-graph.test.js（decays weighted propagation per hop and records via direction 的反向与 seed 排除断言）"
+      },
+      {
+        "id": "INV-EGO-DEFAULT-LEGACY-SWITCH",
+        "statement": "codeRecall 的 graphRanking 默认值为 \"ego\"：seeds 取 fusion 表中 sources 含 keyword 或 vector 的条目按 score 降序前 5（不要求精确符号名）；仅使用 sym:→sym: 且两端符号存在的 code_edges 边；rankEgoGraph 结果并入既有 RRF fused——新节点 score += weight × 1/(RRF_K+order+1)（默认 weight=0.35；relational 查询 weight=1 且对已有节点加权），非 relational 时已有命中只补 sources/via、不降原分；新节点 cap=60；统计 seeds/neighbors/hops/incoming/outgoing 由 via.direction 汇总。graphRanking=\"legacy\" 走原 graphExpand（精确 token 名或 vector seed，1–2 跳）。",
+        "source": "src/code-recall.ts graphExpandEgo / codeRecall graph 阶段",
+        "verification": "node --test dist/test/code-ego-graph.test.js（codeRecall ego ranking finds a 2-hop neighbour from a description-only query, legacy does not）；node --test dist/test/code-memory.test.js（7/7 既有断言通过）"
+      }
+    ],
+    "components": [
+      {
+        "id": "code-ego-graph",
+        "name": "代码 ego 图排序纯函数",
+        "responsibility": "对给定的符号边集合与 seed 列表执行加权、逐跳衰减、双向可走、环单次计分、确定性排序截断的 ego 图传播，返回不含 seed 的 EgoNode 列表（symId/score/hop/via）。",
+        "interfaces": [
+          "rankEgoGraph(edges: EgoEdge[], opts: EgoGraphOptions): EgoNode[]",
+          "EGO_DEFAULT_EDGE_WEIGHTS / EGO_UNKNOWN_EDGE_WEIGHT = 0.2",
+          "EgoEdge { from, to, relation }; EgoNode { symId, score, hop, via: EgoVia[] }; EgoVia { from, relation, hop, direction: \"out\" | \"in\" }"
+        ],
+        "dependsOn": []
+      },
+      {
+        "id": "code-recall-graph-face",
+        "name": "codeRecall graph 面（ego 默认 / legacy 可回切）",
+        "responsibility": "在 codeRecall 中挑选 keyword/vector 融合 top 5 为 seeds，读取 repo 的 code_edges 符号边并调用 rankEgoGraph，将结果按 RRF 权重并入 fused 与 graph 统计；graphRanking=\"legacy\" 时保持旧 graphExpand 行为。",
+        "interfaces": [
+          "CodeRecallArgs.graphRanking?: \"ego\" | \"legacy\"（默认 \"ego\"）",
+          "CodeGraphInfo { seeds, neighbors, hops, incoming, outgoing }"
+        ],
+        "dependsOn": [
+          "code-ego-graph"
+        ]
+      },
+      {
+        "id": "code-ego-graph-tests",
+        "name": "ego 图排序回归测试",
+        "responsibility": "以纯函数单测覆盖衰减/边权/环/上限/确定性，并以临时 repo（真实 StoreRoot + PG + ast-grep TS 解析）验证描述型查询在 ego 下命中 2 跳邻居、legacy 不命中；同时保证既有 code-memory 断言不改且通过。",
+        "interfaces": [
+          "node --test dist/test/code-ego-graph.test.js",
+          "node --test dist/test/code-memory.test.js",
+          "npm test"
+        ],
+        "dependsOn": [
+          "code-ego-graph",
+          "code-recall-graph-face"
+        ]
+      },
+      {
+        "id": "ego-graph-recipe-doc",
+        "name": "代码 ego 图排序配方文档",
+        "responsibility": "记录 rankEgoGraph 算法与参数默认值、边权表、与 legacy graphExpand 的差异、graphRanking 切换方式、测试判据、已跑命令与未验证边界，并在 memory-recipes README 更新 graph 面口径。",
+        "interfaces": [
+          "docs/memory-recipes/code-ego-graph-ranking.md",
+          "docs/memory-recipes/README.md"
+        ],
+        "dependsOn": [
+          "code-ego-graph",
+          "code-recall-graph-face"
+        ]
+      }
+    ],
+    "boundaries": {
+      "owns": [
+        "src/code-ego-graph.ts 的 rankEgoGraph 纯函数与 EgoEdge/EgoNode/EgoVia/EgoGraphOptions 类型、默认边权常量",
+        "src/code-recall.ts 的 graphRanking 参数与 graphExpandEgo 集成（seed 选择、边过滤、RRF 并入、graph 统计）",
+        "src/test/code-ego-graph.test.ts 的 5 条测试与 verification/verification.yaml 的对应 binding",
+        "docs/memory-recipes/code-ego-graph-ranking.md 与 docs/memory-recipes/README.md 的 ego 图排序说明"
+      ],
+      "doesNotOwn": [
+        "code-index 的符号解析、code_edges 投影生成与数据库 schema（属于其他 change）",
+        "需要外部 embedding provider 的在线评测与参数扫描（本包未跑，不宣称指标提升）",
+        "MCP memory_query 的参数面（当前未暴露 graphRanking 开关，线上固定默认 ego）",
+        "大仓库 code_edges 按需查询/邻接表缓存等性能优化"
+      ]
+    },
+    "decisions": [
+      {
+        "id": "ADR-EGO-BEST-SINGLE-PATH",
+        "decision": "同一节点只保留最高单路径得分，其它到达路径只合并进 via（最多 maxViaPerNode 条），不做多路径累加或迭代到收敛。",
+        "consequence": "环天然不会重复计分，传播复杂度受 maxHops=3 上限约束且结果确定；代价是不计算 PageRank 式全局稳态，弱多路径证据只体现在 via 列表。"
+      },
+      {
+        "id": "ADR-EGO-DEFAULT-WITH-LEGACY-SWITCH",
+        "decision": "codeRecall 默认 graphRanking=\"ego\"，同时保留旧 graphExpand 为 graphRanking=\"legacy\" 回切路径。",
+        "consequence": "描述型查询默认获得图扩展能力，旧调用方不传参数即切换行为；线上评测与 README 历史数字需按新口径重跑，出现回归时可直接回切。"
+      },
+      {
+        "id": "ADR-EGO-SEEDS-FROM-FUSED",
+        "decision": "ego 的 seeds 取融合结果中 sources 含 keyword/vector 的 top 5，不再要求查询 token 与符号名精确相等。",
+        "consequence": "自然语言描述查询也能沿调用链命中 2 跳邻居；代价是弱 seed 可能带来噪声邻居，依赖边权与 decay 抑制并在结果排序中由 RRF 自然竞争。"
+      },
+      {
+        "id": "ADR-EGO-EDGE-LOAD-PER-QUERY",
+        "decision": "每次带 graph 机制的查询按 repo 全量读取 code_edges 并在内存过滤 sym:→sym: 边后交给纯函数。",
+        "consequence": "实现简单、纯函数可单测且不引入缓存一致性负担；代价是超大仓库的边表内存与延迟未做基准，留待后续优化。"
+      }
+    ],
+    "verification": [
+      {
+        "check": "npm run build",
+        "result": "exit 0；tsc -p tsconfig.json 编译通过并复制 pg-schema.sql 到 dist",
+        "status": "passed"
+      },
+      {
+        "check": "node --test dist/test/code-ego-graph.test.js",
+        "result": "exit 0；tests 5 / pass 5 / fail 0 / skipped 0（duration_ms 7097.96；纯函数 4 + 真实 StoreRoot + PG + ast-grep TS 解析的 codeRecall 集成对照 1）",
+        "status": "passed"
+      },
+      {
+        "check": "node --test dist/test/code-memory.test.js",
+        "result": "exit 0；tests 7 / pass 7 / fail 0 / skipped 0（duration_ms 13041.32；既有 retryLoop/withRetry/via.calls hop=2/graph 统计断言未改且通过）",
+        "status": "passed"
+      },
+      {
+        "check": "FD_MEMORY_PG_URL=postgresql://fd@127.0.0.1:5432/fd_memory npm test",
+        "result": "exit 1；tests 765 / pass 764 / fail 1 / skipped 0（duration_ms 436388.85）；唯一失败 storage-doctor.test.js「size threshold breach is a violation」由本机共享 fd_memory 库累积 18,588 个关系文件（约 747MB）使 pg_database_size 超过 120s 后返回 0 导致，与本 change 无关（未触碰 storage-doctor.ts/db.ts），孤立重跑同样失败，待批次 CI 新库复核",
+        "status": "failed"
+      },
+      {
+        "check": "git diff --check",
+        "result": "exit 0，无空白错误输出",
+        "status": "passed"
+      }
+    ],
+    "open_questions": [
+      "默认边权与 decay=0.5 尚未在真实大仓库 + 向量索引上通过 yongyi code-eval 做参数扫描与回归对比。",
+      "是否把 graphRanking 暴露为 MCP memory_query 参数或 code-repo profile 配置以便线上灰度与回切。",
+      "大仓库是否需要按需读取 code_edges 邻域或缓存邻接表来替代每查询全量读入。"
+    ],
+    "views": [
+      {
+        "id": "review",
+        "purpose": "供评审查看 ego 图排序的不变量、组件接口、归属边界、关键决策、真实验证结果与风险"
+      }
+    ],
+    "risks": [
+      {
+        "id": "RISK-EGO-UNTUNED",
+        "risk": "默认边权与 decay 来自设计先验，未在真实大仓库或带向量索引的评测上验证，不宣称相对 legacy 的 NDCG/recall 提升。",
+        "mitigation": "在文档与 README 把历史评测数字标注为 legacy 口径；保留 legacy 回切开关，后续用 code-eval 做参数扫描。",
+        "severity": "medium"
+      },
+      {
+        "id": "RISK-EGO-BEHAVIOR-CHANGE",
+        "risk": "默认 graphRanking=ego 改变了 memory_query 的 graph 面行为，且 MCP memory_query 未暴露该开关。",
+        "mitigation": "codeRecall 保留 graphRanking=\"legacy\" 回切；在配方文档写清切换方式，后续评估暴露到 MCP/profile。",
+        "severity": "medium"
+      },
+      {
+        "id": "RISK-EGO-LARGE-GRAPH",
+        "risk": "每次查询按 repo 全量读取 code_edges 并在内存建图，超大仓库的内存与延迟未做基准。",
+        "mitigation": "纯函数 maxHops 上限 3、maxNodes 默认 64、新节点 cap=60 限制输出规模；将按需查询/缓存列入 follow-ups。",
+        "severity": "low"
+      },
+      {
+        "id": "RISK-EGO-EDGE-QUALITY",
+        "risk": "ego 排序质量依赖 code_edges 投影的完整与准确；解析器漏边会削弱 2 跳命中。",
+        "mitigation": "集成测试使用真实 ast-grep TS 解析生成的 calls 链验证；解析器/边投影变更由既有 code-memory 回归测试覆盖。",
+        "severity": "low"
+      },
+      {
+        "id": "RISK-EGO-SHARED-PG-TEST",
+        "risk": "本机共享 PG 测试库 fd_memory 关系文件累积过多使 pg_database_size 极慢，导致全量 npm test 中与本 change 无关的 storage-doctor 1 条用例失败。",
+        "mitigation": "在变更摘要与验证记录中如实披露并在批次 CI 新库复核；本包不改动 storage-doctor/db.ts。",
+        "severity": "low"
+      }
+    ]
+  },
+  "refs": [
+    {
+      "id": "change-proposal",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/proposal.md"
+    },
+    {
+      "id": "change-design",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/design.md"
+    },
+    {
+      "id": "change-acceptance",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/acceptance.yaml"
+    },
+    {
+      "id": "change-tasks",
+      "path": "../../../../../openspec/changes/memory-code-graph-ranking/tasks.md"
+    },
+    {
+      "id": "code-ego-graph",
+      "path": "../../../../../src/code-ego-graph.ts"
+    },
+    {
+      "id": "code-recall",
+      "path": "../../../../../src/code-recall.ts"
+    },
+    {
+      "id": "code-ego-graph-test",
+      "path": "../../../../../src/test/code-ego-graph.test.ts"
+    },
+    {
+      "id": "code-memory-test",
+      "path": "../../../../../src/test/code-memory.test.ts"
+    },
+    {
+      "id": "ego-graph-doc",
+      "path": "../../../../../docs/memory-recipes/code-ego-graph-ranking.md"
+    },
+    {
+      "id": "recipes-readme",
+      "path": "../../../../../docs/memory-recipes/README.md"
+    },
+    {
+      "id": "verification",
+      "path": "../../../../../verification/verification.yaml"
+    }
+  ],
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "change": "由模板 doc-architecture-spec@1.1.0 初始化"
+    },
+    {
+      "version": "1.0.0",
+      "change": "pkt-002 记录 memory-code-graph-ranking 架构规格更新：锁定 rankEgoGraph 纯函数确定性/边权衰减/环单次计分/双向 via 方向与 codeRecall 默认 ego + legacy 回切的不变量，并写入组件接口、归属边界、ADR、真实验证结果与风险；status=review"
+    }
+  ]
+}

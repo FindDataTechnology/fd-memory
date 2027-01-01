@@ -1,0 +1,238 @@
+{
+  "schema": "object-instance/1",
+  "envelope": "spec-envelope/1",
+  "id": "pkt-001-architecture-impact",
+  "title": "架构规格更新",
+  "version": "1.0.0",
+  "status": "review",
+  "owner": "tide",
+  "objectType": "document",
+  "kind": "architecture-spec",
+  "template": {
+    "id": "doc-architecture-spec",
+    "version": "1.1.0",
+    "digest": "sha256:58d4354d8c95279a9f6045067fbfb3ae97ce42af1232804b5d2adf3c66ecc003"
+  },
+  "blocks": {
+    "summary": "本机制为 fd-memory 的代码记忆（yongyi code-index）提供可审计、全有或全无的向量模型迁移/回填能力：reembed 选项与 --reembed CLI 先全批预计算、再在无冲突前提下原子替换本 repo 的 code:<repo>@% 向量；不拥有生产 embedding 网关实现、其他前缀页面向量迁移、page_vectors 一 store 一模型约束变更与线上评测重跑。",
+    "invariants": [
+      {
+        "id": "INV-REEMBED-ALL-OR-NOTHING",
+        "statement": "reembed:true 且存在 embedder 时，必须先按 32 条/批完成全部符号的 embedding 预计算；任一 batch 抛错、返回空向量/数量不符、批间 model 变化或某条向量缺失时中止，不删除任何旧向量，返回 vectorsCleared=0、vectorModel=null、vectorsSkipped=待嵌入符号数、vectorError=原因。",
+        "source": "src/code-index.ts precomputeCodeVectors / indexCodeRepo reembed 分支；openspec/changes/memory-code-embed-reembed/design.md",
+        "verification": "node --test dist/test/code-memory.test.js（reembed aborts before deleting anything when a later embedding batch fails）"
+      },
+      {
+        "id": "INV-REEMBED-CONFLICT-FIRST",
+        "statement": "删除任何旧 code:<repo>@% 向量之前，必须检查 page_vectors 中非 code:<repo>@% 前缀且 model 不等于新模型的行的 dominant model；存在时抛出 CodeVectorModelConflictError（code=code_vector_model_conflict，dominantModel/requestedModel），旧代码向量与页面向量保持原样。",
+        "source": "src/code-index.ts CodeVectorModelConflictError / conflictingVectorModel",
+        "verification": "node --test dist/test/code-memory.test.js（reembed throws CodeVectorModelConflictError when foreign vectors use another model and keeps every old vector）"
+      },
+      {
+        "id": "INV-REEMBED-SCOPE",
+        "statement": "成功 reembed 只删除 page_rel 匹配 code:<repo>@% 前缀（LIKE 通配符经 ESCAPE 转义）的向量，再把该 repo 当前全部符号的新向量写入；其他 repo 的代码向量与知识页面向量不受影响。",
+        "source": "src/code-index.ts likePrefixPattern / countVectorsLike / deleteCodeVectors",
+        "verification": "node --test dist/test/code-memory.test.js（reembed 成功/冲突用例断言 model-A、model-B 与旧向量计数）"
+      },
+      {
+        "id": "INV-REEMBED-FULL-COVERAGE",
+        "statement": "reembed:true 忽略 code_files.sha 的增量跳过，把 loadCodeSymbols(root, repo) 返回的全部符号（含未变化文件与本次新增符号）重新嵌入；成功后统计 vectorModel=新模型、vectorsCleared=删除的旧代码向量数、vectors=新写入数。",
+        "source": "src/code-index.ts reembed 分支（targets = loadCodeSymbols(root, repo)）",
+        "verification": "node --test dist/test/code-memory.test.js（reembed rewrites every symbol vector to model-B, unchanged files included, and clears model-A）"
+      },
+      {
+        "id": "INV-REEMBED-INCREMENTAL-UNCHANGED",
+        "statement": "非 reembed 路径保持既有增量语义：只对 sha 变化文件的符号写向量，setPageVectorGuarded 默认 reject 跨模型写入，被拒绝时 vectors=0、vectorsSkipped>0 且旧模型向量保持不变；reembed 且存在 embedder 时，changed/removed 文件旧向量的删除延迟到预计算与冲突检查通过之后。",
+        "source": "src/code-index.ts embedQueue 与非 reembed 分支、deferVectorDrop",
+        "verification": "node --test dist/test/code-memory.test.js（incremental index with a new model but without reembed is rejected by the model guard）"
+      },
+      {
+        "id": "INV-CLI-REEMBED",
+        "statement": "CLI usage 包含 --reembed；--reembed 单独出现即要求 profileEmbedFromEnv() 可用，provider 缺失时打印可读错误并以退出码 2 结束；冲突以退出码 1 结束并输出 dominantModel/requestedModel；stats.vectorError 时仍输出 JSON，但在 stderr 提示中止并置退出码 1。",
+        "source": "src/index.ts code-index 分支",
+        "verification": "node dist/index.js code-index（exit 2，usage 含 --reembed）；node --test dist/test/code-memory.test.js（code-index CLI usage lists --reembed, exits 2 without a provider and accepts --reembed alone）"
+      }
+    ],
+    "components": [
+      {
+        "id": "code-index-reembed",
+        "name": "代码索引 reembed 迁移内核",
+        "responsibility": "在 indexCodeRepo 中实现 reembed 全量重嵌入：收集全部符号、内存预计算 batch、检测其他前缀模型冲突、按前缀删除旧代码向量并写入新向量、产出 reembed/vectorsCleared/vectorModel/vectorError 统计字段。",
+        "interfaces": [
+          "indexCodeRepo(root, repoDir, { repo?, embed?, now?, maxFiles?, maxBytes?, reembed? }): Promise<CodeIndexStats>",
+          "CodeVectorModelConflictError { code: 'code_vector_model_conflict', dominantModel, requestedModel }",
+          "CodeIndexStats { reembed?, vectorsCleared?, vectorModel?, vectorError? }"
+        ],
+        "dependsOn": []
+      },
+      {
+        "id": "cli-code-index",
+        "name": "yongyi code-index 命令行",
+        "responsibility": "解析 --reembed 与 --embed、输出含 --reembed 的 usage、缺失 provider 退出 2、把碰撞与向量错误转换为可读 stderr 与非 0 退出码。",
+        "interfaces": [
+          "yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]"
+        ],
+        "dependsOn": [
+          "code-index-reembed"
+        ]
+      },
+      {
+        "id": "code-memory-tests",
+        "name": "code 记忆回归测试",
+        "responsibility": "覆盖四类验收场景（全量重写、增量 guard 拒绝、冲突保留旧向量、第二 batch 失败保留旧向量）与 CLI 行为（usage、缺 provider、--reembed 单独可用、冲突退出）。",
+        "interfaces": [
+          "node --test dist/test/code-memory.test.js"
+        ],
+        "dependsOn": [
+          "code-index-reembed",
+          "cli-code-index"
+        ]
+      },
+      {
+        "id": "migration-runbook",
+        "name": "代码向量模型迁移 runbook",
+        "responsibility": "记录停写→构建→配置 provider→--reembed→code-eval 复核的迁移步骤、冲突处理、失败/回滚语义与实测边界，命令与真实 CLI 一致。",
+        "interfaces": [
+          "docs/memory-recipes/code-embed-migration.md"
+        ],
+        "dependsOn": [
+          "cli-code-index"
+        ]
+      }
+    ],
+    "boundaries": {
+      "owns": [
+        "indexCodeRepo 的 reembed 选项、CodeVectorModelConflictError、CodeIndexStats 的 reembed/vectorsCleared/vectorModel/vectorError 字段",
+        "yongyi code-index 的 --reembed 参数解析、usage 与错误退出语义",
+        "src/test/code-memory.test.ts 的 reembed 四类场景与 CLI 测试",
+        "docs/memory-recipes/code-embed-migration.md 迁移/冲突/失败/回滚 runbook"
+      ],
+      "doesNotOwn": [
+        "生产 embedding 网关或新增模型 provider（provider 缺失仍如实报错）",
+        "page_vectors 的「一 store 一模型」一致性约束本身，也不自动清空/迁移其他前缀页面向量",
+        "distiller sidecar 配置或线上部署配置/plist 改动",
+        "10 万+ 符号规模的 staging 表或双写代际方案",
+        "迁移后自动重跑线上评测（只提供机制、单测与 runbook）"
+      ]
+    },
+    "decisions": [
+      {
+        "id": "ADR-REEMBED-PRECOMPUTE-THEN-SWAP",
+        "decision": "reembed 先在内存中按 32 条/批完成全部符号的 embedding 预计算，全部成功后再删除旧 code:<repo>@% 向量并写入新向量。",
+        "consequence": "任何 batch 失败都不会留下半迁移状态，旧向量保持可查询；代价是内存随该 repo 符号数线性增长，当前约 1.9k 符号可接受，10 万+ 需另做 staging 表/双写代际。"
+      },
+      {
+        "id": "ADR-REEMBED-CONFLICT-ERROR",
+        "decision": "若 store 中存在非 code:<repo>@% 前缀且模型不同于新模型的行，在删除旧代码向量前抛出 CodeVectorModelConflictError 并拒绝迁移，而不是自动清空或跨模型写入。",
+        "consequence": "避免删除旧代码向量后仍被 guard 拒绝造成的半迁移/数据丢失；代价是整体换模型时需按 runbook 先迁移其他前缀向量或换独立 root。"
+      },
+      {
+        "id": "ADR-REEMBED-DEFER-FILE-DROP",
+        "decision": "reembed 且存在 embedder 时延迟删除 changed/removed 文件的旧向量，直到全批预计算与冲突检查通过后才统一清理该 repo 前缀旧向量。",
+        "consequence": "失败场景下旧向量完整保留；代价是向量阶段失败时符号/边结构投影已刷新而旧向量仍在，需修复后重跑 --reembed 幂等恢复，runbook 已说明。"
+      }
+    ],
+    "verification": [
+      {
+        "check": "npm run build",
+        "result": "exit 0；tsc -p tsconfig.json 编译通过并复制 pg-schema.sql 到 dist",
+        "status": "passed"
+      },
+      {
+        "check": "node --test dist/test/code-memory.test.js",
+        "result": "exit 0；tests 12 / pass 12 / fail 0 / skipped 0（duration_ms 24215；含新增 5 条 reembed 测试：全量重写含未变化文件、增量 guard 拒绝、冲突保留旧向量、第二 batch 失败保留旧向量、CLI --reembed）",
+        "status": "passed"
+      },
+      {
+        "check": "node dist/index.js code-index",
+        "result": "exit 2；输出 usage: yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]",
+        "status": "passed"
+      },
+      {
+        "check": "git diff --check",
+        "result": "exit 0，无空白错误输出",
+        "status": "passed"
+      }
+    ],
+    "open_questions": [
+      "生产 embedding 模型就绪后需要按 runbook 复跑迁移并用 yongyi code-eval --embed 复核真实 NDCG，本包未接生产模型。",
+      "符号规模达到 10 万+ 时是否引入 staging 表或双写代际替代全内存预计算。"
+    ],
+    "views": [
+      {
+        "id": "review",
+        "purpose": "供评审查看 reembed 迁移机制的不变量、组件接口、归属边界、关键决策与真实验证结果"
+      }
+    ],
+    "risks": [
+      {
+        "id": "RISK-REEMBED-MEMORY",
+        "risk": "全批预计算在内存中暂存该 repo 全部新向量，超大仓库（10 万+ 符号）可能造成内存压力。",
+        "mitigation": "当前上线仓库约 1.9k 符号可接受；在 design 与 runbook 登记边界，规模增大后引入 staging 表/双写代际。",
+        "severity": "low"
+      },
+      {
+        "id": "RISK-REEMBED-PROVIDER-UNVERIFIED",
+        "risk": "本包只用本地 mock embed sidecar 验证，未在真实生产 embedding 模型上执行迁移。",
+        "mitigation": "provider 缺失时 CLI 明确报错退出 2、不伪造向量；runbook 写清配置与复核步骤，待生产模型就绪后复跑 code-eval --embed。",
+        "severity": "medium"
+      },
+      {
+        "id": "RISK-REEMBED-PARTIAL-STRUCTURE",
+        "risk": "reembed 冲突或 embedding 失败时，代码符号/边投影已按最新文件刷新，而旧模型向量仍保留（可能包含已删除文件的旧符号向量）。",
+        "mitigation": "旧向量仍可查询且不丢失；修复 provider 或冲突后重跑同一条 --reembed 幂等恢复，runbook 记录失败语义与恢复方式。",
+        "severity": "medium"
+      },
+      {
+        "id": "RISK-REEMBED-OTHER-PREFIX",
+        "risk": "store 内其他前缀页面向量使用不同模型时，reembed 直接拒绝；若需整体换模型需先处理其他前缀或换 root。",
+        "mitigation": "CodeVectorModelConflictError 返回 dominantModel/requestedModel，runbook 给出回退原模型、迁移其他前缀、换独立 root 三条处理路径。",
+        "severity": "low"
+      }
+    ]
+  },
+  "refs": [
+    {
+      "id": "change-proposal",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/proposal.md"
+    },
+    {
+      "id": "change-design",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/design.md"
+    },
+    {
+      "id": "change-acceptance",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/acceptance.yaml"
+    },
+    {
+      "id": "change-tasks",
+      "path": "../../../../../openspec/changes/memory-code-embed-reembed/tasks.md"
+    },
+    {
+      "id": "code-index",
+      "path": "../../../../../src/code-index.ts"
+    },
+    {
+      "id": "cli-index",
+      "path": "../../../../../src/index.ts"
+    },
+    {
+      "id": "code-memory-test",
+      "path": "../../../../../src/test/code-memory.test.ts"
+    },
+    {
+      "id": "migration-runbook",
+      "path": "../../../../../docs/memory-recipes/code-embed-migration.md"
+    }
+  ],
+  "changelog": [
+    {
+      "version": "0.1.0",
+      "change": "由模板 doc-architecture-spec@1.1.0 初始化"
+    },
+    {
+      "version": "1.0.0",
+      "change": "pkt-001 记录 memory-code-embed-reembed 架构规格更新：锁定全批预计算后原子替换、冲突先检不删旧向量、只删 code:<repo>@% 前缀、全量覆盖未变化文件、增量语义不变与 CLI --reembed 错误退出等不变量，并写入组件、边界、ADR、真实验证结果与风险；status=review"
+    }
+  ]
+}
