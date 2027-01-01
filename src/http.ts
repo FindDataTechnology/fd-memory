@@ -24,6 +24,7 @@ import { serializeEmbed, embedLaneCoolingDown, noteEmbedOutcome } from "./embed-
 import { noteDigestRung, noteEmbedSample, noteVectorEvent, notePromotion, noteMetaFilter, noteInjectionLatency, metricsSnapshot, recentEmbedP90, recentEmbedTimeoutFloor, sampleVectorsScale, writeP99 } from "./metrics.js";
 import { renderDigest, DigestItem } from "./digest.js";
 import { newPage } from "./okf.js";
+import { evaluateDomainWriteGate, domainWriteGateHttpStatus, type DomainWriteGateRecord } from "./domain-write-gate.js";
 import { POLICY_SUBKEYS, PROCESS_KEYS, deploymentDefaults, normalizePolicy, normalizePolicyPartial, resolvePolicy, unexecuted } from "./policy.js";
 import { intersectRequest, sliceHash, sliceToFilter, NormalizedFeedSlice, FeedSlice, FeedSliceError, normalizeSlice } from "./feed.js";
 import { readStorageScale } from "./storage-scale.js";
@@ -1308,7 +1309,7 @@ export class Service {
         res.writeHead(403, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "person_token_required" }));
       }
-      const body = await this.body<{ project?: unknown; type?: unknown; title?: unknown; body?: unknown; tags?: unknown; tier?: unknown; source_ref?: unknown; origin?: unknown; slug?: unknown }>(req);
+      const body = await this.body<{ project?: unknown; type?: unknown; title?: unknown; body?: unknown; tags?: unknown; tier?: unknown; source_ref?: unknown; origin?: unknown; slug?: unknown; verification?: unknown }>(req);
       const project = String(body.project ?? "default");
       const type = String(body.type ?? "note");
       const dir = type === "reference" ? "references" : type === "note" ? "notes" : null;
@@ -1335,11 +1336,30 @@ export class Service {
       const tier = String(body.tier ?? "draft");
       if (["draft", "stable", "canonical"].includes(tier)) extra.tier = tier;
       if (body.origin) extra.origin = String(body.origin);
+      // Opt-in domain verification gate (memory-domain-verifiers-write-path):
+      // a caller that supplies `verification` gets a deterministic verdict
+      // before the page is written. Enforce (default) rejects fail/conflict/deny
+      // with 422; record keeps the page with the verdict attached. Absent
+      // `verification` leaves the write byte-identical to the old behaviour.
+      let gateRecord: DomainWriteGateRecord | undefined;
+      if (body.verification !== undefined) {
+        const gate = evaluateDomainWriteGate(body.verification);
+        if (!gate.ok) {
+          res.writeHead(domainWriteGateHttpStatus(gate.error.code), { "content-type": "application/json" });
+          return void res.end(JSON.stringify({
+            error: gate.error.code,
+            message: gate.error.message,
+            ...(gate.error.record ? { domain_verification: gate.error.record } : {}),
+          }));
+        }
+        gateRecord = gate.record;
+        extra.domain_verification = gate.record;
+      }
       const slug = String(body.slug ?? randomUUID().slice(0, 8));
       const rel = `${project}/${dir}/${slug}.md`;
       const relOut = wRoot.writePage(project, dir, slug, newPage(type, title, String(body.body ?? ""), extra), { principal, scope: `${project}/${rel}` });
       res.writeHead(201, { "content-type": "application/json" });
-      return void res.end(JSON.stringify({ path: relOut, created: true }));
+      return void res.end(JSON.stringify({ path: relOut, created: true, ...(gateRecord ? { domain_verification: gateRecord } : {}) }));
     }
 
     // ── /pages/mutate (add-unified-memory-and-outputs): the single-writer

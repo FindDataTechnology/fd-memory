@@ -397,3 +397,21 @@ bindings:
       table. No DB/network in the verifiers. Fixture report bench/domain-verify-report.json 22/22 passed
       with scripts/domain-verify.mjs; src/test/domain-verify.test.ts 18/18 pass. Production write-path
       wiring is not claimed here.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory
+    scenario: A2
+    tests:
+      - "src/test/domain-write-gate.test.ts::gate: enforce rejects fail/conflict/deny with 422 and carries findings, writes nothing"
+      - "src/test/domain-write-gate.test.ts::gate: record mode stores failing verdict with passed=false and findings, never blocks"
+      - "src/test/domain-write-gate.test.ts::gate: malformed shape, unknown domain, bad mode and non-object input are fail-closed"
+      - "src/test/domain-write-gate.test.ts::MCP memory_write_page: failing verification is rejected and nothing is written"
+      - "src/test/domain-write-gate.test.ts::MCP memory_write_page: passing verification writes the page and persists the verdict in frontmatter"
+      - "src/test/domain-write-gate.test.ts::HTTP /pages/write: enforce fails 422 without writing; pass 201 with record; record mode stores failed verdict"
+    evidenceMode: real
+    note: >-
+      2027-01-02 memory-domain-verifiers-write-path wires the four deterministic verifiers into the two
+      real write paths as an opt-in verification gate (src/domain-write-gate.ts). HTTP POST /pages/write
+      and MCP memory_write_page reject enforce failures without writing (422 / isError), persist the
+      domain_verification record in frontmatter on pass or record mode, and fail closed on malformed or
+      unknown domains. Exercised against real Service/StoreRoot/TokenStore in src/test/domain-write-gate.test.ts
+      (7/7 pass).

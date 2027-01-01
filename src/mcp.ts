@@ -16,6 +16,7 @@ import { semanticRecall, semanticLlmFromEnv } from "./semantic-recall.js";
 import { profileMechanisms } from "./memory-profile.js";
 import { recallProfileSync, recallProfileSemantic, recallProfileVector, profileEmbedFromEnv, type ProfileRecallOutcome } from "./profile-recall.js";
 import { codeRecall } from "./code-recall.js";
+import { evaluateDomainWriteGate, type DomainWriteGateRecord } from "./domain-write-gate.js";
 
 export interface McpTool {
   name: string;
@@ -800,6 +801,17 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           // Structured metadata (add-agent-memory-foundation): machine
           // addressing rides HERE, never in the title string.
           metadata: { type: "object", description: "Optional structured key/values (scalars or arrays of scalars) — the structured filter lane reads this." },
+          verification: {
+            type: "object",
+            description:
+              "Optional deterministic domain verification gate (memory-domain-verifiers-write-path). Shape: {domain: 'finance'|'legal'|'erp'|'preferences', input: <verifier input>, mode?: 'enforce'|'record'}. enforce (default) rejects fail/conflict/deny without writing; record writes the page with the verdict attached. Malformed or unknown domains are rejected.",
+            properties: {
+              domain: { type: "string", enum: ["finance", "legal", "erp", "preferences"] },
+              input: { type: "object" },
+              mode: { type: "string", enum: ["enforce", "record"] },
+            },
+            required: ["domain", "input"],
+          },
           // Explicit correction (2026-11-20). Before this the write face had NO
           // way to say "this replaces an earlier conclusion": supersedes existed
           // in the page model, the edge table, and the distill lane, but
@@ -855,6 +867,18 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           const ids = args.supersedes.map(String).map((s) => s.trim()).filter(Boolean).slice(0, 20);
           if (ids.length > 0) extra.supersedes = ids;
         }
+        let gateRecord: DomainWriteGateRecord | undefined;
+        if (args.verification !== undefined) {
+          const gate = evaluateDomainWriteGate(args.verification);
+          if (!gate.ok) {
+            return err(gate.error.code, {
+              message: gate.error.message,
+              ...(gate.error.record ? { domain_verification: gate.error.record } : {}),
+            });
+          }
+          gateRecord = gate.record;
+          extra.domain_verification = gate.record;
+        }
         const rel = root.writePage(w.project!, dir, randomUUID().slice(0, 8), newPage(type, String(args.title), String(args.body), extra), auditOf(w.project!));
         notifyWrite(w.project!);
         // Domain-key hint (add-domain-memory-schema). Reported, never enforced:
@@ -873,6 +897,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           return text({
             path: rel,
             source: sourceOf(w.project!),
+            ...(gateRecord ? { domain_verification: gateRecord } : {}),
             domain_hint: {
               domain: hint.domain,
               present: hint.present,
@@ -881,7 +906,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             },
           });
         }
-        return text({ path: rel, source: sourceOf(w.project!) });
+        return text({ path: rel, source: sourceOf(w.project!), ...(gateRecord ? { domain_verification: gateRecord } : {}) });
       },
     },
     {
