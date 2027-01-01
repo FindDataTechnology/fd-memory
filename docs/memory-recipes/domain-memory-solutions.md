@@ -1,6 +1,6 @@
 # 领域记忆方案矩阵：金融 / 法律 / ERP / 编程代码 / 自媒体
 
-> 状态：2027-01-01 迭代稿（Python/Go 解析、四域真实文档评测、LongMemEval 偏好子集 keyword/semantic k=10 消融、本机 code 专用嵌入的真实向量消融已完成；Tide change `memory-knowledge-fabric-m3`）。
+> 状态：2027-01-01 迭代稿（Python/Go 解析、四域真实文档评测、LongMemEval 偏好子集 keyword/semantic k=10 消融、本机 code 专用嵌入的真实向量消融已完成；Tide change `memory-knowledge-fabric-m3`）；2027-01-02 更正：平台有独立 embedding 车道（`Qwen/Qwen3-Embedding-8B` 4096 维），本机 distiller 与 fd-memory 已接通并实测 `/embed` 返回 4096 维，详见第 6 节。
 > 本文回答两件事：**现在到底有几类「记忆模式/方案」**（不夸大），以及**五个急需领域各自该怎么做**——其中「编程代码」是当前最弱、也最值得先做的一个。
 
 ## 0. 现状清单（实测，2027-01-01）
@@ -8,7 +8,7 @@
 | 层 | 现在有什么 | 说明 |
 |---|---|---|
 | 全局预设 preset | 5 个：`agent-work`、`knowledge-curation`、`episodic-trace`、`graph-rag`、`vector-only` | `docs/presets-guide.md` 自述：五个预设的插件实现**都由同一组内置类按别名提供**，差异先落在知库策略、通知档案、蒸馏行为上；「专用的向量/图存储实现属于 P2 扩展」。所以它们不是五套领域方案。 |
-| 机制原语（`RECALL_MECHANISMS`） | 5 个：`keyword`、`semantic`（LLM 查询扩展 + 重排，**不是**向量）、`vector`（embed 边车 + `page_vectors` 余弦）、`graph`（`page_links` / `code_edges` 1–2 跳）、`temporal`（`as_of` 双时态） | `src/memory-profile.ts` 注册；`vector` 依赖嵌入边车，未配置时返回命名错误 `vector_unavailable`；生产网关当前无 embedding 模型（`Qwen/Qwen3-Embedding-8B` 返回 404 `model_not_found`，`/v1/models` 21 个模型无 embedding），故生产仍 `FD_MEMORY_EMBED=off`；已用本机 code 专用 Jina 模型完成一次真实向量消融（见下） |
+| 机制原语（`RECALL_MECHANISMS`） | 5 个：`keyword`、`semantic`（LLM 查询扩展 + 重排，**不是**向量）、`vector`（embed 边车 + `page_vectors` 余弦）、`graph`（`page_links` / `code_edges` 1–2 跳）、`temporal`（`as_of` 双时态） | `src/memory-profile.ts` 注册；`vector` 依赖嵌入边车，未配置时返回命名错误 `vector_unavailable`；**2027-01-02 更正**：平台有独立 embedding 车道（`paas/.env` 的 `MEMORY_EMBED_API_KEY`，`group=embedding-interactive`，模型 `Qwen/Qwen3-Embedding-8B` 4096 维），使用专用 embedding key，不是 chat key；chat 路由网关 `/v1/models` 列的是 chat 模型、不列 embedding 属正常，不能据此判定无 embedding。专用 `/v1/embeddings` 此前 502 的根因是嵌入网关上游账号绑定失效代理，修复后实测 200/4096 维；本机 distiller 与 fd-memory 已设 `MEMORY_EMBED=on` 并实测 `/embed` 返回 4096 维；已用本机 code 专用 Jina 模型完成一次真实向量消融（见下） |
 | 领域配方（`docs/memory-recipes/`） | 6 份：`content-preference`（keyword+semantic+graph）、`research-snapshot`（keyword-only）、`finance-facts` / `legal-dossier` / `erp-ops`（keyword+semantic+graph+temporal）、`code-repo`（keyword+vector+graph+temporal） | 全部通过 `memory-profile validate` |
 | 线上 root | live root `<live-root>` 已声明 7 份剖面：`code-repo`、`code-repo-local`、`finance-facts`、`legal-dossier`、`erp-ops`、`content-preference`、`research-snapshot`；fd-memory 代码索引重刷为 245 文件（TS 186/JS 37/Python 22）/ 1885 符号 / 8430 边 | `/healthz` ok；旧无 embed 实测 keyword→keyword+graph NDCG 0.637→0.657（`bench/code-memory-live-report.json`）；2027-01-01 本机 Jina code 嵌入真实向量消融 NDCG 0.610→0.798、hit@10 0.778→0.944（`bench/code-memory-live-vector-report.json`）；`page_vectors` 为派生数据，消融后已清回 |
 | 真实文档评测 | `bench/domain-eval.json`（4 域真实 solution 文档快照 + sha256，12 条锚点题）→ `bench/domain-eval-report.json`：12/12 hit@1、MRR=1、recall@k=1 | 口径仅 `profile keyword recall (recallWithProfile)`，是「配方过滤 + 关键词连续锚点」，不代表语义/向量质量；semantic/vector 质量另见 LongMemEval preference 与 code-memory A3 |
@@ -18,13 +18,13 @@
 
 | 领域 | 现有可用 | 缺什么 |
 |---|---|---|
-| 编程代码 | TS/TSX/JS/Python/Go 符号图索引（ast-grep AST + 动态语言包、sha256 增量、`yongyi code-index`）、代码向量接口（`--embed` 写 `code:<repo>@<sym_id>`）、`code-repo` 配方（keyword+vector+graph+temporal，实体锚定图 RRF）、repo-map token 预算、A3 消融评测（`yongyi code-eval`；live 无 embed keyword→+graph NDCG 0.637→0.657；本机 Jina code 嵌入真实向量消融 keyword→+vector NDCG 0.610→0.798、hit@10 0.778→0.944，gate 保留 keyword+graph+vector） | 生产嵌入提供方（网关 `/v1/models` 21 个模型无 embedding，`Qwen/Qwen3-Embedding-8B` 404；需接入后在生产边车重 embedding 全量符号）、更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代）与大规模真实仓库评测 |
+| 编程代码 | TS/TSX/JS/Python/Go 符号图索引（ast-grep AST + 动态语言包、sha256 增量、`yongyi code-index`）、代码向量接口（`--embed` 写 `code:<repo>@<sym_id>`）、`code-repo` 配方（keyword+vector+graph+temporal，实体锚定图 RRF）、repo-map token 预算、A3 消融评测（`yongyi code-eval`；live 无 embed keyword→+graph NDCG 0.637→0.657；本机 Jina code 嵌入真实向量消融 keyword→+vector NDCG 0.610→0.798、hit@10 0.778→0.944，gate 保留 keyword+graph+vector） | 生产 embedding 专用车道已可用（平台 `Qwen/Qwen3-Embedding-8B` 4096 维，本机边车实测 `/embed` 通过）；需在生产边车用该模型重 embedding 全量代码符号并复测 gate、更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代）与大规模真实仓库评测 |
 | 金融 / 投研 | `research-snapshot` + `finance-facts` 配方（永久 + keyword/semantic/graph/temporal；时点事实 `{entity,metric,period,value,unit,source,as_of}`）；已接入真实 solution 文档快照评测（3/3 锚点 hit@1） | 语义/复算评测、数值口径校验；语义/向量依赖外部边车 |
 | 法律 | `legal-dossier` 升级（永久 + keyword/semantic/graph/temporal；判例/法条/引证/案卷关系）；已接入真实 solution 文档快照评测（3/3 锚点 hit@1） | 更大规模真实案例语料、引用前验证闸、法条版本数据源 |
 | ERP | `erp-ops` 配方（decay 180d/floor 0.1 + keyword/semantic/graph/temporal；SOP/映射/别名/期间，业务数据不拷贝进记忆）；已接入真实 solution 文档快照评测（3/3 锚点 hit@1） | 只读业务工具对接、期间关账状态源、权限注入 |
 | 自媒体 | `content-preference` 升级（decay 120d/floor 0.15 + keyword/semantic/graph；偏好/品味/风格/选题/素材/发布/反馈）；已接入真实 solution 文档快照评测（3/3 锚点 hit@1） | 发布链路真实数据、风格一致性评测、合规闸外置流程 |
 
-结论：**5 个机制原语 + 6 份可校验配方，线上 root 已声明 7 份剖面；编程代码已覆盖 TS/TSX/JS/Python/Go 并具备编译/解析测试与真实 A3 实测，四域已接入真实文档快照评测（目前为关键词面 12/12 锚点），但还不是全球一流——真实向量召回被 embedding 供给阻塞、更重图检索、语义与复算评测仍待补。**
+结论：**5 个机制原语 + 6 份可校验配方，线上 root 已声明 7 份剖面；编程代码已覆盖 TS/TSX/JS/Python/Go 并具备编译/解析测试与真实 A3 实测，四域已接入真实文档快照评测（目前为关键词面 12/12 锚点），但还不是全球一流——平台专用 embedding 车道已确认并接通本机边车（Qwen3-Embedding-8B 4096 维），需在生产边车回填代码/页面向量并复测 gate；更重图检索、语义与复算评测仍待补。**
 
 ## 1. 要补的机制原语（不是每个领域写一套代码）
 
@@ -32,7 +32,7 @@
 |---|---|---|
 | `keyword` | 全文索引 | 已实现 |
 | `semantic` | LLM 扩展 + 重排 | 已实现（非向量） |
-| `vector` | dense embedding 召回：经 embed 边车把查询变向量，对 `page_vectors` 全量余弦取 Top-N，再过剖面 | **已实现并登记**（`src/profile-recall.ts`，`memory_query profile=` 走 `vector_unavailable` 命名错误；线上 `FD_MEMORY_EMBED=off`、`memory.page_vectors=0`，要启用需配嵌入边车并写入向量）。页面向量目前由 distill 写入 facts/experiences；**代码符号向量**由 `yongyi code-index --embed` 写入 `code:<repo>@<sym_id>`（`src/code-index.ts`） |
+| `vector` | dense embedding 召回：经 embed 边车把查询变向量，对 `page_vectors` 全量余弦取 Top-N，再过剖面 | **已实现并登记**（`src/profile-recall.ts`，`memory_query profile=` 走 `vector_unavailable` 命名错误；未配边车或 `FD_MEMORY_EMBED=off` 时按配置禁用）。**2027-01-02 起**：平台专用 embedding 车道已确认（`Qwen/Qwen3-Embedding-8B` 4096 维）；本机 distiller `/embed` 实测返回 4096 维，`com.finddata.yongyi-server` 已设 `FD_MEMORY_EMBED=on` 并重启；活跃 root 的 fact/experience 页为空、`/admin/reembed` 返回 `nothing embeddable`，`/admin/metrics` 的 `vectors.scale` 仍为 0（不冒充已回填）。页面向量目前由 distill 写入 facts/experiences；**代码符号向量**由 `yongyi code-index --embed` 写入 `code:<repo>@<sym_id>`（`src/code-index.ts`） |
 | `graph` | 图扩展：从已准入种子沿 `page_links` 扩 1–2 跳（`readPageNeighbors` + supersede 链 + `as_of`）；代码域走 `code_edges`（defines/contains/imports/calls/references） | **已实现并登记**（共享实体图）；**代码符号图已实现**（`src/code-index.ts` 用 ast-grep AST 抽取 TS/TSX/JS/Python/Go，落 `code_files/code_symbols/code_edges`，`yongyi code-index` 按文件 sha256 增量；`src/code-recall.ts` 在 `memory_query profile=code-repo` 里做 keyword∪vector 种子 → 1–2 跳图扩展 → RRF → token 预算 repo-map） |
 | `temporal` | `as_of` 时点读取 + `superseded_edges` 双时态（按写入时刻 + 退役时刻看当时视图） | **已实现并登记**为配方修饰机制（keyword 种子面 + graph 扩展生效；semantic 种子面暂不传 `as_of`） |
 
@@ -127,8 +127,9 @@ q → keyword 候选 ∪ vector top-k → 种子符号
 - 腾讯云 ERP 财务 RAG 实践：https://cloud.tencent.cn/developer/article/2812211
 - LawThinker：https://arxiv.org/html/2602.12056v1 ，http://se-office.ruc.edu.cn/xwdt/cade2d604c0b4030a2644b25dbabbf75.htm
 
-## 6. 2027-01-02 复核：写入门禁已接线上，embedding 生产提供方仍未接入
+## 6. 2027-01-02 复核：写入门禁已接线上，平台专用 embedding 车道已确认并接通本机边车
 
 - **领域校验器已接入写路径**：`memory-domain-verifiers-write-path` 把 finance/legal/erp/preferences 四个确定性校验器接成 HTTP `POST /pages/write` 与 MCP `memory_write_page` 的可选 `verification` 门禁（`domain-verification-gate/1`）：enforce 失败拒绝写入（HTTP 422 / MCP isError）且不落页，record 模式落页并保留 `passed:false` 与 findings，畸形/未知 domain fail-closed；不传 `verification` 时响应形状不变。7 个新测试（真实 Service/StoreRoot/TokenStore），全量 799/799；文档 `domain-verifiers.md`。
-- **生产 embedding 提供方复核（仍未接入）**：生产 LLM 路由网关 `/v1/models` 当前 111 个模型仍无任何 `embed*`/`bge*`/`jina*` 模型；对 `Qwen/Qwen3-Embedding-8B` 调 `/v1/embeddings` 返回 404 `Embeddings API is not supported for this platform`；另一 embedding 网关与本地 pin 代理同样返回该 404；本机 distiller 进程环境仍为 `MEMORY_EMBED=off`，生产 fd-memory 服务 `FD_MEMORY_EMBED=off`。因此生产 `vector` 机制仍返回 `vector_unavailable`，线上 `page_vectors` 未回填；已完成的真实代码向量消融仍是本机 Jina code 嵌入（见第 0 节）。
+- **专用 embedding 提供方（此前复核结论有误，已更正）**：平台有独立 embedding 凭据与 group（`paas/.env` 的 `MEMORY_EMBED_API_KEY`，`group=embedding-interactive`，唯一 serving 模型 `Qwen/Qwen3-Embedding-8B`，4096 维），不是 chat key；chat 路由网关 `/v1/models` 列 111 个 chat 模型且不列 embedding 模型，不能据此判断没有 embedding 能力。此前专用 `/v1/embeddings` 返回 502 `Upstream request failed` 的根因是嵌入网关的上游账号绑在失效代理上，上游 embeddings 请求 EOF；切换至可用代理后，实测专用嵌入端点 `POST /v1/embeddings` HTTP 200、model `qwen/qwen3-embedding-8b`、4096 维（约 2.7s，cost 3e-08）。
+- **本机边车与 fd-memory 已接通**：`run-distiller.sh` 从 `paas/.env` 加载专用 `MEMORY_EMBED_*` 且 `MEMORY_EMBED` 默认 `on`；distiller venv 重建并补齐 `openai`；`com.finddata.yongyi-server.plist` 设 `FD_MEMORY_EMBED=on` 并重启；实测 distiller `POST /embed` HTTP 200 返回 `Qwen/Qwen3-Embedding-8B` 4096 维，fd-memory `/healthz` ok。当前活跃 root 尚无 fact/experience 页，`/admin/reembed` 返回 `nothing embeddable`、`/admin/metrics` 的 `vectors.scale` 仍为 0（不冒充已回填）；下一步对代码符号执行 `yongyi code-index --embed/--reembed` 并用专用模型复测 A3 gate。
 - **LongMemEval k=10 端到端 QA 复核（仍未完成）**：生产 LLM 路由网关 2027-01-02 对 flash 模型大面积 429/502/超时，k=10 探针未完成任何题；详见 `longmemeval-k10-attribution.md` 的尝试记录。k=5 基线 342/500=0.684 仍是唯一端到端 QA 数字。

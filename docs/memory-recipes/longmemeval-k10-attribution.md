@@ -126,7 +126,7 @@ node scripts/longmemeval-qa.mjs \
 
 ## 2027-01-02 k=10 QA 尝试记录（未完成，不冒充已跑）
 
-- 环境已具备：本机 provider 配置指向一个可列出 111 个模型的路由网关；数据集为本机 LongMemEval-S 清洗集（sha256 `d6f21ea9…a442`）。
+- 环境已具备：本机 provider 配置指向一个可列出 111 个模型的路由网关（仅 chat 模型；embedding 不在其 `/v1/models` 列出，平台专用 embedding 车道另在 `paas/.env` 的 `MEMORY_EMBED_*`，`Qwen/Qwen3-Embedding-8B` 4096 维，2027-01-02 已实测 `/v1/embeddings` 200）；数据集为本机 LongMemEval-S 清洗集（sha256 `d6f21ea9…a442`）。
 - 网关健康探测（2027-01-02 05:45–06:20 UTC+8，多次）：`deepseek-v4.1-flash` 首次 41.8s 返回 HTTP 429 `Upstream rate limit exceeded`，其他探测出现 35s 超时、429 或 502 `Upstream request failed`；`deepseek-v4.1-flash-1017` 立即 502；`deepseek-flash` / `qwen3.8-flash` / `glm-5.3-flash` / `minimax-m3.1-flash` / `qwork-advanced` / `gpt-5.4-mini` / `glm-5.3-flashx` / `kimi-k3` 均 502 或 429。其他本地/LAN 入口分别返回 401/502 或未监听，均不可用。
 - 按本文件模板用 `--limit 2 --k 10 --concurrency 1 --answer-model deepseek-v4.1-flash --judge-model deepseek-v4.1-flash` 跑探针：脚本在 429/502 退避重试中超过 290s 超时被终止，无任何题完成（`correct=0`、`errors=2` 的临时 probe 报告已删除）；因此**没有 k=10 QA 分数**，`k10_qa_executed` 仍为 `false`。
 - 恢复条件：网关对 `deepseek-v4.1-flash` 恢复稳定（无 429/502）后，直接复用上面的命令模板 + `--resume` 长跑（输出用独立 `--out bench/longmemeval-s-qa-k10-report.json`，不要覆盖 k=5 报告）；待具备稳定可用模型时再决定是否更换 answer/judge 模型并同步标注口径。

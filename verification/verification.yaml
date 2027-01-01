@@ -275,8 +275,11 @@ bindings:
       ablation using local fastembed 0.10.1 Jina code model (jinaai/jina-embeddings-v2-base-code, 768d,
       1885/1885 symbol vectors): keyword NDCG@10 0.610 / hit@10 0.778 → keyword+vector NDCG@10 0.798 /
       hit@10 0.944 (+0.355 gate); keyword+vector+graph identical to keyword+vector; gate keeps keyword+graph+vector.
-      This is a local code-specialized embedding, not the production gateway (which still has no embedding model:
-      Qwen/Qwen3-Embedding-8B 404 model_not_found); local vectors were removed after evaluation. Reports:
+      This is a local code-specialized embedding; the earlier "gateway has no embedding model" note was inferred
+      from the chat gateway's /v1/models list and is superseded on 2027-01-02: the platform has a dedicated embedding lane
+      (MEMORY_EMBED_*, group=embedding-interactive, Qwen/Qwen3-Embedding-8B 4096d) whose /v1/embeddings returns 200/4096d
+      after fixing the embedding gateway upstream proxy binding, and local distiller /embed returns 4096d. Qwen code-vector ablation has
+      not been run yet; local Jina vectors were removed after evaluation. Reports:
       bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
