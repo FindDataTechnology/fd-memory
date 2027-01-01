@@ -11,7 +11,7 @@ import { runStorageDoctor, runStoragePrune } from "./storage-doctor.js";
 import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/cli.js";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { validateMemoryProfile } from "./memory-profile.js";
-import { indexCodeRepo } from "./code-index.js";
+import { indexCodeRepo, CodeVectorModelConflictError } from "./code-index.js";
 import { evaluateCodeRecall, loadCodeEvalDataset } from "./code-eval.js";
 import { profileEmbedFromEnv } from "./profile-recall.js";
 import { aggregateDomainReport, evaluateDomain, loadDomainEvalDataset } from "./domain-eval.js";
@@ -52,7 +52,7 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi memory-profile list --root <rootKey>             list declared domain memory profiles
   yongyi memory-profile validate <file>                   validate a domain memory recipe file (memory-profile/1)
   yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
-  yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]   index a repository's symbol graph (code-repo profiles)
+  yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]   index a repository's symbol graph (code-repo profiles)
   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]   code retrieval ablation
   yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json]   four-domain recipe recall eval
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
@@ -284,19 +284,35 @@ if (cmd === "serve") {
   }
 } else if (cmd === "code-index") {
   // Code symbol graph index (us-mkf-code-memory): us-mkf-code-memory.
-  //   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]
+  //   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]
   const dir = process.argv[3];
   const rootKey = argValue("--root");
-  if (!dir || !rootKey) { console.error("usage: yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed]"); process.exit(2); }
-  const wantEmbed = process.argv.includes("--embed");
+  if (!dir || !rootKey) { console.error("usage: yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]"); process.exit(2); }
+  const reembed = process.argv.includes("--reembed");
+  // --reembed re-embeds every symbol, so it implies the embedding provider even without --embed.
+  const wantEmbed = process.argv.includes("--embed") || reembed;
   const embed = wantEmbed ? profileEmbedFromEnv() : null;
   if (wantEmbed && !embed) {
-    console.error("--embed needs FD_MEMORY_DISTILLER_URL (+ DISTILLER_SHARED_TOKEN) and FD_MEMORY_EMBED not off");
+    console.error("--embed/--reembed needs FD_MEMORY_DISTILLER_URL (+ DISTILLER_SHARED_TOKEN) and FD_MEMORY_EMBED not off");
     process.exit(2);
   }
   const root = new StoreRoot(dataDir(), rootKey);
-  const stats = await indexCodeRepo(root, dir, { repo: argValue("--repo"), embed });
-  console.log(JSON.stringify({ indexed: true, ...stats }, null, 1));
+  try {
+    const stats = await indexCodeRepo(root, dir, { repo: argValue("--repo"), embed, reembed });
+    console.log(JSON.stringify({ indexed: true, ...stats }, null, 1));
+    if (stats.vectorError) {
+      // A reembed that could not finish leaves the old vectors untouched; say so loudly and fail.
+      console.error(`code-index --reembed aborted, old vectors kept: ${stats.vectorError}`);
+      process.exitCode = 1;
+    }
+  } catch (e) {
+    if (e instanceof CodeVectorModelConflictError) {
+      console.error(`code-index --reembed refused (${e.code}): ${e.message}`);
+      console.error(`  dominantModel=${e.dominantModel} requestedModel=${e.requestedModel}; no vectors were deleted`);
+      process.exit(1);
+    }
+    throw e;
+  }
 } else if (cmd === "code-eval") {
   // Code retrieval ablation (us-mkf-code-memory A3):
   //   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]
