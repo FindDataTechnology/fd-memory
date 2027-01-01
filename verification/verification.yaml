@@ -278,7 +278,10 @@ bindings:
       This is a local code-specialized embedding; the earlier "gateway has no embedding model" note was inferred
       from the chat gateway's /v1/models list and is superseded on 2027-01-02: the platform has a dedicated embedding lane
       (MEMORY_EMBED_*, group=embedding-interactive, Qwen/Qwen3-Embedding-8B 4096d) whose /v1/embeddings returns 200/4096d
-      after fixing the embedding gateway upstream proxy binding, and local distiller /embed returns 4096d. Qwen code-vector ablation has
+      after fixing the embedding gateway upstream proxy binding, local distiller /embed returns 4096d, and the fd-memory
+      /digest read path was verified end-to-end on the same day: rung=vector with no fallback model_note, /admin/metrics.embed
+      samples=3 ok=3 failed=0 (ms_p50=2371, ms_p90=11916, ms_max=11916); deployment raises FD_MEMORY_DIGEST_EMBED_DEADLINE_MS
+      cap to 15000 because the default 3500ms misclassified occasional ~10s embedding latency as timeout. Qwen code-vector ablation has
       not been run yet; local Jina vectors were removed after evaluation. Reports:
       bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json.
   - blueprint: memory-knowledge-fabric
