@@ -1,0 +1,24 @@
+schema: acceptance/1
+change: memory-code-embed-reembed
+criteria:
+  - id: reembed-switches-model
+    given: 一个已用 model-A 建立代码索引的临时 root（含未变化文件符号）
+    when: 以 model-B 调用 indexCodeRepo(..., { reembed: true, embed })
+    then: 全部符号向量变为 model-B，旧 model-A 代码向量为 0，stats.vectorModel=model-B 且 vectorsCleared>0
+    verify: npm test -- --test-name-pattern="reembed"（或完整 npm test）
+  - id: conflict-preserves-vectors
+    given: store 中存在非 code:<repo>@ 前缀的 model-A 页面向量
+    when: 以 model-B + reembed 重索引该 repo
+    then: 抛出 CodeVectorModelConflictError，代码向量与页面向量都未被删除或改写
+  - id: embed-failure-preserves-vectors
+    given: 已存在 model-A 代码向量
+    when: reembed 时 embedding 在第二个 batch 抛错
+    then: 旧 model-A 代码向量完整保留，新模型向量数为 0
+  - id: cli-usage
+    given: 本地构建完成
+    when: 运行 node dist/index.js code-index（无参数）
+    then: usage 文本包含 --reembed，且进程以非 0 退出
+  - id: docs-runbook
+    given: 文档文件已生成
+    when: 阅读 docs/memory-recipes/code-embed-migration.md
+    then: 迁移命令、冲突处理、失败回滚与真实 CLI 参数一致

@@ -1,0 +1,21 @@
+schema: acceptance/1
+change: memory-longmemeval-k10-attribution
+criteria:
+  - id: unit-and-real-report-tests
+    given: src/longmemeval-analysis.ts 与 bench 两份真实报告
+    when: 运行 npm test
+    then: 合成 fixture 的 4 类错因+abstention 分类与恒等断言通过；真实报告断言 questions=500、correct=342、wrong=158、by_type 求和=500、abstention=30 通过
+    verify: npm test
+  - id: scripts-produce-consistent-reports
+    given: 已 build
+    when: 运行 node scripts/longmemeval-analysis.mjs
+    then: 退出 0，生成 bench/longmemeval-s-error-analysis.json 与 .md；JSON totals 自洽、by_type 求和=500、k10_qa_executed=false、k10_retrieval_upside.count 与 overall_modes.retrieval_only_at_10 相等
+    verify: node scripts/longmemeval-analysis.mjs
+  - id: honest-scope
+    given: JSON 与 Markdown 报告
+    when: 检查结论字段/摘要
+    then: 明确写明 k=10 端到端 QA 未执行，检索上限不等于 QA 增益；不出现伪造的 k=10 QA 分数
+  - id: docs
+    given: docs/memory-recipes/longmemeval-k10-attribution.md
+    when: 阅读文档
+    then: 含数据 sha256、复跑命令、k=10 QA 下一步模板与凭据环境变量名（不含密钥值）

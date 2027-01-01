@@ -1,0 +1,22 @@
+schema: acceptance/1
+change: memory-code-graph-ranking
+criteria:
+  - id: ego-pure-ranking
+    given: 含 calls/references/imports 边与环的小图
+    when: 调用 rankEgoGraph 并传 seeds
+    then: 分数按边权与 decay 衰减，环不重复计分，maxNodes 截断生效，输出按 score desc/hop asc/symId asc 确定排序
+    verify: node --test dist/test/code-ego-graph.test.js
+  - id: semantic-description-graph-hit
+    given: 临时 root 中 fetchUser -> normalizeProfile -> parseProfile 的 calls 链
+    when: 用无精确符号名的描述查询做 codeRecall(mechanisms=["keyword","graph"], graphRanking="ego")
+    then: 返回 2 跳节点 parseProfile 且 sources 含 graph、via hop=2；graphRanking=legacy 不产生同样的 graph 命中
+    verify: node --test dist/test/code-ego-graph.test.js
+  - id: existing-code-memory
+    given: 原 code-memory 测试与 fixture 未删减
+    when: 运行完整 npm test
+    then: 现有 retryLoop/withRetry、via.calls hop=2、graph 统计等断言全部通过
+    verify: npm test
+  - id: docs
+    given: 新增文档路径存在
+    when: 阅读 docs/memory-recipes/code-ego-graph-ranking.md
+    then: 算法、参数、legacy 开关、已验证与未验证边界齐全

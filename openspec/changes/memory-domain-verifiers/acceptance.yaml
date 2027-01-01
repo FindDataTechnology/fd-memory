@@ -1,0 +1,22 @@
+schema: acceptance/1
+change: memory-domain-verifiers
+criteria:
+  - id: four-verifiers-unit-tests
+    given: 已 build 的 dist/domain-verify.js 与 src/test/domain-verify.test.ts
+    when: 运行 npm test
+    then: 测试全绿，四域校验器各有正例、反例与边界用例，合计 >= 12 个断言/用例
+    verify: npm test
+  - id: fixture-report-clean
+    given: bench/domain-verify-fixtures.json 含 >=12 个四域用例
+    when: 运行 node scripts/domain-verify.mjs
+    then: 退出码 0，bench/domain-verify-report.json 的 summary.failed=0 且 summary.total>=12
+    verify: node scripts/domain-verify.mjs
+  - id: fail-closed-rules
+    given: ERP effect=unknown、period=closed 的 write、finance 单位不匹配、legal 已失效/引文不符
+    when: 调用对应校验器
+    then: 分别返回 deny/deny/fail/fail 且带 design.md 约定的 finding code
+    verify: npm test
+  - id: docs-contract
+    given: docs/memory-recipes/domain-verifiers.md 存在
+    when: 对照 implementation 读文档
+    then: 契约、判定码、边界与代码一致，明确不联网核验

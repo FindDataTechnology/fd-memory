@@ -1,0 +1,7 @@
+# tasks
+
+- [ ] 1.1 新建纯函数 `src/code-ego-graph.ts`，实现 `rankEgoGraph`（3 跳上限、边权、decay、环单次计分、maxNodes、确定性排序、via 方向）；规格见 `proposal.md` 与 `design.md`。
+- [ ] 1.2 在 `src/code-recall.ts` 增加 `graphRanking?: "ego" | "legacy"`（默认 ego），接入 `rankEgoGraph` 并保留 legacy `graphExpand`；确保 `retryLoop` 1 跳、`withRetry` 2 跳/via.calls hop=2、graph 统计等现有 `src/test/code-memory.test.ts` 断言全绿。
+- [ ] 1.3 新增 `src/test/code-ego-graph.test.ts`：覆盖衰减/边权/环/上限/确定性，以及描述型查询 ego 命中 2 跳邻居 vs legacy 不命中的集成对照；运行 `npm install --no-audit --no-fund`（如 worktree 无 node_modules）与 `npm test`。
+- [ ] 1.4 新增 `docs/memory-recipes/code-ego-graph-ranking.md`，说明算法参数、legacy 切换、测试判据与未验证边界。
+- [ ] 2.1 验收：`npm test` 全绿；`node --test dist/test/code-ego-graph.test.js` 通过；现有 code-memory 测试无删除/跳过。
