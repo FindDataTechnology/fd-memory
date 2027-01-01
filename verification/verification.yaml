@@ -275,6 +275,28 @@ bindings:
       code-memory.test.js 7/7 pass on Mac against real PG fd_memory. The earlier live 221-file index was
       TS/TSX/JS; Python/Go live reindex is not claimed here.
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
+    scenario: A1
+    tests:
+      - "src/test/code-memory.test.ts::reembed rewrites every symbol vector to model-B, unchanged files included, and clears model-A"
+      - "src/test/code-memory.test.ts::incremental index with a new model but without reembed is rejected by the model guard (existing behaviour)"
+      - "src/test/code-memory.test.ts::reembed throws CodeVectorModelConflictError when foreign vectors use another model and keeps every old vector"
+      - "src/test/code-memory.test.ts::reembed aborts before deleting anything when a later embedding batch fails"
+      - "src/test/code-memory.test.ts::code-index CLI usage lists --reembed, exits 2 without a provider and accepts --reembed alone"
+    evidenceMode: mixed
+    note: >-
+      memory-code-embed-reembed: src/code-index.ts adds indexCodeRepo({reembed:true}) and
+      CodeVectorModelConflictError. All current symbols (unchanged files included) are embedded in 32-item batches
+      in memory first; any failed/empty/model-switching batch returns vectorError with vectorsCleared=0 and leaves
+      old vectors untouched; foreign-prefix page_vectors on another model throw code_vector_model_conflict before
+      deleting anything; on success only code:<repo>@% rows are deleted then rewritten, with reembed /
+      vectorsCleared / vectorModel / vectorError stats. src/index.ts adds `yongyi code-index --reembed` (implies
+      the embedding provider, missing provider exits 2, conflict or vectorError exits 1). Tests use real StoreRoot +
+      real PG fd_memory with a scripted in-process EmbedFn double (model-A/model-B, second-batch failure) and a
+      local mock embed HTTP sidecar for the CLI path; no production embedding model is claimed. Runbook:
+      docs/memory-recipes/code-embed-migration.md. 2027-01-01: npm run build exit 0; node --test
+      dist/test/code-memory.test.js 12/12 pass; node dist/index.js code-index exits 2 with usage containing --reembed.
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-domain-recipe-matrix
     scenario: A4
     tests:
