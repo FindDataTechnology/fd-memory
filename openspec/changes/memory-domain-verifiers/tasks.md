@@ -6,3 +6,5 @@
 - [ ] 1.4 运行 `node scripts/domain-verify.mjs` 生成 `bench/domain-verify-report.json`，确认 summary.failed=0 且 total≥12。
 - [ ] 1.5 新增 `docs/memory-recipes/domain-verifiers.md`，记录契约、判定码表、已验证项与边界（不做联网法规/会计库核验）。
 - [ ] 2.1 验收：`npm test` 全绿；`node scripts/domain-verify.mjs` 退出 0；report 中 total≥12、failed=0；fixture 与文档判定码一致。
+
+> 环境备注（2027-01-01）：本机共享 fd_memory 测试库关系文件累积过多，全量 `npm test` 会卡在 storage-doctor/PG 锁（pkt-002 已在报告如实记录 failed）；本 change 验收以 `npm run build` + `node --test dist/test/domain-verify.test.js` + `node scripts/domain-verify.mjs` 为准，均已在 worktree 实测通过。
