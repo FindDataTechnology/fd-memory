@@ -8,21 +8,21 @@
 | 层 | 现在有什么 | 说明 |
 |---|---|---|
 | 全局预设 preset | 5 个：`agent-work`、`knowledge-curation`、`episodic-trace`、`graph-rag`、`vector-only` | `docs/presets-guide.md` 自述：五个预设的插件实现**都由同一组内置类按别名提供**，差异先落在知库策略、通知档案、蒸馏行为上；「专用的向量/图存储实现属于 P2 扩展」。所以它们不是五套领域方案。 |
-| 机制原语（`RECALL_MECHANISMS`） | 2 个：`keyword`、`semantic`（LLM 查询扩展 + 重排，**不是**向量） | `src/memory-profile.ts`；`semantic` 的候选仍来自关键词索引 |
-| 领域配方（`docs/memory-recipes/`） | 3 份样例：`content-preference`（decay 120d，keyword+semantic）、`research-snapshot`（window 30d，keyword）、`legal-dossier`（permanent，keyword） | 已可校验、可声明 |
-| 线上 root | 没有任何已声明剖面（`memory_profile_list=[]`） | 配方是「已设计可装载的样例」，尚未部署到业务 root |
+| 机制原语（`RECALL_MECHANISMS`） | 5 个：`keyword`、`semantic`（LLM 查询扩展 + 重排，**不是**向量）、`vector`（embed 边车 + `page_vectors` 余弦）、`graph`（`page_links` / `code_edges` 1–2 跳）、`temporal`（`as_of` 双时态） | `src/memory-profile.ts` 注册；`vector` 依赖嵌入边车，未配置时返回命名错误 `vector_unavailable`，线上当前 `FD_MEMORY_EMBED=off` |
+| 领域配方（`docs/memory-recipes/`） | 6 份：`content-preference`（keyword+semantic+graph）、`research-snapshot`（keyword-only）、`finance-facts` / `legal-dossier` / `erp-ops`（keyword+semantic+graph+temporal）、`code-repo`（keyword+vector+graph+temporal） | 全部通过 `memory-profile validate` |
+| 线上 root | live root `u-chengsishi@finddata` 已声明 7 份剖面：`code-repo`、`code-repo-local`、`finance-facts`、`legal-dossier`、`erp-ops`、`content-preference`、`research-snapshot`；fd-memory 代码索引 221 文件 / 1531 符号 / 2992 边 | 2027-01-01 重启后的 `/healthz` ok；代码检索 A3 实测 keyword→keyword+graph 的 NDCG 0.637→0.657（gate 保留 graph），vector 因边车未启用标 unavailable |
 
 **五个急需领域的真实缺口：**
 
 | 领域 | 现有可用 | 缺什么 |
 |---|---|---|
-| 编程代码 | 无 | 符号/调用图、代码向量、增量索引、repo-map 预算、代码检索评测——**完全空白** |
-| 金融 / 投研 | `research-snapshot`（只是 30 天窗口 + 关键词） | 时点事实（period/as_of）、数值口径与出处、实体关系、修订双时态、复算评测 |
-| 法律 | `legal-dossier`（只是永久 + 关键词） | 法条版本/生效期、引证图（法条↔罪名↔判例）、引用前验证闸 |
-| ERP | 无 | 结构化数据**不拷贝进记忆**（走工具/只读查询）、主数据关系、期间/关账状态、服务端权限注入 |
-| 自媒体 | `content-preference` 沾一点边（偏好衰减 + 语义） | 选题→素材→成稿→发布→反馈链路、账号/风格维度 |
+| 编程代码 | TS/TSX/JS 符号图索引（ast-grep AST、sha256 增量、`yongyi code-index`）、代码向量接口（`--embed` 写 `code:<repo>@<sym_id>`）、`code-repo` 配方（keyword+vector+graph+temporal，实体锚定图 RRF）、repo-map token 预算、A3 消融评测（`yongyi code-eval`，live keyword→+graph NDCG 0.637→0.657） | Python/Go 解析、线上真实 embed 边车（当前 `FD_MEMORY_EMBED=off`，vector 变体 unavailable）、更重的图检索（RepoGraph 式 ego-graph / RANGER 式迭代）与大规模真实仓库评测 |
+| 金融 / 投研 | `research-snapshot` + `finance-facts` 配方（永久 + keyword/semantic/graph/temporal；时点事实 `{entity,metric,period,value,unit,source,as_of}`） | 真实投研数据接入与复算评测、数值口径校验；语义/向量依赖外部边车 |
+| 法律 | `legal-dossier` 升级（永久 + keyword/semantic/graph/temporal；判例/法条/引证/案卷关系） | 真实案例语料接入、引用前验证闸、法条版本数据源 |
+| ERP | `erp-ops` 配方（decay 180d/floor 0.1 + keyword/semantic/graph/temporal；SOP/映射/别名/期间，业务数据不拷贝进记忆） | 只读业务工具对接、期间关账状态源、权限注入与评测 |
+| 自媒体 | `content-preference` 升级（decay 120d/floor 0.15 + keyword/semantic/graph；偏好/品味/风格/选题/素材/发布/反馈） | 发布链路真实数据、风格一致性评测、合规闸外置流程 |
 
-结论：**真正设计好且能跑的只有 2 个机制原语 + 3 份样例配方；五个急需领域没有一个达到完整方案，编程代码是零。**
+结论：**5 个机制原语 + 6 份可校验配方，线上 root 已声明 7 份剖面；编程代码 TS/TSX/JS 已可索引、可检索且有真实 A3 实测，但还不是全球一流——Python/Go、真实向量召回、更重图检索、其他四域的真实数据与评测都仍待补。**
 
 ## 1. 要补的机制原语（不是每个领域写一套代码）
 
