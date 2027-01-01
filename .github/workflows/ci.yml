@@ -13,6 +13,11 @@ on:
     branches: ["**"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Integration SHA for Tide batch CI receipt'
+        required: false
+        type: string
 
 concurrency:
   # A superseded run tells nobody anything. Cancel it and let the newest commit
