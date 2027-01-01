@@ -45,6 +45,7 @@ jobs:
           --health-retries 10
     env:
       FD_MEMORY_PG_URL: postgresql://fd:fd@127.0.0.1:5432/fd_memory_test
+      FD_MEMORY_DISABLE_SNAPSHOT: "1"
     steps:
       - uses: actions/checkout@v4
 
