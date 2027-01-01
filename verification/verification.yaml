@@ -159,22 +159,27 @@ bindings:
     evidenceMode: real
     note: >-
       Real StoreRoot + PG + local /v1/messages stub: zero-bigram paraphrase yields zero keyword hits; declaring the
-      content-preference recipe (keyword+semantic) and calling memory_query profile= recalls via LLM expansion+rerank
-      (oat-milk page ranked first), reports mechanism=semantic and mechanisms=[keyword,semantic]; a research-domain
-      page is excluded and counted ("已按剖面 content-preference 排除"); with the semantic LLM unconfigured the call
-      is the named error semantic_unavailable (not a silent keyword fallback); the keyword-only research-snapshot
-      recipe stays synchronous with mechanism=keyword.
+      content-preference recipe (now keyword+semantic+graph) and calling memory_query profile= recalls via LLM
+      expansion+rerank (oat-milk page ranked first), reports mechanism=semantic and
+      mechanisms=[keyword,semantic,graph]; a research-domain page is excluded and counted
+      ("已按剖面 content-preference 排除"); with the semantic LLM unconfigured the call is the named error
+      semantic_unavailable (not a silent keyword fallback); the keyword-only research-snapshot recipe stays
+      synchronous with mechanism=keyword.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-memory-recipes
     scenario: A3
     tests:
-      - "src/test/memory-recipes.test.ts::shipped domain recipes all validate and cover keyword-only and semantic mechanisms"
+      - "src/test/memory-recipes.test.ts::shipped domain recipes all validate and cover keyword-only, semantic, vector, graph and temporal mechanisms"
       - "src/test/memory-recipes.test.ts::memory-profile CLI validates a recipe file, rejects an unknown mechanism, and declares into a root"
     evidenceMode: real
     note: >-
-      All shipped docs/memory-recipes/*.profile.json validate as memory-profile/1 and cover keyword-only and semantic
-      recipes (content-preference declares keyword|semantic); the CLI (spawned dist/index.js against a temp data dir)
-      validates, rejects an unknown mechanism with non-zero exit, declares a recipe into a root and lists it back.
+      All six shipped docs/memory-recipes/*.profile.json validate as memory-profile/1: content-preference
+      (content domain, keyword|semantic|graph), research-snapshot (research, keyword-only), finance-facts (finance,
+      keyword|semantic|graph|temporal), legal-dossier (legal, keyword|semantic|graph|temporal), erp-ops (erp,
+      keyword|semantic|graph|temporal), code-repo (code, keyword|vector|graph|temporal); the CLI (spawned
+      dist/index.js against a temp data dir) validates, rejects an unknown mechanism with non-zero exit, declares a
+      recipe into a root and lists it back. On the live root u-chengsishi@finddata all five new/updated recipes were
+      also declared via `memory-profile declare` on 2027-01-01 and listed back with their mechanisms.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-domain-recipe-matrix
     scenario: A3
@@ -204,10 +209,12 @@ bindings:
       and delete). memory_query profile=code-repo (shipped recipe: subject=code, mechanisms keyword|vector|graph) embeds
       symbols through the local embed sidecar into page_vectors under code:<repo>@<sym_id>, recalls a zero-keyword
       paraphrase via vector cosine (vector.scanned≥6, results[0]=computeBackoff, keyword.candidates=0), expands 1–2 hops
-      over code_edges to callers (retryLoop, withRetry graph-only with via relation=calls hop=1), fuses with RRF, reports
-      mechanism/applied_mechanisms/vector/graph, and returns a token-budgeted repo-map view (budget 30 → truncated=true,
-      used_tokens ≤ budget_tokens). With the embedder disabled the vector-declaring code profile returns the named error
-      vector_unavailable (no silent keyword fallback). A keyword+graph code profile works synchronously without an embedder.
+      over code_edges to callers (retryLoop; withRetry graph-only with via relation=calls hop=2), fuses with RRF, reports
+      mechanism/applied_mechanisms/vector/graph, and returns a token-budgeted repo-map view (budget 80 → truncated=true,
+      used_tokens ≤ budget_tokens). Graph is entity-anchored: exact symbol-name tokens or vector seeds start expansion;
+      graph is its own RRF face and does not displace the exact symbol for generic identifier queries; explicit
+      "who calls X" queries boost callers. With the embedder disabled the vector-declaring code profile returns the named
+      error vector_unavailable (no silent keyword fallback). A keyword+graph code profile works synchronously without an embedder.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
     scenario: A2
@@ -222,3 +229,26 @@ bindings:
       with as_of before the revision the old conclusion (backoff-old) comes back carrying
       superseded_by=default/notes/backoff-new.md and applied_mechanisms includes temporal / temporal.as_of;
       a page with the same code_ref but domain=research is excluded by the profile's domain.
+
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
+    scenario: A3
+    tests:
+      - "src/test/code-eval.test.ts::code-eval ablates keyword/graph/vector and the gate keeps only positive-gain mechanisms"
+      - "src/test/code-eval.test.ts::shipped internal code-eval dataset loads with all three families and valid refs shape"
+    evidenceMode: real
+    note: >-
+      2027-01-01 (origin/main d6a2d1b): src/code-eval.ts implements four-variant ablation (keyword / keyword+graph /
+      keyword+vector / keyword+vector+graph) over real codeRecall, reporting hit@1, hit@k, recall@k, MRR, NDCG@k,
+      avg_tokens and per-family metrics; vector variants are marked available=false with
+      unavailable_reason=vector_unavailable when no embed sidecar is passed, never faked as keyword. The gate keeps
+      only mechanisms with positive NDCG/recall gain over keyword. Scripted-embed fixture test (3 cases: keyword exact,
+      graph caller via retryLoop→withRetry/sleep, vector paraphrase) passes with kept_mechanisms=[keyword,graph,vector]
+      and dropped=[]; no-embed fixture marks vector unavailable and drops graph on a single keyword case. Shipped
+      internal dataset bench/code-memory-internal.json has 18 cases across repoqa (10), bug_localisation (4), internal
+      (4). Real run on live root u-chengsishi@finddata (fd-memory indexed 221 files / 1531 symbols / 2992 edges,
+      no embed sidecar): keyword hit@10 0.833 / recall 0.833 / NDCG 0.637; keyword+graph hit@10 0.889 / recall 0.889 /
+      NDCG 0.657; gate kept keyword+graph (NDCG +0.075); vector variants unavailable (embed sidecar off); reports
+      committed at bench/code-memory-live-report.json and bench/code-memory-internal-report.json. Related suite:
+      25/25 tests pass on Mac against real PG (memory-recipes, memory-mechanisms, memory-profiles, code-memory,
+      code-eval); live com.finddata.yongyi-server restarted on the new build and /healthz ok.

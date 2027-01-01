@@ -97,7 +97,7 @@ test("evaluateMemoryProfile reports the profile's mechanisms and the applied one
 
 // --- A3: shipped domain recipes validate and cover both mechanisms ---------
 
-test("shipped domain recipes all validate and cover keyword-only and semantic mechanisms", () => {
+test("shipped domain recipes all validate and cover keyword-only, semantic, vector, graph and temporal mechanisms", () => {
   const files = readdirSync(RECIPES_DIR).filter((f) => f.endsWith(".profile.json"));
   assert.ok(files.length >= 3, `expected shipped recipes, found ${files.join(",")}`);
   const names = new Set<string>();
