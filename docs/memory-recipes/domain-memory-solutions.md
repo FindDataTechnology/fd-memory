@@ -126,3 +126,9 @@ q → keyword 候选 ∪ vector top-k → 种子符号
 - Amazon 企业会计分析智能体（长期记忆 44.5%→81.3%）：https://cdn.amazon.science/97/5d/d027be664fa2bfa38bb58adececa/building-analyst-like-agents-a-self-improving-multi-agent-framework-for-financial-reasoning-in-the-enterprise-updated.pdf
 - 腾讯云 ERP 财务 RAG 实践：https://cloud.tencent.cn/developer/article/2812211
 - LawThinker：https://arxiv.org/html/2602.12056v1 ，http://se-office.ruc.edu.cn/xwdt/cade2d604c0b4030a2644b25dbabbf75.htm
+
+## 6. 2027-01-02 复核：写入门禁已接线上，embedding 生产提供方仍未接入
+
+- **领域校验器已接入写路径**：`memory-domain-verifiers-write-path` 把 finance/legal/erp/preferences 四个确定性校验器接成 HTTP `POST /pages/write` 与 MCP `memory_write_page` 的可选 `verification` 门禁（`domain-verification-gate/1`）：enforce 失败拒绝写入（HTTP 422 / MCP isError）且不落页，record 模式落页并保留 `passed:false` 与 findings，畸形/未知 domain fail-closed；不传 `verification` 时响应形状不变。7 个新测试（真实 Service/StoreRoot/TokenStore），全量 799/799；文档 `domain-verifiers.md`。
+- **生产 embedding 提供方复核（仍未接入）**：生产 LLM 路由网关 `/v1/models` 当前 111 个模型仍无任何 `embed*`/`bge*`/`jina*` 模型；对 `Qwen/Qwen3-Embedding-8B` 调 `/v1/embeddings` 返回 404 `Embeddings API is not supported for this platform`；另一 embedding 网关与本地 pin 代理同样返回该 404；本机 distiller 进程环境仍为 `MEMORY_EMBED=off`，生产 fd-memory 服务 `FD_MEMORY_EMBED=off`。因此生产 `vector` 机制仍返回 `vector_unavailable`，线上 `page_vectors` 未回填；已完成的真实代码向量消融仍是本机 Jina code 嵌入（见第 0 节）。
+- **LongMemEval k=10 端到端 QA 复核（仍未完成）**：生产 LLM 路由网关 2027-01-02 对 flash 模型大面积 429/502/超时，k=10 探针未完成任何题；详见 `longmemeval-k10-attribution.md` 的尝试记录。k=5 基线 342/500=0.684 仍是唯一端到端 QA 数字。
