@@ -217,6 +217,25 @@ bindings:
       error vector_unavailable (no silent keyword fallback). A keyword+graph code profile works synchronously without an embedder.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
+    scenario: A1
+    tests:
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph decays weighted propagation per hop and records via direction"
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph prefers stronger edge relations and honours weight overrides"
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph scores cycles once, never double-counting a loop back"
+      - "src/test/code-ego-graph.test.ts::rankEgoGraph truncates to maxNodes, caps hops at 3 and breaks ties deterministically"
+      - "src/test/code-ego-graph.test.ts::codeRecall ego ranking finds a 2-hop neighbour from a description-only query, legacy does not"
+    evidenceMode: real
+    note: >-
+      memory-code-graph-ranking: src/code-ego-graph.ts adds pure rankEgoGraph (3 hops max, calls 1.0 > references 0.6 >
+      imports 0.5 > contains 0.4 > defines 0.3 > unknown 0.2, decay 0.5, bidirectional traversal with via direction,
+      best single-path score so cycles score once, maxNodes=64, score desc/hop asc/symId asc). src/code-recall.ts defaults
+      graphRanking="ego" (seeds = top-5 fused keyword/vector hits; neighbours fused as the graph RRF face) and keeps
+      graphRanking="legacy" as the old exact-name graphExpand. Real StoreRoot + PG + ast-grep TS parse: description query
+      "load profile" (no exact symbol name) hits parseUser at hop 2 (sources graph, via calls hop=2) in ego mode, legacy
+      returns only fetchUser. Existing code-memory.test.ts assertions (retryLoop 1 hop, withRetry 2 hops via calls hop=2,
+      graph stats) pass unchanged.
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-code-memory
     scenario: A2
     tests:
       - "src/test/code-memory.test.ts::a code profile surfaces symbol-attached knowledge pages and as_of brings back the superseded conclusion"
