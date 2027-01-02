@@ -69,6 +69,97 @@ interface EmbedOutcome {
   tokens: number;
 }
 
+export interface PageVectorBatchResult {
+  model: string;
+  reembedded: number;
+  failed: number;
+}
+
+/** Title + first 800 normalized body chars — the text every page vector is built from. */
+export function pageVectorText(r: { title: string; body: string }): string {
+  return `${r.title}\n${String(r.body ?? "").replace(/\s+/g, " ").slice(0, 800)}`;
+}
+
+/**
+ * Incremental page-vector writer for the write path and reconciliation loop.
+ * Embeds exactly the named page paths (skipping rows that no longer exist),
+ * validates the sidecar response, then replaces only those vectors through the
+ * guarded writer. Never deletes an old vector: on any failure the caller gets
+ * a throw and existing rows stay untouched.
+ */
+export async function embedPageVectorsByPath(
+  root: StoreRoot,
+  paths: string[],
+  opts: Pick<PageReembedOptions, "env" | "fetchImpl" | "log"> = {},
+): Promise<PageVectorBatchResult> {
+  const wanted = [...new Set(paths.map(String).filter(Boolean))];
+  if (!wanted.length) return { model: "", reembedded: 0, failed: 0 };
+  const env = opts.env ?? process.env;
+  const fetchImpl = opts.fetchImpl ?? fetch;
+  const placeholders = wanted.map(() => "?").join(",");
+  const rows = root.db.db.prepare(
+    `SELECT path, title, body FROM pages WHERE path IN (${placeholders})`,
+  ).all(...wanted) as Array<{ path: string; title: string; body: string }>;
+  if (!rows.length) return { model: "", reembedded: 0, failed: 0 };
+  const byPath = new Map(rows.map((r) => [r.path, r]));
+  const ordered = wanted.map((p) => byPath.get(p)).filter(Boolean) as Array<{ path: string; title: string; body: string }>;
+  const out: EmbedOutcome = await sidecarEmbed(env, ordered.map(pageVectorText), fetchImpl);
+  if (!out.model) throw new Error("embed returned no model");
+  if (!Array.isArray(out.vectors) || out.vectors.length < ordered.length) {
+    throw new Error(`embed returned ${out.vectors?.length ?? 0}/${ordered.length} vectors`);
+  }
+  // Validate every vector before touching the DB (a bad tail item must not
+  // leave earlier rows written or the live cache patched without a commit).
+  for (let i = 0; i < ordered.length; i++) {
+    if (!Array.isArray(out.vectors[i]) || out.vectors[i].length === 0) {
+      throw new Error(`embed returned no vector for batch item ${i}`);
+    }
+  }
+  let reembedded = 0;
+  let failed = 0;
+  root.db.db.exec("BEGIN");
+  try {
+    for (let i = 0; i < ordered.length; i++) {
+      const guarded = root.db.setPageVectorGuarded(ordered[i].path, out.model, new Float32Array(out.vectors[i]), { policy: "allow" });
+      if (guarded.written) reembedded += 1; else failed += 1;
+    }
+    root.db.db.exec("COMMIT");
+  } catch (e) {
+    root.db.db.exec("ROLLBACK");
+    // setPageVector patches live caches in place; drop them after a rollback so
+    // no uncommitted row can be served.
+    root.db.clearPageVectorCache();
+    throw e;
+  }
+  if (reembedded > 0) noteVectorEvent("reembedded_pages", reembedded);
+  return { model: out.model, reembedded, failed };
+}
+
+/** Missing page paths among recallable page types (used by the incremental reconciler). */
+export function missingReembedPagePaths(root: StoreRoot, limit = 8): string[] {
+  const typeList = REEMBED_PAGE_TYPES.map((t) => `'${t}'`).join(",");
+  const n = Math.max(1, Math.min(500, Math.floor(Number(limit) || 8)));
+  const rows = root.db.db.prepare(
+    `SELECT path FROM pages WHERE type IN (${typeList}) AND NOT EXISTS (SELECT 1 FROM page_vectors v WHERE v.page_rel = pages.path) ORDER BY updated_at DESC LIMIT ?`,
+  ).all(n) as Array<{ path: string }>;
+  return rows.map((r) => r.path);
+}
+
+/**
+ * Embed up to `limit` currently-unvectored pages of one root. Bounded so the
+ * periodic reconciler never competes with query embedding for long stretches;
+ * callers schedule another tick until the missing count is zero.
+ */
+export async function reembedMissingBatch(
+  root: StoreRoot,
+  opts: PageReembedOptions & { limit?: number } = {},
+): Promise<PageVectorBatchResult & { selected: number }> {
+  const paths = missingReembedPagePaths(root, opts.limit ?? opts.batchSize ?? 8);
+  if (!paths.length) return { selected: 0, model: "", reembedded: 0, failed: 0 };
+  const res = await embedPageVectorsByPath(root, paths, opts);
+  return { selected: paths.length, ...res };
+}
+
 /**
  * Re-embed recallable pages of one root under the sidecar's CURRENT model.
  * Returns the HTTP-shaped status/body so the route and the CLI share one
@@ -114,8 +205,7 @@ export async function reembedRootPages(root: StoreRoot, opts: PageReembedOptions
     };
   }
 
-  const textOf = (r: { title: string; body: string }): string =>
-    `${r.title}\n${String(r.body ?? "").replace(/\s+/g, " ").slice(0, 800)}`;
+  const textOf = pageVectorText;
   const tryEmbed = async (batch: Array<{ path: string; title: string; body: string }>): Promise<{ model: string; built: Array<{ path: string; vector: Float32Array }>; }> => {
     const out: EmbedOutcome = await sidecarEmbed(env, batch.map(textOf), fetchImpl);
     if (!out.model) throw new Error("embed returned no model");
@@ -157,6 +247,7 @@ export async function reembedRootPages(root: StoreRoot, opts: PageReembedOptions
       root.db.db.exec("COMMIT");
     } catch (e) {
       root.db.db.exec("ROLLBACK");
+      root.db.clearPageVectorCache();
       throw e;
     }
     return { reembedded, failed };

@@ -8,7 +8,7 @@
 
 import { test, afterEach } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -16,6 +16,7 @@ import { Service } from "../http.js";
 import { newPage } from "../okf.js";
 import { __resetEmbedGate } from "../embed-gate.js";
 import { reembedRootPages } from "../page-reembed.js";
+import { namespaceParts } from "../auth.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -70,7 +71,10 @@ async function withLane<T>(
   dirs.push(data);
   const svc = new Service({ dataDir: data, port: 0, pepper: "p" });
   const server = createServer((req, res) => {
-    void (svc as unknown as { route(r: unknown, s: unknown): Promise<void> }).route(req as never, res as never);
+    void (svc as unknown as { route(r: unknown, s: unknown): Promise<void> }).route(req as never, res as never).catch((e: unknown) => {
+      if (!res.headersSent) res.writeHead(500, { "content-type": "application/json" });
+      res.end(JSON.stringify({ error: "route_threw", detail: String((e as Error)?.stack ?? e) }));
+    });
   });
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   const base = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
@@ -200,5 +204,184 @@ test("resume mode commits surviving batches, skips failed pages, and a second pa
     const third = await reembedRootPages(root, opts);
     assert.equal(third.body.note, "nothing embeddable; existing vectors kept");
     assert.equal(root.db.allPageVectors("model-new").length, 5);
+  });
+});
+
+
+async function waitFor(fn: () => boolean, ms = 3000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (fn()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.ok(fn(), "condition not met before timeout");
+}
+
+test("write path: new note/reference from /pages/write and person /pages become page vectors without a backfill", async () => {
+  await withLane(null, {}, async ({ base, svc }) => {
+    const platform = svc.tokens.mint("platform", "*").token;
+    const root = svc.rootForKey("d-probe");
+    const headers = { "content-type": "application/json", authorization: `Bearer ${platform}` };
+    const noteRes = await fetch(`${base}/pages/write?rootKey=d-probe`, {
+      method: "POST", headers,
+      body: JSON.stringify({ project: "default", type: "note", title: "新的规则", body: "写后即可被语义召回" }),
+    });
+    assert.equal(noteRes.status, 201);
+    const note = (await noteRes.json()) as { path: string };
+    await waitFor(() => root.db.getPageVector(note.path)?.model === "model-new");
+    assert.equal(root.db.getPageVector(note.path)?.vector.length, 2);
+
+    const refRes = await fetch(`${base}/pages/write?rootKey=d-probe`, {
+      method: "POST", headers,
+      body: JSON.stringify({ project: "default", type: "reference", title: "资料", body: "摘录正文", source_ref: "doc://1" }),
+    });
+    assert.equal(refRes.status, 201);
+    const ref = (await refRes.json()) as { path: string };
+    await waitFor(() => root.db.getPageVector(ref.path)?.model === "model-new");
+
+    // Person POST /pages write face: rootFor(scope) resolves the person root.
+    const person = svc.tokens.mint("person", "u/alice").token;
+    const proot = svc.rootForKey(namespaceParts("u/alice").rootKey);
+    const memRes = await fetch(`${base}/pages`, {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${person}` },
+      body: JSON.stringify({ project: "default", title: "个人笔记", body: "通过个人写入面落的笔记" }),
+    });
+    assert.equal(memRes.status, 200);
+    const mem = (await memRes.json()) as { path: string };
+    await waitFor(() => proot.db.getPageVector(mem.path)?.model === "model-new");
+  });
+});
+
+test("a failed write-path embed leaves no vector, then the reconciler fills the missing note", async () => {
+  // Batch 0 fails: the /pages/write hook's embed fails (502), page stays missing.
+  await withLane(0, { FD_MEMORY_VECTOR_SYNC_INTERVAL_MS: "3600000", FD_MEMORY_VECTOR_SYNC_INITIAL_MS: "" }, async ({ base, svc }) => {
+    const platform = svc.tokens.mint("platform", "*").token;
+    const root = svc.rootForKey("d-probe");
+    const r = await fetch(`${base}/pages/write?rootKey=d-probe`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${platform}` },
+      body: JSON.stringify({ project: "default", type: "note", title: "待补偿", body: "第一次嵌入失败" }),
+    });
+    assert.equal(r.status, 201, "the write itself succeeds even when embedding fails");
+    const { path } = (await r.json()) as { path: string };
+    await waitFor(() => (svc as unknown as { vectorSyncRunning: boolean }).vectorSyncRunning === false
+      && (svc as unknown as { vectorSyncQueue: unknown[] }).vectorSyncQueue.length === 0);
+    assert.ok(!root.db.getPageVector(path), "failed embed did not write a vector");
+
+    // Next lane call succeeds; one reconciler pass heals exactly the missing page.
+    await (svc as unknown as { reconcilePageVectorsOnce(): Promise<void> }).reconcilePageVectorsOnce();
+    assert.equal(root.db.getPageVector(path)?.model, "model-new");
+  });
+});
+
+test("/admin/reembed async job: per-batch committed, pollable by job_id, a resume fills only what is missing", async () => {
+  await withLane(null, {}, async ({ base, svc }) => {
+    const root = svc.rootForKey("d-probe");
+    for (let i = 0; i < 5; i++) root.writePage("default", "notes", `n${i}`, newPage("note", `经验 ${i}`, `正文 ${i}`, {}));
+    const platform = svc.tokens.mint("platform", "*").token;
+    const headers = { "content-type": "application/json", authorization: `Bearer ${platform}` };
+    const start = await fetch(`${base}/admin/reembed`, {
+      method: "POST", headers,
+      body: JSON.stringify({ rootKey: "d-probe", async: true, onlyMissing: true, batchSize: 2 }),
+    });
+    assert.equal(start.status, 202);
+    const job = (await start.json()) as { job_id: string; status: string; mode: string };
+    assert.equal(job.status, "running");
+    assert.equal(job.mode, "missing");
+    let status = "";
+    let result: { reembedded: number; failed: number } | undefined;
+    for (let i = 0; i < 100; i++) {
+      const st = await fetch(`${base}/admin/reembed`, { method: "POST", headers, body: JSON.stringify({ rootKey: "d-probe", job_id: job.job_id }) });
+      const d = (await st.json()) as { status: string; result?: { reembedded: number; failed: number } };
+      status = d.status;
+      if (status !== "running") { result = d.result; break; }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(status, "done");
+    assert.equal(result?.reembedded, 5);
+    assert.equal(result?.failed, 0);
+    assert.equal(root.db.allPageVectors("model-new").length, 5);
+
+    // Same job probe is readable again and a second onlyMissing job finds nothing left.
+    const again = await fetch(`${base}/admin/reembed`, { method: "POST", headers, body: JSON.stringify({ rootKey: "d-probe", job_id: job.job_id }) });
+    assert.equal(again.status, 200);
+    const start2 = await fetch(`${base}/admin/reembed`, {
+      method: "POST", headers,
+      body: JSON.stringify({ rootKey: "d-probe", async: true, onlyMissing: true }),
+    });
+    const job2 = (await start2.json()) as { job_id: string };
+    let status2 = "";
+    let result2: { note?: string; reembedded: number } | undefined;
+    for (let i = 0; i < 100; i++) {
+      const st = await fetch(`${base}/admin/reembed`, { method: "POST", headers, body: JSON.stringify({ rootKey: "d-probe", job_id: job2.job_id }) });
+      const d = (await st.json()) as { status: string; result?: { note?: string; reembedded: number } };
+      status2 = d.status;
+      if (status2 !== "running") { result2 = d.result; break; }
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.equal(status2, "done");
+    assert.equal(result2?.note, "nothing embeddable; existing vectors kept");
+    assert.equal(root.db.allPageVectors("model-new").length, 5);
+
+    const missing = await fetch(`${base}/admin/reembed`, { method: "POST", headers, body: JSON.stringify({ rootKey: "d-probe", job_id: "no-such" }) });
+    assert.equal(missing.status, 404);
+  });
+});
+
+test("page vector cache: project filtering shares one dirs projection and writes patch it in place", async () => {
+  await withLane(null, {}, async ({ svc }) => {
+    const root = svc.rootForKey("d-probe");
+    const a = root.writePage("default", "notes", "a", newPage("note", "甲", "正文甲", {}));
+    const b = root.writePage("other", "notes", "b", newPage("note", "乙", "正文乙", {}));
+    root.db.setPageVector(a, "model-new", new Float32Array([1, 0]));
+    root.db.setPageVector(b, "model-new", new Float32Array([0, 1]));
+    let reads = 0;
+    const raw = root.db.db as unknown as { prepare: (sql: string) => unknown };
+    const origPrepare = raw.prepare.bind(root.db.db);
+    raw.prepare = (sql: string) => {
+      if (/^\s*SELECT\b/i.test(sql) && String(sql).includes("FROM page_vectors")) reads += 1;
+      return origPrepare(sql);
+    };
+    const filtered = root.db.pageVectorsForPageDirs("model-new", ["notes"], ["default"]);
+    assert.deepEqual(filtered.map((r) => r.page_rel), [a]);
+    const all = root.db.pageVectorsForPageDirs("model-new", ["notes"], null);
+    assert.equal(all.length, 2);
+    assert.equal(reads, 1, "project filter is applied in memory over one cached dirs projection");
+    // Incremental write patches the live cache (no synthetic DB read).
+    const c = root.writePage("default", "notes", "c", newPage("note", "丙", "正文丙", {}));
+    root.db.setPageVector(c, "model-new", new Float32Array([0.5, 0.5]));
+    const afterSet = root.db.pageVectorsForPageDirs("model-new", ["notes"], ["default"]);
+    assert.deepEqual(afterSet.map((r) => r.page_rel).sort(), [a, c].sort());
+    assert.equal(reads, 1, "setPageVector patched the cached rows without clearing");
+    root.db.dropPageVector(c);
+    const afterDrop = root.db.pageVectorsForPageDirs("model-new", ["notes"], ["default"]);
+    assert.deepEqual(afterDrop.map((r) => r.page_rel), [a]);
+    assert.equal(reads, 1, "dropPageVector removed the row in place without clearing");
+  });
+});
+
+test("vector maintenance scope: only opened roots and the allowlist by default, never every owner dir", async () => {
+  const makeOwner = (data: string, rootKey: string, when: Date): void => {
+    const dirs = ["", "wiki", join("wiki", "default"), join("wiki", "default", "notes")];
+    for (const d of dirs) mkdirSync(join(data, "owners", rootKey, d), { recursive: true });
+    for (const d of dirs) utimesSync(join(data, "owners", rootKey, d), when, when);
+  };
+  await withLane(null, { FD_MEMORY_VECTOR_SYNC_ROOTS: "d-allowed", FD_MEMORY_VECTOR_SYNC_INITIAL_MS: "" }, async ({ svc, data }) => {
+    const old = new Date(Date.now() - 10 * 86_400_000);
+    makeOwner(data, "d-old", old);
+    makeOwner(data, "d-recent", new Date());
+    svc.rootForKey("d-open");
+    const scope = (svc as unknown as { vectorScopeRoots(): string[] }).vectorScopeRoots();
+    assert.ok(scope.includes("d-open"), "opened root is in scope");
+    assert.ok(scope.includes("d-allowed"), "explicit allowlist is in scope");
+    assert.ok(!scope.includes("d-old"), "old owner dir is not scanned");
+    assert.ok(!scope.includes("d-recent"), "recent-mtime scan is opt-in (default off)");
+  });
+  await withLane(null, { FD_MEMORY_VECTOR_SYNC_RECENT_DAYS: "2", FD_MEMORY_VECTOR_SYNC_INITIAL_MS: "" }, async ({ svc, data }) => {
+    makeOwner(data, "d-old", new Date(Date.now() - 10 * 86_400_000));
+    makeOwner(data, "d-recent", new Date());
+    const scope = (svc as unknown as { vectorScopeRoots(): string[] }).vectorScopeRoots();
+    assert.ok(scope.includes("d-recent"), "opt-in recent-activity scan picks fresh owner dirs");
+    assert.ok(!scope.includes("d-old"), "opt-in scan still skips stale owner dirs");
   });
 });

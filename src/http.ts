@@ -17,8 +17,8 @@ import { CaptureIngest, CaptureEvent } from "./capture.js";
 import { parseObserveEvent, landObserveEvent, observeRateGuard, observeRateKey, rebuildDerivedObservations } from "./observe.js";
 import { handlePortal } from "./portal-server.js";
 import { buildTools, writeNotePage } from "./mcp.js";
-import { DistillScheduler, hybridCandidatesDetailed, sidecarEmbed } from "./distill-scheduler.js";
-import { reembedRootPages } from "./page-reembed.js";
+import { DistillScheduler, hybridCandidatesDetailed, sidecarEmbed, embedDisabled } from "./distill-scheduler.js";
+import { reembedRootPages, embedPageVectorsByPath, missingReembedPagePaths, type PageReembedBody } from "./page-reembed.js";
 import { vectorSeedCandidates } from "./profile-recall.js";
 import { startEmbedKeepwarm } from "./keepwarm.js";
 import { startStallWatchdog, type StallWatchdog } from "./stall-watchdog.js";
@@ -116,6 +116,31 @@ export class Service {
   private scaleRefreshing = false;
   private retentionTimer: NodeJS.Timeout | null = null;
   private retentionRunning = false;
+  // Page-vector write path + reconciliation (2027-01-02). A fresh note/reference
+  // must be semantically recallable without an operator running a backfill, and
+  // a missed embed (sidecar down, process crash) must heal itself. Writes queue
+  // in-memory per (rootKey, rel); the periodic reconciler is bounded per tick.
+  private vectorSyncQueue: Array<{ rootKey: string; root: StoreRoot; rel: string }> = [];
+  private vectorSyncPending = new Set<string>();
+  private vectorSyncRunning = false;
+  private vectorWarmTimer: NodeJS.Timeout | null = null;
+  private vectorSyncTimer: NodeJS.Timeout | null = null;
+  private vectorSyncInitTimer: NodeJS.Timeout | null = null;
+  private vectorSyncFollowup: NodeJS.Timeout | null = null;
+  private vectorSyncReconciling = false;
+  // `/admin/reembed` async jobs (recoverable background re-embedding).
+  private reembedJobs = new Map<string, {
+    id: string;
+    rootKey: string;
+    status: "running" | "done" | "failed";
+    mode: "missing" | "all";
+    maxPages?: number;
+    batchSize?: number;
+    startedAt: string;
+    finishedAt?: string;
+    result?: PageReembedBody;
+    error?: string;
+  }>();
 
   constructor(readonly opts: ServiceOptions) {
     this.storagePlugin = new PgLocalStoragePlugin({
@@ -340,7 +365,204 @@ export class Service {
     this.scaleTimer = setInterval(() => void this.refreshStorageScale(), scaleMs);
     this.scaleTimer.unref?.();
     this.startRetentionLoop();
+    this.startVectorSyncLoop();
     console.log(`[fd-memory] listening on ${host}:${this.opts.port} data=${this.opts.dataDir}`);
+  }
+
+  private vectorEnv(): NodeJS.ProcessEnv {
+    return this.opts.env ?? process.env;
+  }
+
+  private vectorEmbedConfigured(env: NodeJS.ProcessEnv = this.vectorEnv()): boolean {
+    return !embedDisabled(env) && Boolean(env.FD_MEMORY_DISTILLER_URL) && Boolean(env.DISTILLER_SHARED_TOKEN);
+  }
+
+  /**
+   * Called after a note/reference write. Never blocks or fails the HTTP
+   * response: the vector is filled in the background, and if the sidecar is
+   * down the page stays visible to the reconciler (missing-page scan).
+   */
+  queuePageVectorSync(rootKey: string, root: StoreRoot, rel: string): void {
+    if (!rel || !rootKey) return;
+    if (!this.vectorEmbedConfigured()) return;
+    const key = `${rootKey}\u0000${rel}`;
+    if (this.vectorSyncPending.has(key)) return;
+    this.vectorSyncPending.add(key);
+    this.vectorSyncQueue.push({ rootKey, root, rel });
+    void this.drainPageVectorQueue();
+  }
+
+  private async drainPageVectorQueue(): Promise<void> {
+    if (this.vectorSyncRunning) return;
+    this.vectorSyncRunning = true;
+    try {
+      while (this.vectorSyncQueue.length) {
+        const first = this.vectorSyncQueue.shift()!;
+        const batch = [first];
+        for (let i = 0; i < this.vectorSyncQueue.length && batch.length < 8; ) {
+          if (this.vectorSyncQueue[i].rootKey === first.rootKey) batch.push(this.vectorSyncQueue.splice(i, 1)[0]);
+          else i += 1;
+        }
+        try {
+          const out = await embedPageVectorsByPath(first.root, batch.map((b) => b.rel), { env: this.vectorEnv() });
+          if (out.reembedded > 0 || out.failed > 0) {
+            console.log(`[vector-sync] write ${first.rootKey} reembedded=${out.reembedded} failed=${out.failed} model=${out.model}`);
+          }
+        } catch (e) {
+          const msg = String((e as Error)?.message ?? e);
+          noteVectorEvent("write_sync_failed", 1);
+          console.warn(`[vector-sync] write embed failed for ${first.rootKey} (${batch.length} page(s)): ${msg}; left for reconciler`);
+        } finally {
+          for (const b of batch) this.vectorSyncPending.delete(`${b.rootKey}\u0000${b.rel}`);
+        }
+      }
+    } finally {
+      this.vectorSyncRunning = false;
+      if (this.vectorSyncQueue.length) void this.drainPageVectorQueue();
+    }
+  }
+
+  /** Decode-and-cache the dominant page-vector projections a live /digest will read. */
+  private warmVectorCacheForRoot(root: StoreRoot): boolean {
+    const counts = root.db.vectorModelCounts();
+    if (!counts.length) return false;
+    const dominant = counts.slice().sort((a, b) => b.n - a.n)[0].model;
+    let warmed = false;
+    if (root.db.hasPageVectorsForPageDirs(["notes"], null)) {
+      root.db.pageVectorsForPageDirs(dominant, ["notes"], null);
+      warmed = true;
+    }
+    if (root.db.hasPageVectorsForPageDirs(["facts", "experiences"], null)) {
+      root.db.pageVectorsForPageDirs(dominant, ["facts", "experiences"], null);
+      warmed = true;
+    }
+    return warmed;
+  }
+
+  private rootDirLastTouchedMs(ownerDir: string): number {
+    const wiki = join(this.opts.dataDir, "owners", ownerDir, "wiki");
+    let newest = 0;
+    const consider = (p: string): void => {
+      try { newest = Math.max(newest, statSync(p).mtimeMs); } catch { /* missing lane */ }
+    };
+    consider(join(this.opts.dataDir, "owners", ownerDir));
+    consider(wiki);
+    try {
+      for (const project of readdirSync(wiki)) {
+        if (project.startsWith(".")) continue;
+        const pdir = join(wiki, project);
+        consider(pdir);
+        for (const lane of ["notes", "references", "facts", "experiences"]) consider(join(pdir, lane));
+      }
+    } catch { /* no wiki */ }
+    return newest;
+  }
+
+  /**
+   * Roots the vector maintenance may touch: roots this process has opened and
+   * an explicit FD_MEMORY_VECTOR_SYNC_ROOTS allowlist. Optionally,
+   * FD_MEMORY_VECTOR_SYNC_RECENT_DAYS>0 adds owner roots with a wiki lane
+   * touched within that many days (default 0/off).
+   * Never every directory under owners/ by default — a shared data dir can
+   * hold dozens of legacy/test roots with thousands of unembedded pages, and
+   * reconciling all of them would flood the embed lane and stall the event
+   * loop. Configure the allowlist for startup warm/reconcile of an active root
+   * before its first request.
+   */
+  private vectorScopeRoots(): string[] {
+    const env = this.vectorEnv();
+    const keys = new Set<string>(this.roots.keys());
+    for (const rk of String(env.FD_MEMORY_VECTOR_SYNC_ROOTS ?? "").split(",").map((x) => x.trim()).filter(Boolean)) keys.add(rk);
+    const raw = env.FD_MEMORY_VECTOR_SYNC_RECENT_DAYS;
+    const days = raw === undefined || raw === "" ? 0 : Number(raw);
+    if (Number.isFinite(days) && days > 0) {
+      const cutoff = Date.now() - days * 86_400_000;
+      for (const d of this.discoverOwnerRoots()) {
+        try {
+          if (this.rootDirLastTouchedMs(d) >= cutoff) keys.add(d);
+        } catch { /* best effort */ }
+      }
+    }
+    return [...keys];
+  }
+
+  private warmVectorCaches(): void {
+    for (const rootKey of this.vectorScopeRoots()) {
+      try {
+        const root = this.rootForKey(rootKey);
+        const warmed = this.warmVectorCacheForRoot(root);
+        if (warmed) console.log(`[vector-warm] ${rootKey} cached`);
+      } catch (e) {
+        console.warn(`[vector-warm] ${rootKey} failed: ${String((e as Error)?.message ?? e)}`);
+      }
+    }
+  }
+
+  /**
+   * Bounded self-heal: embed up to N currently-unvectored pages per root per
+   * tick. When a root still has more missing pages than one tick's batch and
+   * the lane made progress, schedule a short follow-up so a backlog larger
+   * than the batch size drains in seconds instead of waiting a full interval.
+   */
+  private async reconcilePageVectorsOnce(): Promise<void> {
+    if (this.vectorSyncReconciling) return;
+    const env = this.vectorEnv();
+    if (!this.vectorEmbedConfigured(env)) return;
+    this.vectorSyncReconciling = true;
+    let moreWork = false;
+    try {
+      const limit = Math.max(1, Math.min(64, Number(env.FD_MEMORY_VECTOR_SYNC_BATCH ?? 8) || 8));
+      for (const rootKey of this.vectorScopeRoots()) {
+        try {
+          const root = this.rootForKey(rootKey);
+          const missing = missingReembedPagePaths(root, limit + 1);
+          if (!missing.length) continue;
+          const batch = missing.slice(0, limit);
+          const out = await embedPageVectorsByPath(root, batch, { env });
+          const more = missing.length > limit ? "+" : "";
+          console.log(`[vector-sync] reconcile ${rootKey}: missing>=${missing.length}${more} reembedded=${out.reembedded} failed=${out.failed}`);
+          if (missing.length > limit && out.reembedded > 0) moreWork = true;
+        } catch (e) {
+          console.warn(`[vector-sync] reconcile ${rootKey} failed: ${String((e as Error)?.message ?? e)}`);
+        }
+      }
+    } finally {
+      this.vectorSyncReconciling = false;
+    }
+    if (moreWork) this.scheduleVectorSyncFollowup();
+  }
+
+  private scheduleVectorSyncFollowup(): void {
+    if (this.vectorSyncFollowup) return;
+    const env = this.vectorEnv();
+    const raw = env.FD_MEMORY_VECTOR_SYNC_FOLLOWUP_MS;
+    const ms = raw === undefined || raw === "" ? 10_000 : Number(raw);
+    if (!Number.isFinite(ms) || ms < 0) return;
+    this.vectorSyncFollowup = setTimeout(() => {
+      this.vectorSyncFollowup = null;
+      void this.reconcilePageVectorsOnce();
+    }, ms);
+    this.vectorSyncFollowup.unref?.();
+  }
+
+  private startVectorSyncLoop(): void {
+    const env = this.vectorEnv();
+    const warmMsRaw = env.FD_MEMORY_VECTOR_WARM_MS;
+    const warmMs = warmMsRaw === undefined || warmMsRaw === "" ? 15_000 : Number(warmMsRaw);
+    if (Number.isFinite(warmMs) && warmMs >= 0) {
+      this.vectorWarmTimer = setTimeout(() => this.warmVectorCaches(), warmMs);
+      this.vectorWarmTimer.unref?.();
+    }
+    if (!this.vectorEmbedConfigured(env)) return;
+    const intervalMs = Math.max(1_000, Number(env.FD_MEMORY_VECTOR_SYNC_INTERVAL_MS ?? 300_000) || 300_000);
+    this.vectorSyncTimer = setInterval(() => void this.reconcilePageVectorsOnce(), intervalMs);
+    this.vectorSyncTimer.unref?.();
+    const initRaw = env.FD_MEMORY_VECTOR_SYNC_INITIAL_MS;
+    const initMs = initRaw === undefined || initRaw === "" ? 20_000 : Number(initRaw);
+    if (Number.isFinite(initMs) && initMs >= 0) {
+      this.vectorSyncInitTimer = setTimeout(() => void this.reconcilePageVectorsOnce(), initMs);
+      this.vectorSyncInitTimer.unref?.();
+    }
   }
 
   private auth(req: IncomingMessage): Scope | null {
@@ -839,6 +1061,7 @@ export class Service {
       // other page; the audit row names the platform-seam principal.
       const rel = writeNotePage(root, project, title, pageBody, meta && Object.keys(meta).length ? meta : undefined);
       this.auditRoot(root, auditOf(project), rel, "page_write");
+      this.queuePageVectorSync(namespaceParts(scope.namespace).rootKey, root, rel);
       res.writeHead(200, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ project, path: rel }));
     }
@@ -1336,14 +1559,17 @@ export class Service {
     if (path === "/pages/write" && req.method === "POST") {
       const rootKeyParam = url.searchParams.get("rootKey");
       let wRoot: StoreRoot;
+      let wRootKey: string;
       let principal: string;
       if (scope.kind === "platform" || scope.kind === "runner") {
         if (!rootKeyParam) { res.writeHead(400, { "content-type": "application/json" }); return void res.end(JSON.stringify({ error: "rootKey_required" })); }
         wRoot = this.rootForKey(rootKeyParam);
+        wRootKey = rootKeyParam;
         principal = `${scope.kind}:${scope.tokenId}`;
       } else if (scope.kind === "person") {
         if (rootKeyParam) { res.writeHead(400, { "content-type": "application/json" }); return void res.end(JSON.stringify({ error: "rootKey_is_platform_seam_only" })); }
         wRoot = this.rootFor(scope);
+        wRootKey = namespaceParts(scope.namespace).rootKey;
         principal = `person:${scope.tokenId}`;
       } else {
         res.writeHead(403, { "content-type": "application/json" });
@@ -1398,6 +1624,7 @@ export class Service {
       const slug = String(body.slug ?? randomUUID().slice(0, 8));
       const rel = `${project}/${dir}/${slug}.md`;
       const relOut = wRoot.writePage(project, dir, slug, newPage(type, title, String(body.body ?? ""), extra), { principal, scope: `${project}/${rel}` });
+      this.queuePageVectorSync(wRootKey, wRoot, relOut);
       res.writeHead(201, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ path: relOut, created: true, ...(gateRecord ? { domain_verification: gateRecord } : {}) }));
     }
@@ -1452,7 +1679,9 @@ export class Service {
       mRoot.writePage(project, rel.split("/")[1], rel.split("/").pop()!.replace(/\.md$/, ""), newPg as never, { principal, scope: `${project}/${rel}` });
       // Correction note — the tagging lane's vocabulary feed (title prefix is
       // the machine marker; never a user's own note).
-      mRoot.writePage(project, "notes", randomUUID().slice(0, 8), newPage("note", `修正：${rel}`, changes.join("\n"), { origin, correction_of: rel }), { principal, scope: `${project}/${rel}` });
+      const correctionRel = mRoot.writePage(project, "notes", randomUUID().slice(0, 8), newPage("note", `修正：${rel}`, changes.join("\n"), { origin, correction_of: rel }), { principal, scope: `${project}/${rel}` });
+      if (scope.kind === "platform" || scope.kind === "runner") this.queuePageVectorSync(rootKeyParam!, mRoot, correctionRel);
+      else this.queuePageVectorSync(namespaceParts(scope.namespace).rootKey, mRoot, correctionRel);
       res.writeHead(200, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ path: rel, changed: true, changes }));
     }
@@ -2737,12 +2966,55 @@ export class Service {
 
   // -- admin -----------------------------------------------------------------
 
+  /**
+   * Background re-embedding job body. Per-batch commit + split-on-failure +
+   * onlyMissing make it resumable: a killed service leaves already-committed
+   * batches in place, and a later `{async:true, onlyMissing:true}` job (or the
+   * periodic reconciler) fills exactly the pages still missing vectors.
+   */
+  private async runReembedJob(
+    job: { id: string; rootKey: string; status: "running" | "done" | "failed"; mode: "missing" | "all"; maxPages?: number; batchSize?: number; startedAt: string; finishedAt?: string; result?: PageReembedBody; error?: string },
+    root: StoreRoot,
+  ): Promise<void> {
+    try {
+      const out = await reembedRootPages(root, {
+        rootKey: job.rootKey,
+        env: this.vectorEnv(),
+        onlyMissing: job.mode === "missing",
+        perBatchCommit: true,
+        splitOnFailure: true,
+        maxPages: job.maxPages,
+        batchSize: job.batchSize,
+        log: {
+          info: (m: string) => console.log(`[reembed-job ${job.id}] ${m}`),
+          warn: (m: string) => console.warn(`[reembed-job ${job.id}] ${m}`),
+        } as Console,
+      });
+      job.result = out.body;
+      if (out.status === 200) {
+        job.status = "done";
+        try { this.warmVectorCacheForRoot(root); } catch { /* cache warm is best-effort */ }
+      } else if (out.status === 413 && out.body.error === "page_cap_exceeded") {
+        job.status = "failed";
+        job.error = "page_cap_exceeded";
+      } else {
+        job.status = "failed";
+        job.error = out.body.note ?? "reembed_incomplete";
+      }
+    } catch (e) {
+      job.status = "failed";
+      job.error = String((e as Error)?.message ?? e);
+    } finally {
+      job.finishedAt = new Date().toISOString();
+    }
+  }
+
   private async admin(req: IncomingMessage, res: ServerResponse, scope: Scope, path: string): Promise<void> {
     if (req.method !== "POST") {
       res.writeHead(405, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ error: "method_not_allowed" }));
     }
-    const body = await this.body<Record<string, string>>(req);
+    const body = await this.body<Record<string, any>>(req);
     if (path === "/admin/mint") {
       // Split authority (add-memory-federation-v1): runner mints deployment
       // tokens (d/), platform mints person tokens (u/) for its users. Every
@@ -2916,7 +3188,7 @@ export class Service {
     // the cap keeps whatever vector it had (degraded recall beats no recall,
     // and a partial run must never shrink the corpus). A root with more pages
     // than the cap is refused (413) and nothing is written.
-    if (path === "/admin/reembed" && req.method === "POST") {
+    if (path === "/admin/reembed") {
       let rootKey: string;
       if (scope.kind === "runner" || scope.kind === "platform") {
         rootKey = String(body.rootKey ?? "");
@@ -2930,13 +3202,83 @@ export class Service {
         res.writeHead(403, { "content-type": "application/json" });
         return void res.end(JSON.stringify({ error: "service_token_required" }));
       }
+      // Job status probe (POST {job_id}) — works for both sync-request callers
+      // that opted into `async:true` and operators polling a long backfill.
+      if (body.job_id) {
+        const job = this.reembedJobs.get(String(body.job_id));
+        if (!job || job.rootKey !== rootKey) {
+          res.writeHead(404, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "job_not_found", job_id: String(body.job_id) }));
+        }
+        res.writeHead(200, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({
+          job_id: job.id,
+          status: job.status,
+          rootKey: job.rootKey,
+          mode: job.mode,
+          started_at: job.startedAt,
+          ...(job.finishedAt ? { finished_at: job.finishedAt } : {}),
+          ...(job.result ? { result: job.result } : {}),
+          ...(job.error ? { error: job.error } : {}),
+        }));
+      }
       const root = this.rootForKey(rootKey);
       // The shared implementation covers every recallable page type
       // (fact / experience / note / reference) and is also exposed as
       // `yongyi reembed --root <rootKey>`. See src/page-reembed.ts.
-      const out = await reembedRootPages(root, { rootKey });
-      res.writeHead(out.status, { "content-type": "application/json" });
-      return void res.end(JSON.stringify(out.body));
+      const asyncMode = body.async === true || body.async === "true" || body.background === true || body.mode === "background";
+      if (!asyncMode) {
+        const out = await reembedRootPages(root, { rootKey, env: this.vectorEnv() });
+        res.writeHead(out.status, { "content-type": "application/json" });
+        return void res.end(JSON.stringify(out.body));
+      }
+      const onlyMissing = body.onlyMissing === true || body.onlyMissing === "true" || body.mode === "missing" || body.resume === true;
+      let maxPages: number | undefined;
+      if (body.maxPages !== undefined && body.maxPages !== "") {
+        const n = Number(body.maxPages);
+        if (!Number.isFinite(n) || n < 1) {
+          res.writeHead(400, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "invalid_maxPages" }));
+        }
+        maxPages = Math.floor(n);
+      }
+      let batchSize: number | undefined;
+      if (body.batchSize !== undefined && body.batchSize !== "") {
+        const n = Number(body.batchSize);
+        if (!Number.isFinite(n) || n < 1 || n > 64) {
+          res.writeHead(400, { "content-type": "application/json" });
+          return void res.end(JSON.stringify({ error: "invalid_batchSize" }));
+        }
+        batchSize = Math.floor(n);
+      }
+      // One running job per root: a second start returns the live job rather
+      // than stacking concurrent re-embeds over the same rows.
+      const existing = [...this.reembedJobs.values()].find((j) => j.rootKey === rootKey && j.status === "running");
+      if (existing) {
+        res.writeHead(202, { "content-type": "application/json" });
+        return void res.end(JSON.stringify({ job_id: existing.id, status: existing.status, rootKey, mode: existing.mode, deduplicated: true }));
+      }
+      const id = `reembed-${randomUUID().slice(0, 8)}`;
+      const job = {
+        id,
+        rootKey,
+        status: "running" as const,
+        mode: onlyMissing ? "missing" as const : "all" as const,
+        maxPages,
+        batchSize,
+        startedAt: new Date().toISOString(),
+      };
+      this.reembedJobs.set(id, job);
+      // Keep the map bounded (finished jobs only).
+      if (this.reembedJobs.size > 50) {
+        for (const [k, j] of this.reembedJobs) {
+          if (j.status !== "running") this.reembedJobs.delete(k);
+          if (this.reembedJobs.size <= 50) break;
+        }
+      }
+      void this.runReembedJob(job, root);
+      res.writeHead(202, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ job_id: id, status: "running", rootKey, mode: job.mode }));
     }
 
     // Memory report for one root: the grants that reach into it (with their
