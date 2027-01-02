@@ -87,6 +87,17 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 
 评测在隔离临时 root 内声明对应配方、写入语料、调用 `recallWithProfile`，输出 hit@1 / hit@k / MRR / recall@k、admitted/excluded 与 `retrieval_face: "profile keyword recall (recallWithProfile)"`。当前结果（`bench/domain-eval-report.json`）：12/12 hit@1、MRR=1、recall@k=1。**口径限制**：这是「配方过滤 + 关键词面」的连续中文锚点题，不代表语义泛化或向量质量；semantic/vector 消融另见 LongMemEval preference 与 code-memory A3。
 
+### 跨领域评测矩阵 `yongyi eval-matrix`
+
+`yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--code FILE] [--out bench/memory-eval-matrix.json]` 把现有三类报告归一成 `memory-eval-matrix/1`：LongMemEval-S 端到端 QA（含 evidence hit@k / recall@k）、领域检索（finance/legal/erp/content）、代码检索（mechanism variants）；然后给出 `coverage` 与 `gaps`。它不做模型调用，可在长跑 QA 期间随时重建：
+
+- `long-memory-dialogue`：当前有检索 + 回答 QA，状态 `covered`；
+- `finance/legal/erp/content`：当前只有检索指标，缺领域问答，状态 `partial`；
+- `research`：尚无真实领域快照检索评测，状态 `missing`；
+- `code`：当前只有检索指标，缺代码问答，状态 `partial`。
+
+矩阵报告落盘 `bench/memory-eval-matrix.json`；长跑 `k=10` 报告生成后无需改代码，重新执行命令即自动优先读取 k=10 报告。
+
 ### LongMemEval-S 偏好子集消融（2027-01-01 实测）
 
 `scripts/longmemeval-qa.mjs` 增加 `--semantic`（需 `FD_MEMORY_SEMANTIC_URL` / `FD_MEMORY_SEMANTIC_KEY`，语义召回面为 LLM 查询扩展 + 重排）与 `--question-type <type>` 过滤；报告记录 `semantic`、`question_type_filter` 与 `retrieval_face`。同一 `single-session-preference` 30 题（数据集 sha256 `d6f21ea9…a442`，answer/judge 均为 `deepseek-v4.1-flash`，全部 0 error / 0 judge_unparsed）四组真实结果见 `bench/longmemeval-s-pref-ablation.json`：

@@ -1,0 +1,50 @@
+// Cross-domain evaluation matrix (`memory-eval-matrix/1`) normalizes the
+// existing LongMemEval QA, domain retrieval and code retrieval reports so one
+// coverage view shows measured metrics and missing slices.
+
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { buildEvalMatrix, loadEvalMatrix } from "../eval-matrix.js";
+
+const bench = (name: string) => fileURLToPath(new URL(`../../bench/${name}`, import.meta.url));
+
+test("eval-matrix joins LongMemEval QA, domain retrieval and code retrieval into one coverage view", () => {
+  const m = loadEvalMatrix({
+    longMemoryQa: bench("longmemeval-s-qa-report.json"),
+    domainRetrieval: bench("domain-eval-report.json"),
+    codeRetrieval: bench("code-memory-live-vector-report.json"),
+    now: new Date("2027-01-02T00:00:00Z"),
+  });
+  assert.equal(m.schema, "memory-eval-matrix/1");
+  assert.equal(m.generated_at, "2027-01-02T00:00:00.000Z");
+  assert.equal(m.long_memory_qa?.questions, 500);
+  assert.equal(m.long_memory_qa?.qa_accuracy, 0.684);
+  assert.equal(m.long_memory_qa?.abstention.total, 30);
+  assert.equal(m.long_memory_qa?.evidence_retrieval.questions, 500);
+  assert.ok((m.long_memory_qa?.evidence_retrieval.hit_at_k ?? 0) > 0, "evidence hit@k");
+
+  assert.equal(m.domain_retrieval?.aggregate.questions, 12);
+  assert.deepEqual(m.domain_retrieval?.domains.map((d) => d.domain), ["finance", "legal", "erp", "content"]);
+  assert.equal(m.domain_retrieval?.domains[0].hit_at_k, 1);
+
+  assert.equal(m.code_retrieval?.variants.length, 4);
+  assert.equal(m.code_retrieval?.active_variant, "keyword+vector+graph");
+  assert.equal(m.code_retrieval?.variants.find((v) => v.variant === "keyword+vector+graph")?.questions, 18);
+
+  const byDomain = new Map(m.coverage.map((r) => [r.domain, r]));
+  assert.equal(byDomain.get("long-memory-dialogue")?.status, "covered");
+  assert.equal(byDomain.get("finance")?.status, "partial");
+  assert.equal(byDomain.get("research")?.status, "missing");
+  assert.equal(byDomain.get("code")?.status, "partial");
+  assert.ok(m.gaps.includes("research: missing retrieval, answer_qa"));
+  assert.ok(m.gaps.includes("finance: missing answer_qa"));
+});
+
+test("eval-matrix records missing sources as coverage gaps instead of inventing metrics", () => {
+  const m = buildEvalMatrix({ requiredDomains: ["finance", "code"], now: new Date("2027-01-02T00:00:00Z") });
+  assert.equal(m.long_memory_qa, null);
+  assert.equal(m.domain_retrieval, null);
+  assert.equal(m.code_retrieval, null);
+  assert.deepEqual(m.gaps, ["finance: missing retrieval, answer_qa", "code: missing retrieval, answer_qa"]);
+});
