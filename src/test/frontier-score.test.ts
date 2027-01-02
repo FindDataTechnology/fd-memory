@@ -33,6 +33,7 @@ const execFileP = promisify(execFile);
 const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CLI = join(REPO_ROOT, "scripts", "longmemeval-qa.mjs");
 const REPORT = join(REPO_ROOT, "bench", "longmemeval-s-qa-report.json");
+const REPORT_K10 = join(REPO_ROOT, "bench", "longmemeval-s-qa-k10-report.json");
 
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
@@ -259,6 +260,17 @@ test("A1 artifact: the committed LongMemEval-S report holds the contract and the
   assert.equal(report.runs.clean.questions, 500);
   assert.equal(report.runs.clean.abstention.total, 30);
   assert.ok(report.runs.clean.qa_accuracy > 0, "qa_accuracy must be a real number, not 0");
+});
+
+test("A1 artifact: the committed LongMemEval-S k=10 report holds the contract and the full question count", () => {
+  assert.ok(existsSync(REPORT_K10), `missing pinned k=10 report ${REPORT_K10}`);
+  const report = JSON.parse(readFileSync(REPORT_K10, "utf8"));
+  assertContract(report, 500);
+  assert.equal(report.k, 10);
+  assert.equal(report.abstention_questions, 30);
+  assert.equal(report.abstention_skipped, 0);
+  assert.equal(report.runs.clean.judge_unparsed, 0);
+  assert.equal(report.runs.clean.abstention.total, 30);
 });
 
 test("A2 artifact: the committed report's stale control delta is negative and its affected ids really flipped", () => {

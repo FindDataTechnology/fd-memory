@@ -97,6 +97,7 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 - `code`：当前只有检索指标，缺代码问答，状态 `partial`。
 
 矩阵报告落盘 `bench/memory-eval-matrix.json`；长跑 `k=10` 报告生成后无需改代码，重新执行命令即自动优先读取 k=10 报告。
+当前（2027-01-02）矩阵已切到 `bench/longmemeval-s-qa-k10-report.json`：LongMemEval-S k=10 500 题、295 正确、`qa_accuracy=0.590`、0 errors / 0 judge_unparsed、evidence hit@k=0.962、recall@k=0.906；其余领域 coverage/gaps 不变（finance/legal/erp/content/code 缺 answer_qa，research missing）。
 
 > 2027-01-02 冷扫描性能：`/digest` 的关键词候选扫描改走 `distillCandidatesDetailedAsync`（`fs/promises` 异步列目录/读页，`src/distill.ts`），避免旧 wiki 数千页文件同步扫描阻塞 HTTP 事件循环；同步 `distillCandidatesDetailed` 保留给 CLI/测试，异步结果与其逐项一致（`src/test/distill-output-contract.test.ts`）。
 
@@ -116,6 +117,20 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 ### LongMemEval-S 全量错题归因与 k=10 检索上限（2027-01-01 离线分析）
 
 `scripts/longmemeval-analysis.mjs` 把全量 500 题 k=5 QA 报告（0.684，342/500）与 470 题 k=5/10 检索明细逐题连接，输出 `bench/longmemeval-s-error-analysis.json` / `.md`（schema `longmemeval-error-analysis/1`）。非 abstention 的 153 道错因：`context_present_answer_wrong` 141（92.2%，k=5 已命中仍答错）、`retrieval_only_at_10` 4（k=10 检索上限）、`retrieval_miss_k10` 8、`retrieval_record_missing` 0；abstention 30 题（25 对 / 5 错）单列。**口径**：`k10_qa_executed=false`，k=10 端到端 QA 未实跑，`k10_retrieval_upside=4` 只是检索可达上限，不是 k=10 QA 分数。数据 sha256、复跑命令与下一步 `scripts/longmemeval-qa.mjs --k 10` 模板见 `docs/memory-recipes/longmemeval-k10-attribution.md`。
+
+### LongMemEval-S 全量 k=10 端到端 QA（2027-01-02 实测）
+
+`bench/longmemeval-s-qa-k10-report.json` 是 LongMemEval-S 500 题（含 30 道 `_abs` abstention）在 k=10 下的官方口径端到端 QA（answer/judge 均为 `deepseek-v4.1-flash`，数据 sha256 `d6f21ea9…a442`，official-answer/1 + official-judge/1，检索面 keyword/ILIKE term-OR）：
+
+| 指标 | k=5（`bench/longmemeval-s-qa-report.json`） | k=10（`bench/longmemeval-s-qa-k10-report.json`） |
+|---|---:|---:|
+| QA correct / total | 342/500 | 295/500 |
+| qa_accuracy | 0.684 | 0.590 |
+| errors / judge_unparsed | 0 / 0 | 0 / 0 |
+| abstention | 25/30 | 13/30 |
+| evidence hit@k / recall@k | 0.916 / 0.830 | 0.962 / 0.906 |
+
+k=10 按题型：single-session-user 63/70（0.900）、multi-session 56/133（0.421）、single-session-preference 10/30（0.333）、temporal-reasoning 60/133（0.451）、knowledge-update 51/78（0.654）、single-session-assistant 55/56（0.982）。`k10_retrieval_upside` 的 4 题 `09d032c9` / `c18a7dc8` / `gpt4_e061b84f` / `gpt4_59149c78` 在 k=10 端到端 QA 中仍全部答错（检索命中增加没有转化为正确率）；k=5→10 整体从 0.684 降至 0.590（87 题对→错、40 题错→对，净 -47），全量上不支持「k 更大必然更好」。**口径注**：本次 k=10 运行期间网关对长 prompt 偶发忽略 `reasoning_effort=none` 只返回 `reasoning_content`；本地 bridge 禁止把 `reasoning_content` 当答案文本，并对 reasoning-only 回复重试/放大 token 预算，最终 0 error / 0 unparsed；污染首轮报告已备份，不纳入结果。报告已提交，矩阵 `bench/memory-eval-matrix.json` 已切到本报告。
 
 ## 后续可加的机制（不属于当前已实现范围）
 
