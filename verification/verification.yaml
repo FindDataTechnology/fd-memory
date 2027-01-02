@@ -337,6 +337,21 @@ bindings:
       "profile keyword recall (recallWithProfile)" — contiguous Chinese anchor phrases, not semantic/vector
       quality. Test 1/1 passes on Mac against real PG; source sha256 pins provenance.
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-recipe-matrix
+    scenario: A4
+    tests:
+      - "src/test/eval-matrix.test.ts::eval-matrix joins LongMemEval QA, domain retrieval and code retrieval into one coverage view"
+      - "src/test/eval-matrix.test.ts::eval-matrix records missing sources as coverage gaps instead of inventing metrics"
+    evidenceMode: real
+    note: >-
+      2027-01-02 src/eval-matrix.ts adds memory-eval-matrix/1, a pure report normalizer over LongMemEval-S QA
+      (QA accuracy + evidence hit@k/recall@k computed from per_question), memory-domain-eval-report/1 and
+      code-memory-eval/1 (per-variant means + active variant from gate.kept_mechanisms). CLI `yongyi eval-matrix`
+      writes bench/memory-eval-matrix.json and computes coverage/gaps across long-memory-dialogue, finance, legal,
+      erp, content, research, code. Current coverage: long-memory-dialogue covered; finance/legal/erp/content/code
+      partial (retrieval only, domain answer QA missing); research missing. Tests 2/2 pass; `yongyi eval-matrix`
+      CLI exit 0 on current reports. Does not call models and never invents metrics for missing sources.
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-frontier-score
     scenario: A3
     tests:

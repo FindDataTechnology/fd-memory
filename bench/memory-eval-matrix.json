@@ -1,0 +1,219 @@
+{
+  "schema": "memory-eval-matrix/1",
+  "generated_at": "2027-01-02T00:25:31.102Z",
+  "long_memory_qa": {
+    "file": "bench/longmemeval-s-qa-report.json",
+    "sha256": "ff76d1ab2288d81f18bd5c4a2405f21a2dcb2be2f727f8820ec943f11cd08248",
+    "benchmark": "LongMemEval-S official QA accuracy (official prompts + LLM judge)",
+    "k": 5,
+    "questions": 500,
+    "correct": 342,
+    "errors": 0,
+    "judge_unparsed": 0,
+    "qa_accuracy": 0.684,
+    "abstention": {
+      "total": 30,
+      "correct": 25,
+      "accuracy": 0.8333333333333334
+    },
+    "evidence_retrieval": {
+      "questions": 500,
+      "hit_at_k": 0.916,
+      "recall_at_k": 0.8302333333333335
+    },
+    "by_type": {
+      "single-session-user": {
+        "correct": 66,
+        "total": 70,
+        "accuracy": 0.9428571428571428
+      },
+      "multi-session": {
+        "correct": 72,
+        "total": 133,
+        "accuracy": 0.5413533834586466
+      },
+      "single-session-preference": {
+        "correct": 12,
+        "total": 30,
+        "accuracy": 0.4
+      },
+      "temporal-reasoning": {
+        "correct": 76,
+        "total": 133,
+        "accuracy": 0.5714285714285714
+      },
+      "knowledge-update": {
+        "correct": 62,
+        "total": 78,
+        "accuracy": 0.7948717948717948
+      },
+      "single-session-assistant": {
+        "correct": 54,
+        "total": 56,
+        "accuracy": 0.9642857142857143
+      }
+    }
+  },
+  "domain_retrieval": {
+    "file": "bench/domain-eval-report.json",
+    "sha256": "d4efe75b8c68652dcb34012bc2e803a768963d82aad5ca3b679ec029b22fc2d5",
+    "k": 5,
+    "retrieval_face": "profile keyword recall (recallWithProfile)",
+    "aggregate": {
+      "questions": 12,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "recall_at_k": 1
+    },
+    "domains": [
+      {
+        "domain": "finance",
+        "profile": "finance-facts",
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1
+      },
+      {
+        "domain": "legal",
+        "profile": "legal-dossier",
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1
+      },
+      {
+        "domain": "erp",
+        "profile": "erp-ops",
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1
+      },
+      {
+        "domain": "content",
+        "profile": "content-preference",
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1
+      }
+    ]
+  },
+  "code_retrieval": {
+    "file": "bench/code-memory-live-vector-report.json",
+    "sha256": "da96cf4dc05013d7f4fb42e1f7b55579ee5045ae8a9a6b6d111f53ae309d8a34",
+    "repo": "fd-memory",
+    "k": 10,
+    "active_variant": "keyword+vector+graph",
+    "gate": {
+      "baseline": "keyword",
+      "kept_mechanisms": [
+        "keyword",
+        "graph",
+        "vector"
+      ],
+      "dropped_mechanisms": [],
+      "reason": "graph +0.074 (ndcg+recall); vector +0.355 (ndcg+recall)"
+    },
+    "variants": [
+      {
+        "variant": "keyword",
+        "questions": 18,
+        "hit_at_1": 0.4444444444444444,
+        "hit_at_k": 0.7777777777777778,
+        "mrr": 0.5555555555555556,
+        "ndcg": 0.6096818822977199,
+        "recall": 0.7777777777777778,
+        "mean_used_tokens": 1059.388888888889
+      },
+      {
+        "variant": "keyword+graph",
+        "questions": 18,
+        "hit_at_1": 0.4444444444444444,
+        "hit_at_k": 0.8333333333333334,
+        "mrr": 0.5634920634920635,
+        "ndcg": 0.6282004008162385,
+        "recall": 0.8333333333333334,
+        "mean_used_tokens": 1057.7222222222222
+      },
+      {
+        "variant": "keyword+vector",
+        "questions": 18,
+        "hit_at_1": 0.6666666666666666,
+        "hit_at_k": 0.9444444444444444,
+        "mrr": 0.7523809523809524,
+        "ndcg": 0.7982721363858518,
+        "recall": 0.9444444444444444,
+        "mean_used_tokens": 1068.5555555555557
+      },
+      {
+        "variant": "keyword+vector+graph",
+        "questions": 18,
+        "hit_at_1": 0.6666666666666666,
+        "hit_at_k": 0.9444444444444444,
+        "mrr": 0.7523809523809524,
+        "ndcg": 0.7982721363858518,
+        "recall": 0.9444444444444444,
+        "mean_used_tokens": 1072.2222222222222
+      }
+    ]
+  },
+  "coverage": [
+    {
+      "domain": "long-memory-dialogue",
+      "retrieval": "measured",
+      "answer_qa": "measured",
+      "status": "covered"
+    },
+    {
+      "domain": "finance",
+      "retrieval": "measured",
+      "answer_qa": "missing",
+      "status": "partial"
+    },
+    {
+      "domain": "legal",
+      "retrieval": "measured",
+      "answer_qa": "missing",
+      "status": "partial"
+    },
+    {
+      "domain": "erp",
+      "retrieval": "measured",
+      "answer_qa": "missing",
+      "status": "partial"
+    },
+    {
+      "domain": "content",
+      "retrieval": "measured",
+      "answer_qa": "missing",
+      "status": "partial"
+    },
+    {
+      "domain": "research",
+      "retrieval": "missing",
+      "answer_qa": "missing",
+      "status": "missing"
+    },
+    {
+      "domain": "code",
+      "retrieval": "measured",
+      "answer_qa": "missing",
+      "status": "partial"
+    }
+  ],
+  "gaps": [
+    "finance: missing answer_qa",
+    "legal: missing answer_qa",
+    "erp: missing answer_qa",
+    "content: missing answer_qa",
+    "research: missing retrieval, answer_qa",
+    "code: missing answer_qa"
+  ]
+}
