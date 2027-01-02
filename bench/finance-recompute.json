@@ -1,0 +1,574 @@
+{
+  "schema": "finance-recompute-eval/1",
+  "description": "Finance time-point fact restatement benchmark: correct claims must pass; wrong claims, unit/period/basis mismatches, stale as_of and insufficient facts must be rejected with the named finding code. Deterministic, no LLM.",
+  "cases": [
+    {
+      "id": "rev-sum-pass",
+      "question": "2026Q3 营业收入和其他业务收入合计多少万元？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "input": {
+        "facts": [
+          {
+            "id": "rev",
+            "value": 1280,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "other_rev",
+            "value": 120,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_rev",
+            "op": "sum",
+            "operands": [
+              "rev",
+              "other_rev"
+            ],
+            "claimed": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "gross-profit-pass",
+      "question": "2026Q3 营业收入减去营业成本后的毛利是多少万元？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "input": {
+        "facts": [
+          {
+            "id": "rev2",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "cost2",
+            "value": 860,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross_profit",
+            "op": "difference",
+            "operands": [
+              "rev2",
+              "cost2"
+            ],
+            "claimed": 540,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "gross-margin-pass",
+      "question": "2026Q3 毛利率是多少？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "input": {
+        "tolerance": 0.0001,
+        "facts": [
+          {
+            "id": "gross3",
+            "value": 540,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "rev3",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross_margin",
+            "op": "ratio",
+            "operands": [
+              "gross3",
+              "rev3"
+            ],
+            "claimed": 38.57,
+            "unit": "%",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "share-ratio-pass",
+      "question": "A 类股占全部股本的比例是多少？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "input": {
+        "facts": [
+          {
+            "id": "a_share",
+            "value": 60,
+            "unit": "万股",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "total_share",
+            "value": 120,
+            "unit": "万股",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "share_ratio",
+            "op": "ratio",
+            "operands": [
+              "a_share",
+              "total_share"
+            ],
+            "claimed": 0.5,
+            "unit": "ratio",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "rev-sum-wrong",
+      "question": "2026Q3 收入合计 1500 万元，对吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "input": {
+        "facts": [
+          {
+            "id": "rev5",
+            "value": 1280,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "other5",
+            "value": 120,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_rev",
+            "op": "sum",
+            "operands": [
+              "rev5",
+              "other5"
+            ],
+            "claimed": 1500,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "gross-margin-wrong",
+      "question": "2026Q3 毛利率是 45% 吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "input": {
+        "facts": [
+          {
+            "id": "gross6",
+            "value": 540,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "rev6",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross_margin",
+            "op": "ratio",
+            "operands": [
+              "gross6",
+              "rev6"
+            ],
+            "claimed": 45,
+            "unit": "%",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "unit-mismatch",
+      "question": "把万元和元直接相加对吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "input": {
+        "facts": [
+          {
+            "id": "rev7",
+            "value": 1280,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "other7",
+            "value": 120,
+            "unit": "元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_rev",
+            "op": "sum",
+            "operands": [
+              "rev7",
+              "other7"
+            ],
+            "claimed": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "unit_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "period-mismatch",
+      "question": "能否拿去年四季度的成本和今年三季度收入算毛利？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "input": {
+        "facts": [
+          {
+            "id": "rev8",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "cost8",
+            "value": 860,
+            "unit": "万元",
+            "period": "2025Q4",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross",
+            "op": "difference",
+            "operands": [
+              "rev8",
+              "cost8"
+            ],
+            "claimed": 540,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "period_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "basis-mismatch",
+      "question": "母公司口径的成本能和合并口径的收入混算吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "input": {
+        "facts": [
+          {
+            "id": "rev9",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "cost9",
+            "value": 860,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "母公司",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross",
+            "op": "difference",
+            "operands": [
+              "rev9",
+              "cost9"
+            ],
+            "claimed": 540,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "合并"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "basis_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "timepoint-stale",
+      "question": "截至 2026-10-15，能使用 10 月 20 日才发布的收入数据吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "timepoint",
+      "input": {
+        "facts": [
+          {
+            "id": "rev10",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "other10",
+            "value": 100,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "rev_check",
+            "op": "sum",
+            "operands": [
+              "rev10",
+              "other10"
+            ],
+            "claimed": 1500,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-15"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "stale_fact"
+        ]
+      }
+    },
+    {
+      "id": "missing-fact-insufficient",
+      "question": "缺少营业成本时能否给出毛利？",
+      "as_of": "2026-11-01",
+      "claim_kind": "insufficient",
+      "input": {
+        "facts": [
+          {
+            "id": "rev11",
+            "value": 1400,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross",
+            "op": "difference",
+            "operands": [
+              "rev11",
+              "missing_cost"
+            ],
+            "claimed": 540,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "insufficient_evidence",
+        "findings_include": [
+          "missing_fact"
+        ]
+      }
+    },
+    {
+      "id": "div-zero",
+      "question": "总股本为 0 时能计算每股收益吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "input": {
+        "facts": [
+          {
+            "id": "profit12",
+            "value": 260,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          },
+          {
+            "id": "zero_shares",
+            "value": 0,
+            "unit": "万股",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-20",
+            "source": "2026Q3定期报告"
+          }
+        ],
+        "checks": [
+          {
+            "id": "eps",
+            "op": "ratio",
+            "operands": [
+              "profit12",
+              "zero_shares"
+            ],
+            "claimed": 0.052,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-01"
+          }
+        ]
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "division_by_zero"
+        ]
+      }
+    }
+  ]
+}

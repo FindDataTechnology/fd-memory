@@ -89,6 +89,17 @@ async function withLane<T>(
   }
 }
 
+
+// The vector lane now skips the embed call when a root has no fact/experience
+// vector rows at all. These tests are about the embed budget, so give the root
+// one L2 vector to exercise the lane.
+function seedFactVector(svc: Service, model = "fast", project = "default"): string {
+  const root = svc.rootForKey("u-alice");
+  const rel = root.writeDistillPage(project, "fact", { id: "fact_vec_seed", engine: "e", statement: "预算种子", subject: "预算种子", details: "", sources: [], supersedes: [] });
+  root.db.setPageVector(rel, model, new Float32Array([0.2, 0.3]));
+  return rel;
+}
+
 test("fast lane: budget tightens so a slow request degrades instead of paying the cap", async () => {
   // Cap 8000 but the lane answers in ~5ms after the first warm-up. With a tight
   // budget the deliberately slow request must be cut off well before 8000ms.
@@ -113,6 +124,7 @@ test("fast lane: budget tightens so a slow request degrades instead of paying th
     async ({ base, svc }) => {
       const person = svc.tokens.mint("person", "u/alice").token;
       const H = { authorization: `Bearer ${person}` };
+      seedFactVector(svc);
       // Warm the lane so p90 reflects the fast path.
       for (let i = 0; i < 6; i++) {
         await fetch(`${base}/digest?project=default&q=warm${i}`, { headers: H });
@@ -142,6 +154,7 @@ test("timeout samples are labelled and record the real elapsed wait", async () =
     async ({ base, svc }) => {
       __resetMetrics();
       const person = svc.tokens.mint("person", "u/alice").token;
+      seedFactVector(svc);
       const t0 = Date.now();
       const r = await fetch(`${base}/digest?project=default&q=stall`, { headers: { authorization: `Bearer ${person}` } });
       const ms = Date.now() - t0;
@@ -176,6 +189,7 @@ test("no samples: budget falls back to the configured cap, never zero", async ()
     async ({ base, svc }) => {
       __resetMetrics();
       const person = svc.tokens.mint("person", "u/alice").token;
+      seedFactVector(svc, "m");
       const r = await fetch(`${base}/digest?project=default&q=cold`, { headers: { authorization: `Bearer ${person}` } });
       const d = (await r.json()) as { model_note?: string };
       assert.equal(r.status, 200);

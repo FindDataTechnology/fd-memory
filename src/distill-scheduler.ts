@@ -1267,6 +1267,13 @@ async function hybridRank(opts: {
   // degradation reaches the operator: the lane was fine, the query was empty.
   // Skip the embed call entirely; keyword recall is the whole answer here.
   if (!queryFor.trim()) return keyword;
+  // No L2 vector rows for the requested partitions → the vector lane cannot
+  // add a single candidate. Skip the embed call and the vector scan entirely:
+  // on a root whose vectors are all page/code vectors (the live owner root
+  // before note backfill had 2015 code vectors and zero fact/experience
+  // pages), the old path still paid the full synchronous pg-sync scan
+  // (~7.5s) plus the embed wait for an empty result.
+  if (!root.db.hasPageVectorsForPageDirs(["facts", "experiences"], projects)) return keyword;
   try {
     const q = await embed([queryFor]);
     if (!q.vectors.length) return keyword;
@@ -1288,7 +1295,12 @@ async function hybridRank(opts: {
     // union set let alpha's correction hide beta's live page.
     const supersededBy = new Map<string, Set<string>>();
     for (const p of projects) supersededBy.set(p, root.db.supersededIds(p));
-    for (const v of root.db.allPageVectors(q.model)) {
+    // Scope the scan to the two L2 directories this function can actually
+    // score (facts / experiences) and to the requested partitions. The old
+    // allPageVectors() call loaded every code symbol vector (live: 2015 rows,
+    // tens of MB through pg-sync = seconds per /digest) only to reject them
+    // at the path regex below.
+    for (const v of root.db.pageVectorsForPageDirs(q.model, ["facts", "experiences"], projects)) {
       if (v.vector.length !== qv.length) continue;
       const rel = v.page_rel;
       const baseId = rel.split("/").pop()?.replace(/\.md$/, "") ?? "";

@@ -132,3 +132,17 @@ test("allPageVectors pages through results larger than one scan batch (4096-dim 
   root.db.dropPageVector("code:repo@src/new.ts#new");
   assert.equal(root.db.allPageVectors("Qwen/Qwen3-Embedding-8B").length, total);
 });
+
+test("pageVectorsForPageDirs / pageVectorsOnly scope the scan away from code symbol vectors", () => {
+  const root = makeRoot();
+  root.db.setPageVector("default/notes/n1.md", "m", new Float32Array([1, 0]));
+  root.db.setPageVector("default/facts/f1.md", "m", new Float32Array([0, 1]));
+  root.db.setPageVector("default/experiences/e1.md", "m", new Float32Array([1, 1]));
+  root.db.setPageVector("other/notes/n2.md", "m", new Float32Array([0.5, 0.5]));
+  root.db.setPageVector("code:repo@src/a.ts#a", "m", new Float32Array([0, 0, 1]));
+  assert.deepEqual(root.db.pageVectorsForPageDirs("m", ["facts", "experiences"]).map((r) => r.page_rel).sort(), ["default/experiences/e1.md", "default/facts/f1.md"]);
+  assert.deepEqual(root.db.pageVectorsForPageDirs("m", ["notes"], ["default"]).map((r) => r.page_rel), ["default/notes/n1.md"]);
+  assert.deepEqual(root.db.pageVectorsOnly("m").map((r) => r.page_rel).sort(), ["default/experiences/e1.md", "default/facts/f1.md", "default/notes/n1.md", "other/notes/n2.md"]);
+  assert.equal(root.db.hasPageVectorsForPageDirs(["facts"], ["default"]), true);
+  assert.equal(root.db.hasPageVectorsForPageDirs(["handoffs"], ["default"]), false);
+});

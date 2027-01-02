@@ -67,3 +67,18 @@ test("eval-matrix records missing sources as coverage gaps instead of inventing 
   assert.equal(m.code_retrieval, null);
   assert.deepEqual(m.gaps, ["finance: missing retrieval, answer_qa", "code: missing retrieval, answer_qa"]);
 });
+
+test("eval-matrix folds domain semantic retrieval and finance recompute reports", () => {
+  const m = loadEvalMatrix({
+    domainSemanticRetrieval: bench("domain-eval-semantic-report.json"),
+    financeRecompute: bench("finance-recompute-report.json"),
+    now: new Date("2027-01-02T00:00:00Z"),
+  });
+  assert.equal(m.domain_semantic_retrieval?.domains.length, 5);
+  assert.equal(m.domain_semantic_retrieval?.aggregate.questions, 15);
+  assert.match(m.domain_semantic_retrieval?.retrieval_face ?? "", /vector/);
+  assert.ok(m.domain_semantic_retrieval?.embedding_model.includes("Qwen"));
+  assert.equal(m.finance_recompute?.summary.total, 12);
+  assert.equal(m.finance_recompute?.summary.failed, 0);
+  assert.equal(m.finance_recompute?.summary.timepoint_guard_rate, 1);
+});

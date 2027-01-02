@@ -103,6 +103,31 @@ export interface EvalMatrixReport {
       mean_used_tokens: number;
     }>;
   } | null;
+  /** Pure-vector paraphrase retrieval face over the five domain recipes. */
+  domain_semantic_retrieval: {
+    file: string;
+    sha256: string;
+    k: number;
+    retrieval_face: string;
+    embedding_model: string;
+    aggregate: { questions: number; hit_at_1: number; hit_at_k: number; mrr: number; recall_at_k: number };
+    domains: Array<{
+      domain: string;
+      profile: string;
+      pages_embedded: number;
+      questions: number;
+      hit_at_1: number;
+      hit_at_k: number;
+      mrr: number;
+      recall_at_k: number;
+    }>;
+  } | null;
+  /** Finance time-point restatement / deterministic numeric-recompute benchmark. */
+  finance_recompute: {
+    file: string;
+    sha256: string;
+    summary: Record<string, number>;
+  } | null;
   coverage: EvalMatrixCoverageRow[];
   gaps: string[];
 }
@@ -122,6 +147,8 @@ export interface EvalMatrixInputs {
   domainRetrieval?: { file: string; raw: string };
   domainQa?: { file: string; raw: string };
   codeRetrieval?: { file: string; raw: string };
+  domainSemanticRetrieval?: { file: string; raw: string };
+  financeRecompute?: { file: string; raw: string };
   requiredDomains?: string[];
   now?: Date;
 }
@@ -256,6 +283,37 @@ function normalizeCodeRetrieval(file: string, raw: string, d: any): EvalMatrixRe
   };
 }
 
+function normalizeDomainSemanticRetrieval(file: string, raw: string, d: any): EvalMatrixReport["domain_semantic_retrieval"] {
+  if (d?.schema !== "memory-domain-eval-semantic-report/1" || !Array.isArray(d.domains)) return null;
+  return {
+    file,
+    sha256: sha256(raw),
+    k: Number(d.k ?? 0),
+    retrieval_face: String(d.retrieval_face ?? "unknown"),
+    embedding_model: String(d.embedding_model ?? ""),
+    aggregate: d.aggregate,
+    domains: d.domains.map((x: any) => ({
+      domain: String(x.domain),
+      profile: String(x.profile),
+      pages_embedded: Number(x.pages_embedded ?? 0),
+      questions: Number(x.questions ?? 0),
+      hit_at_1: Number(x.hit_at_1 ?? 0),
+      hit_at_k: Number(x.hit_at_k ?? 0),
+      mrr: Number(x.mrr ?? 0),
+      recall_at_k: Number(x.recall_at_k ?? 0),
+    })),
+  };
+}
+
+function normalizeFinanceRecompute(file: string, raw: string, d: any): EvalMatrixReport["finance_recompute"] {
+  if (d?.schema !== "finance-recompute-report/1" || !d.summary || typeof d.summary !== "object") return null;
+  const summary: Record<string, number> = {};
+  for (const [k, v] of Object.entries(d.summary)) {
+    if (typeof v === "number" && Number.isFinite(v)) summary[k] = v;
+  }
+  return { file, sha256: sha256(raw), summary };
+}
+
 export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
   const parse = (x?: { file: string; raw: string }) => (x ? JSON.parse(x.raw) : null);
   const longMemoryQa = inputs.longMemoryQa
@@ -269,6 +327,12 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
     : null;
   const codeRetrieval = inputs.codeRetrieval
     ? normalizeCodeRetrieval(inputs.codeRetrieval.file, inputs.codeRetrieval.raw, parse(inputs.codeRetrieval))
+    : null;
+  const domainSemanticRetrieval = inputs.domainSemanticRetrieval
+    ? normalizeDomainSemanticRetrieval(inputs.domainSemanticRetrieval.file, inputs.domainSemanticRetrieval.raw, parse(inputs.domainSemanticRetrieval))
+    : null;
+  const financeRecompute = inputs.financeRecompute
+    ? normalizeFinanceRecompute(inputs.financeRecompute.file, inputs.financeRecompute.raw, parse(inputs.financeRecompute))
     : null;
 
   const required = inputs.requiredDomains?.length ? inputs.requiredDomains : DEFAULT_MATRIX_DOMAINS;
@@ -310,6 +374,8 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
     domain_qa: domainQa,
     domain_retrieval: domainRetrieval,
     code_retrieval: codeRetrieval,
+    domain_semantic_retrieval: domainSemanticRetrieval,
+    finance_recompute: financeRecompute,
     coverage,
     gaps,
   };
@@ -320,6 +386,8 @@ export interface EvalMatrixPaths {
   domainRetrieval?: string;
   domainQa?: string;
   codeRetrieval?: string;
+  domainSemanticRetrieval?: string;
+  financeRecompute?: string;
   requiredDomains?: string[];
   now?: Date;
 }
@@ -331,6 +399,8 @@ export function loadEvalMatrix(paths: EvalMatrixPaths): EvalMatrixReport {
     domainRetrieval: read(paths.domainRetrieval),
     domainQa: read(paths.domainQa),
     codeRetrieval: read(paths.codeRetrieval),
+    domainSemanticRetrieval: read(paths.domainSemanticRetrieval),
+    financeRecompute: read(paths.financeRecompute),
     requiredDomains: paths.requiredDomains,
     now: paths.now,
   });

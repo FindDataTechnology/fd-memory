@@ -117,6 +117,26 @@
             "domain-eval/corpus/evidence.md"
           ]
         }
+      ],
+      "semantic_cases": [
+        {
+          "query": "企业财报和宏观经济的历史长表分别能查到多少项记录？",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "query": "如果门店缺少营业收入和成本，能不能凭印象估算一个数？",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "query": "一份完整的商业计划文档有哪些模块，当前是否已经有真实案例验证过？",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        }
       ]
     },
     {
@@ -235,6 +255,26 @@
             "domain-eval/corpus/decisions.md"
           ]
         }
+      ],
+      "semantic_cases": [
+        {
+          "query": "给客户交付的合同修改痕迹文件用什么技术方式生成，为什么不做插件？",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "query": "自动审查结果能不能直接当作律师的正式意见，引用之前还要人看吗？",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        },
+        {
+          "query": "这个法律工作台处理一个案子时会整理哪些资料，最后交付哪几样东西？",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ]
+        }
       ]
     },
     {
@@ -351,6 +391,26 @@
           "reference_answer": "行业模板覆盖跨境、餐饮、仓配；其他行业需做映射与模板扩展。",
           "expected_paths": [
             "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/gaps.md"
+          ]
+        }
+      ],
+      "semantic_cases": [
+        {
+          "query": "这套系统如何保证订单、收钱和仓库出库能在同一套标准下核对？",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ]
+        },
+        {
+          "query": "实际跑出来的科目试算表里，借贷方发生额各是多少，最后余额是不是平的？",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "query": "税务申报和开发票的功能由这个产品自己开发吗？",
+          "expected_paths": [
             "domain-eval/corpus/gaps.md"
           ]
         }
@@ -481,6 +541,26 @@
             "domain-eval/corpus/evidence.md"
           ]
         }
+      ],
+      "semantic_cases": [
+        {
+          "query": "一条对外发布的视频从想题目到发出去，中间要经过哪些岗位和检查环节？",
+          "expected_paths": [
+            "domain-eval/corpus/summary.md"
+          ]
+        },
+        {
+          "query": "片子审核不合格时结论怎么记录，谁有权决定通过或退回？",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "query": "写选题之前需要准备什么材料来证明这个题目值得做？",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ]
+        }
       ]
     },
     {
@@ -580,6 +660,26 @@
           "reference_answer": "估值需本地 DAAS 价格/市值通道，未连接不给目标价；对外发布具体投资建议需持牌主体复核并承担适当性/合规责任。",
           "expected_paths": [
             "domain-eval/corpus/gaps.md"
+          ]
+        }
+      ],
+      "semantic_cases": [
+        {
+          "query": "这份研究报告的文档从最早版本到现在都改动过什么内容？",
+          "expected_paths": [
+            "domain-eval/corpus/revision.md"
+          ]
+        },
+        {
+          "query": "目标价和买卖建议在什么条件下不能给出？",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        },
+        {
+          "query": "当前这份投研资料包处于什么审核阶段，版本号是多少？",
+          "expected_paths": [
+            "domain-eval/corpus/snapshot.md"
           ]
         }
       ]

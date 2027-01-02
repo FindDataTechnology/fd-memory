@@ -2113,7 +2113,7 @@ export class RootDb {
   // Companion store like FTS: derived, droppable, never part of the markdown
   // truth. Written with distill pages, deleted with them (forget/drop).
 
-  private pageVectorCache: { model: string; at: number; rows: Array<{ page_rel: string; vector: Float32Array }> } | null = null;
+  private pageVectorCache = new Map<string, { at: number; rows: Array<{ page_rel: string; vector: Float32Array }> }>();
 
   setPageVector(pageRel: string, model: string, vector: Float32Array): void {
     if (!model || !String(model).trim()) {
@@ -2125,7 +2125,7 @@ export class RootDb {
       `INSERT INTO page_vectors (page_rel, model, dim, vector) VALUES (?,?,?,?)
        ON CONFLICT(root_key, page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector`,
     ).run(pageRel, model, vector.length, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
-    this.pageVectorCache = null;
+    this.pageVectorCache.clear();
   }
 
   // The model most vectors already live under — the space a new write must
@@ -2172,22 +2172,35 @@ export class RootDb {
   // Page the scan too (2027-01-02): a 4096-dim model over ~2k code symbols is
   // >40MB of base64 JSON, which exceeds pg-sync's 32MB response buffer and
   // truncates mid-JSON. 256 rows is a few MB per roundtrip for any sane dim.
-  allPageVectors(model: string): Array<{ page_rel: string; vector: Float32Array }> {
-    // Code/hybrid recall calls this once per query; a 4096-dim model over ~2k
-    // symbols is tens of MB decoded per call. Keep a short-lived in-process
-    // cache so repeated queries don't re-read/re-decode the same PG rows; any
-    // write through this RootDb invalidates it, and a 30s TTL bounds
-    // cross-process staleness (e.g. a distiller writing in another process).
-    const now = Date.now();
-    if (this.pageVectorCache && this.pageVectorCache.model === model && now - this.pageVectorCache.at < 30_000) {
-      return this.pageVectorCache.rows;
+  private static pageDirFilter(dirs: string[], projects?: string[] | null): { sql: string; params: string[] } {
+    const patterns: string[] = [];
+    if (projects && projects.length) {
+      for (const p of projects) for (const d of dirs) patterns.push(`${p}/${d}/%`);
+    } else {
+      for (const d of dirs) patterns.push(`%/${d}/%`);
     }
+    return { sql: patterns.map(() => "page_rel LIKE ?").join(" OR "), params: patterns };
+  }
+
+  private readPageVectors(
+    model: string,
+    cacheKey: string,
+    filterSql: string,
+    filterParams: string[],
+  ): Array<{ page_rel: string; vector: Float32Array }> {
+    const now = Date.now();
+    const hit = this.pageVectorCache.get(cacheKey);
+    // 5-minute in-process TTL: loading 1012 note vectors (4096-dim) through
+    // pg-sync takes ~7s cold, which used to be paid every 30s of idle time.
+    // Writes through this RootDb clear the cache immediately; page vectors
+    // are derived data refreshed out-of-band (reembed), so a bounded stale
+    // window is fine here.
+    if (hit && now - hit.at < 300_000) return hit.rows;
     const batchSize = 256;
+    const sql = `SELECT page_rel, vector, dim FROM page_vectors WHERE model=?${filterSql ? ` AND (${filterSql})` : ""} ORDER BY page_rel LIMIT ? OFFSET ?`;
     const rows: Array<{ page_rel: string; vector: Uint8Array; dim: number }> = [];
     for (let offset = 0; ; offset += batchSize) {
-      const batch = this.db
-        .prepare("SELECT page_rel, vector, dim FROM page_vectors WHERE model=? ORDER BY page_rel LIMIT ? OFFSET ?")
-        .all(model, batchSize, offset) as Array<{ page_rel: string; vector: Uint8Array; dim: number }>;
+      const batch = this.db.prepare(sql).all(model, ...filterParams, batchSize, offset) as Array<{ page_rel: string; vector: Uint8Array; dim: number }>;
       rows.push(...batch);
       if (batch.length < batchSize) break;
     }
@@ -2198,8 +2211,51 @@ export class RootDb {
       for (let i = 0; i < r.dim; i++) out[i] = view.getFloat32(i * 4, true);
       return { page_rel: r.page_rel, vector: out };
     });
-    this.pageVectorCache = { model, at: Date.now(), rows: decoded };
+    this.pageVectorCache.set(cacheKey, { at: Date.now(), rows: decoded });
+    // Bound the cache: a 4096-dim model is ~16KB per vector, so a full scan is
+    // tens of MB. Keep at most three projections (all / L2 dirs / notes dirs).
+    while (this.pageVectorCache.size > 3) {
+      const oldest = [...this.pageVectorCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!oldest) break;
+      this.pageVectorCache.delete(oldest[0]);
+    }
     return decoded;
+  }
+
+  allPageVectors(model: string): Array<{ page_rel: string; vector: Float32Array }> {
+    // Code/hybrid recall calls this once per query; a 4096-dim model over ~2k
+    // symbols is tens of MB decoded per call. Keep a short-lived in-process
+    // cache so repeated queries don't re-read/re-decode the same PG rows; any
+    // write through this RootDb invalidates it, and a 5-minute TTL bounds
+    // cross-process staleness (e.g. a distiller writing in another process).
+    return this.readPageVectors(model, `all:${model}`, "", []);
+  }
+
+  /**
+   * Vectors whose page path lives in one of `dirs` (e.g. facts, experiences,
+   * notes) — optionally restricted to `projects`. The normal recall paths
+   * know which page kinds they can consume, so they must not pay for the
+   * whole store (live root: 2k code symbol vectors + 1k note vectors; loading
+   * all of them synchronously through pg-sync cost ~7.5s per /digest call).
+   */
+  pageVectorsForPageDirs(model: string, dirs: string[], projects?: string[] | null): Array<{ page_rel: string; vector: Float32Array }> {
+    const f = RootDb.pageDirFilter(dirs, projects);
+    if (!f.sql) return [];
+    const key = `dirs:${model}|${dirs.slice().sort().join(",")}|${(projects ?? []).slice().sort().join(",")}`;
+    return this.readPageVectors(model, key, f.sql, f.params);
+  }
+
+  /** Wiki page vectors only — excludes `code:<repo>@<sym>` symbol rows. */
+  pageVectorsOnly(model: string): Array<{ page_rel: string; vector: Float32Array }> {
+    return this.readPageVectors(model, `pages:${model}`, "page_rel NOT LIKE 'code:%'", []);
+  }
+
+  /** Cheap existence check (never selects the vector column) for the same filter. */
+  hasPageVectorsForPageDirs(dirs: string[], projects?: string[] | null): boolean {
+    const f = RootDb.pageDirFilter(dirs, projects);
+    if (!f.sql) return false;
+    const row = this.db.prepare(`SELECT 1 AS ok FROM page_vectors WHERE (${f.sql}) LIMIT 1`).get(...f.params) as { ok: number } | undefined;
+    return Boolean(row);
   }
 
   getPageVector(pageRel: string): { model: string; vector: Float32Array } | undefined {
@@ -2216,7 +2272,7 @@ export class RootDb {
 
   dropPageVector(pageRel: string): void {
     this.db.prepare("DELETE FROM page_vectors WHERE page_rel=?").run(pageRel);
-    this.pageVectorCache = null;
+    this.pageVectorCache.clear();
   }
 
   vectorModelCounts(): Array<{ model: string; n: number }> {

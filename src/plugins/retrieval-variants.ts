@@ -119,7 +119,7 @@ export class AnnOnlyRetrievalPlugin implements RetrievalPlugin {
     const {vectors} = await this.embed([query.q]);
     const qv = Float32Array.from(vectors[0] ?? []);
     const scored: Array<{rel: string; score: number}> = [];
-    for (const {page_rel, vector} of root.db.allPageVectors(dominant.model)) {
+    for (const {page_rel, vector} of root.db.pageVectorsOnly(dominant.model)) {
       if (vector.length !== qv.length) continue;
       let dot = 0, na = 0, nb = 0;
       for (let i = 0; i < qv.length; i++) { dot += qv[i] * vector[i]; na += qv[i] * qv[i]; nb += vector[i] * vector[i]; }
