@@ -1,56 +1,56 @@
 {
   "schema": "memory-eval-matrix/1",
-  "generated_at": "2027-01-02T00:25:31.102Z",
+  "generated_at": "2027-01-02T02:53:52.890Z",
   "long_memory_qa": {
-    "file": "bench/longmemeval-s-qa-report.json",
-    "sha256": "ff76d1ab2288d81f18bd5c4a2405f21a2dcb2be2f727f8820ec943f11cd08248",
+    "file": "bench/longmemeval-s-qa-k10-report.json",
+    "sha256": "a536478e4491f355c7e8bb503486728f75f8630a4d71e7a9ca99e735eb8a4729",
     "benchmark": "LongMemEval-S official QA accuracy (official prompts + LLM judge)",
-    "k": 5,
+    "k": 10,
     "questions": 500,
-    "correct": 342,
+    "correct": 295,
     "errors": 0,
     "judge_unparsed": 0,
-    "qa_accuracy": 0.684,
+    "qa_accuracy": 0.59,
     "abstention": {
       "total": 30,
-      "correct": 25,
-      "accuracy": 0.8333333333333334
+      "correct": 13,
+      "accuracy": 0.43333333333333335
     },
     "evidence_retrieval": {
       "questions": 500,
-      "hit_at_k": 0.916,
-      "recall_at_k": 0.8302333333333335
+      "hit_at_k": 0.962,
+      "recall_at_k": 0.9058333333333335
     },
     "by_type": {
       "single-session-user": {
-        "correct": 66,
+        "correct": 63,
         "total": 70,
-        "accuracy": 0.9428571428571428
+        "accuracy": 0.9
       },
       "multi-session": {
-        "correct": 72,
+        "correct": 56,
         "total": 133,
-        "accuracy": 0.5413533834586466
+        "accuracy": 0.42105263157894735
       },
       "single-session-preference": {
-        "correct": 12,
+        "correct": 10,
         "total": 30,
-        "accuracy": 0.4
+        "accuracy": 0.3333333333333333
       },
       "temporal-reasoning": {
-        "correct": 76,
+        "correct": 60,
         "total": 133,
-        "accuracy": 0.5714285714285714
+        "accuracy": 0.45112781954887216
       },
       "knowledge-update": {
-        "correct": 62,
+        "correct": 51,
         "total": 78,
-        "accuracy": 0.7948717948717948
+        "accuracy": 0.6538461538461539
       },
       "single-session-assistant": {
-        "correct": 54,
+        "correct": 55,
         "total": 56,
-        "accuracy": 0.9642857142857143
+        "accuracy": 0.9821428571428571
       }
     }
   },

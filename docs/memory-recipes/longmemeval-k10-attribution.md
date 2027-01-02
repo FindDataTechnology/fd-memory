@@ -19,6 +19,12 @@
   「这 4 道错题 k=5 未命中、k=10 命中」，是**检索可达上限**，**不是 k=10 QA 分数**，
   也不能推断 k=10 QA 会答对。本分析不伪造、不估算任何 k=10 QA 准确率。
 
+## 2027-01-02 更新：k=10 端到端 QA 已完成
+
+`bench/longmemeval-s-qa-k10-report.json` 已完成全量 500 题（k=10，answer/judge 均为 `deepseek-v4.1-flash`，数据集 sha256 `d6f21ea9…a442`）：**295/500 正确，qa_accuracy 0.590，0 errors，0 judge_unparsed**；abstention 13/30；evidence hit@k 0.962、recall@k 0.906。逐题型：single-session-user 63/70、multi-session 56/133、single-session-preference 10/30、temporal-reasoning 60/133、knowledge-update 51/78、single-session-assistant 55/56。
+
+与 k=5 基线（342/500，0.684）相比整体下降 0.094（87 题对→错、40 题错→对，净 -47）；`k10_retrieval_upside` 的 4 题（`09d032c9`、`c18a7dc8`、`gpt4_e061b84f`、`gpt4_59149c78`）在 k=10 QA 中仍全部答错。结论：k=10 检索指标提高（hit@k 0.962 / recall@k 0.906）但全量端到端准确率没有提升，不能把 preference 子集的 k=5→10 增益外推到全量；本文下方 2027-01-01 的错误归因与 `k10_qa_executed=false` 只描述当时的离线分析报告，k=10 实跑结果以本段及 `bench/longmemeval-s-qa-k10-report.json` 为准。矩阵 `bench/memory-eval-matrix.json` 已切换到该报告。
+
 ## 数据 sha256
 
 | 数据 | sha256 |
@@ -96,10 +102,9 @@ node --test dist/test/longmemeval-analysis.test.js
 - 报告内 `k10_qa_executed` 恒为 `false`；`k10_retrieval_upside.count` 与 `overall_modes.retrieval_only_at_10` 相等
   （脚本与测试都断言）。
 
-## 下一步：k=10 端到端 QA 命令模板
+## k=10 端到端 QA 复跑模板（2027-01-02 已完成首次全量）
 
-当前本机没有可用 LLM answer/judge 通道（`FD_QA_BASE_URL` / `ANTHROPIC_BASE_URL` / key 未配置，
-`127.0.0.1:15721` 未监听），所以没有跑 k=10 QA、也没有 k=10 QA 分数。等通道可用后按下面模板实跑：
+客户端评测通道已可用，下面模板已实际跑完 500 题（最终结果见上方「2027-01-02 更新」）。复跑或核对时使用：
 
 ```sh
 # 凭据只放环境变量，不要把真实值写进仓库或报告
@@ -124,7 +129,7 @@ node scripts/longmemeval-qa.mjs \
   重点看 `k10_retrieval_upside` 的 4 题是否由错转对、`retrieval_miss_k10` 的 8 题是否仍错。
   当前分析脚本只消费 k=5 QA 报告；k=10 QA 报告的对比归因等实跑后再加，本 change 不预估其数字。
 
-## 2027-01-02 k=10 QA 尝试记录（未完成，不冒充已跑）
+## 2027-01-02 k=10 QA 尝试记录（历史：当日早段未完成，随后已完成）
 
 - 环境已具备：本机 provider 配置指向一个可列出 111 个模型的路由网关（仅 chat 模型；embedding 不在其 `/v1/models` 列出，平台专用 embedding 车道另在 `paas/.env` 的 `MEMORY_EMBED_*`，`Qwen/Qwen3-Embedding-8B` 4096 维，2027-01-02 已实测 `/v1/embeddings` 200）；数据集为本机 LongMemEval-S 清洗集（sha256 `d6f21ea9…a442`）。
 - 网关健康探测（2027-01-02 05:45–06:20 UTC+8，多次）：`deepseek-v4.1-flash` 首次 41.8s 返回 HTTP 429 `Upstream rate limit exceeded`，其他探测出现 35s 超时、429 或 502 `Upstream request failed`；`deepseek-v4.1-flash-1017` 立即 502；`deepseek-flash` / `qwen3.8-flash` / `glm-5.3-flash` / `minimax-m3.1-flash` / `qwork-advanced` / `gpt-5.4-mini` / `glm-5.3-flashx` / `kimi-k3` 均 502 或 429。其他本地/LAN 入口分别返回 401/502 或未监听，均不可用。

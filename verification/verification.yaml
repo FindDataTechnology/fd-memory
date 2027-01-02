@@ -138,9 +138,11 @@ bindings:
     tests:
       - "src/test/frontier-score.test.ts::A1: the real QA CLI produces a pinned report — dataset sha, model ids, prompt versions, per-type scores"
       - "src/test/frontier-score.test.ts::A1 artifact: the committed LongMemEval-S report holds the contract and the full question count"
+      - "src/test/frontier-score.test.ts::A1 artifact: the committed LongMemEval-S k=10 report holds the contract and the full question count"
     evidenceMode: real
     note: >-
       scripts/longmemeval-qa.mjs driven end-to-end against a local stub /v1/messages server on a tiny dataset (dataset sha256 in the report equals the dataset bytes, per-type breakdown sums to the question total), then the pinned official-protocol full run bench/longmemeval-s-qa-report.json: all 500 questions including the 30 _abs abstention questions (abstention_skipped 0), 342 correct → qa_accuracy 0.684, 0 judge_unparsed, 0 errors; per type single-session-assistant 54/56 0.964, single-session-user 66/70 0.943, knowledge-update 62/78 0.795, temporal-reasoning 76/133 0.571, multi-session 72/133 0.541, single-session-preference 12/30 0.400, abstention subset 25/30 0.833; dataset sha256 d6f21ea9…a442; answer & judge model deepseek-v4.1-flash; prompts verbatim from LongMemEval@9e0b455f (official-answer/1 answer template with Session Date blocks + Current Date, official-judge/1 get_anscheck_prompt per-type judge incl. abstention template), k=5, retrieval page ILIKE term-OR; answer-session top-5 recall is 0.90–0.97 on multi-session/temporal/knowledge-update while accuracy given a hit is only 0.56–0.63, so the k=5 answer window, not retrieval, is the binding constraint.
+      2027-01-02 k=10 full run bench/longmemeval-s-qa-k10-report.json: 500 questions, 295 correct → qa_accuracy 0.590, 0 errors, 0 judge_unparsed, abstention 13/30; evidence hit@k 0.962 / recall@k 0.906; per type single-session-user 63/70 0.900, multi-session 56/133 0.421, single-session-preference 10/30 0.333, temporal-reasoning 60/133 0.451, knowledge-update 51/78 0.654, single-session-assistant 55/56 0.982. k=5→k=10 overall drops 0.684→0.590 (87 correct→wrong, 40 wrong→correct); the 4 k10_retrieval_upside questions remain wrong. Upstream reasoning-only responses were rejected/retried by the local bridge (never exposed as answer text), leaving 0 unparsed/0 errors. k10 report is committed and the new frontier-score k=10 artifact test asserts its contract.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-frontier-score
     scenario: A2
@@ -359,7 +361,11 @@ bindings:
       (QA accuracy + evidence hit@k/recall@k computed from per_question), memory-domain-eval-report/1 and
       code-memory-eval/1 (per-variant means + active variant from gate.kept_mechanisms). CLI `yongyi eval-matrix`
       writes bench/memory-eval-matrix.json and computes coverage/gaps across long-memory-dialogue, finance, legal,
-      erp, content, research, code. Current coverage: long-memory-dialogue covered; finance/legal/erp/content/code
+      erp, content, research, code. 2027-01-02 matrix regenerated against the k=10 LongMemEval report:
+      long_memory_qa k=10 500 questions, 295 correct, qa_accuracy 0.590, 0 errors / 0 judge_unparsed,
+      evidence hit@k 0.962, recall@k 0.906, abstention 13/30; domain retrieval 12/12 hit@1/MRR/recall=1;
+      code retrieval active keyword+vector+graph 18 questions hit@10 0.944, NDCG@10 0.798 (Jina code 768-dim
+      ablation; Qwen re-embed pending). Current coverage: long-memory-dialogue covered; finance/legal/erp/content/code
       partial (retrieval only, domain answer QA missing); research missing. Tests 2/2 pass; `yongyi eval-matrix`
       CLI exit 0 on current reports. Does not call models and never invents metrics for missing sources.
   - blueprint: memory-knowledge-fabric
