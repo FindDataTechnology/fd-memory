@@ -1,6 +1,6 @@
 {
   "schema": "memory-eval-matrix/1",
-  "generated_at": "2027-01-02T05:57:46.920Z",
+  "generated_at": "2027-01-02T07:13:59.550Z",
   "long_memory_qa": {
     "file": "bench/longmemeval-s-qa-k10-report.json",
     "sha256": "a536478e4491f355c7e8bb503486728f75f8630a4d71e7a9ca99e735eb8a4729",
@@ -203,7 +203,7 @@
   },
   "code_retrieval": {
     "file": "bench/code-memory-live-vector-report.json",
-    "sha256": "f78923c0a98b1f1c26368897e287c8ffb10aebd384cb554a8edec11f31764047",
+    "sha256": "5a158e72c1e1bc179fc938a1dbcd2bd3a560dfacafc6d6722095b1ac7d2e2a38",
     "repo": "fd-memory",
     "k": 10,
     "active_variant": "keyword+vector+graph",
@@ -215,7 +215,7 @@
         "vector"
       ],
       "dropped_mechanisms": [],
-      "reason": "graph +0.100 (ndcg+recall, marginal on keyword+vector); vector +0.347 (ndcg+recall)"
+      "reason": "graph +0.079 (ndcg+recall, marginal on keyword+vector); vector +0.326 (ndcg+recall)"
     },
     "variants": [
       {
@@ -246,17 +246,17 @@
         "mrr": 0.6916666666666665,
         "ndcg": 0.739148128110412,
         "recall": 0.8888888888888888,
-        "mean_used_tokens": 1076.5
+        "mean_used_tokens": 1082.5
       },
       {
         "variant": "keyword+vector+graph",
         "questions": 18,
-        "hit_at_1": 0.6666666666666666,
+        "hit_at_1": 0.6111111111111112,
         "hit_at_k": 0.9444444444444444,
-        "mrr": 0.7333333333333332,
-        "ndcg": 0.7835785061382974,
+        "mrr": 0.7055555555555554,
+        "ndcg": 0.7630746035589339,
         "recall": 0.9444444444444444,
-        "mean_used_tokens": 1073.2222222222222
+        "mean_used_tokens": 1075.9444444444443
       }
     ]
   },

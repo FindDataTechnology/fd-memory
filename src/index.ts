@@ -54,7 +54,7 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi memory-profile validate <file>                   validate a domain memory recipe file (memory-profile/1)
   yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]   index a repository's symbol graph (code-repo profiles)
-  yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]   code retrieval ablation
+  yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--graph-ranking ego|ppr|legacy] [--graph-weight W] [--as-of ISO] [--out report.json]   code retrieval ablation
   yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json]   four-domain recipe recall eval
   yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--domain-qa FILE] [--code FILE] [--out report.json]   normalize report families into one coverage matrix
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
@@ -320,7 +320,7 @@ if (cmd === "serve") {
   //   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]
   const file = process.argv[3];
   const rootKey = argValue("--root");
-  if (!file || !rootKey) { console.error("usage: yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]"); process.exit(2); }
+  if (!file || !rootKey) { console.error("usage: yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--graph-ranking ego|ppr|legacy] [--graph-weight W] [--as-of ISO] [--out report.json]"); process.exit(2); }
   const dataset = loadCodeEvalDataset(file);
   const k = Number(argValue("--k") ?? 10) || 10;
   const budget = Number(argValue("--budget") ?? 2000) || 2000;
@@ -329,8 +329,28 @@ if (cmd === "serve") {
     console.error("--embed needs FD_MEMORY_DISTILLER_URL (+ DISTILLER_SHARED_TOKEN) and FD_MEMORY_EMBED not off");
     process.exit(2);
   }
+  const graphRankingRaw = argValue("--graph-ranking");
+  if (graphRankingRaw && !["ego", "ppr", "legacy"].includes(graphRankingRaw)) {
+    console.error("--graph-ranking must be ego, ppr or legacy");
+    process.exit(2);
+  }
+  const graphWeightRaw = argValue("--graph-weight");
+  const graphWeight = graphWeightRaw !== undefined ? Number(graphWeightRaw) : undefined;
+  if (graphWeightRaw !== undefined && (!Number.isFinite(graphWeight) || graphWeight! < 0)) {
+    console.error("--graph-weight must be a non-negative number");
+    process.exit(2);
+  }
   const root = new StoreRoot(dataDir(), rootKey);
-  const report = await evaluateCodeRecall(root, { repo: dataset.repo, cases: dataset.cases, k, budget, embed, asOf: argValue("--as-of") });
+  const report = await evaluateCodeRecall(root, {
+    repo: dataset.repo,
+    cases: dataset.cases,
+    k,
+    budget,
+    embed,
+    asOf: argValue("--as-of"),
+    graphRanking: graphRankingRaw as "ego" | "ppr" | "legacy" | undefined,
+    graphWeight,
+  });
   const outPath = argValue("--out");
   if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
   console.log(JSON.stringify(report, null, 1));

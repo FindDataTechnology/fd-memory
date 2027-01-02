@@ -73,11 +73,18 @@ test("code-eval ablates keyword/graph/vector and the gate keeps only positive-ga
   try {
     await withRoot(async (root) => {
       await indexCodeRepo(root, repoDir, { repo: "demo", embed: embedFn, now: new Date("2027-01-01T00:00:00Z") });
+      let embedCalls = 0;
+      let embeddedTexts = 0;
+      const countingEmbed: EmbedFn = async (texts) => {
+        embedCalls++;
+        embeddedTexts += texts.length;
+        return embedFn(texts);
+      };
       const report = await evaluateCodeRecall(root, {
         repo: "demo",
         k: 5,
         budget: 2000,
-        embed: embedFn,
+        embed: countingEmbed,
         now: new Date("2027-01-01T00:00:00Z"),
         cases: [
           { id: "kw", family: "repoqa", query: "computeBackoff", expected: ["demo/src/retry.ts#computeBackoff"] },
@@ -104,6 +111,11 @@ test("code-eval ablates keyword/graph/vector and the gate keeps only positive-ga
       assert.ok(report.gate.kept_mechanisms.includes("graph"), report.gate.reason);
       assert.ok(report.gate.kept_mechanisms.includes("vector"), report.gate.reason);
       assert.deepEqual(report.gate.dropped_mechanisms, []);
+      // Fair ablation: keyword+vector and keyword+vector+graph reuse each
+      // query's embedding instead of calling the sidecar twice (whose
+      // run-to-run variance can flip near-tied hits and fake a graph gain).
+      assert.equal(embeddedTexts, 3, `each distinct query embedded once, got ${embeddedTexts}`);
+      assert.equal(embedCalls, 3, "cached across vector variants");
       const md = renderCodeEvalMarkdown(report);
       assert.ok(md.includes("keyword+vector+graph") && md.includes("Gate:"));
 

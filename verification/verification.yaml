@@ -250,6 +250,8 @@ bindings:
       - "src/test/code-ego-graph.test.ts::rankEgoGraph scores cycles once, never double-counting a loop back"
       - "src/test/code-ego-graph.test.ts::rankEgoGraph truncates to maxNodes, caps hops at 3 and breaks ties deterministically"
       - "src/test/code-ego-graph.test.ts::codeRecall ego ranking finds a 2-hop neighbour from a description-only query, legacy does not"
+      - "src/test/code-ego-graph.test.ts::rankPprGraph propagates weighted seed mass with multi-path accumulation and bounded cycles"
+      - "src/test/code-ego-graph.test.ts::codeRecall ppr ranking reaches graph-only neighbours and reports graph sources"
     evidenceMode: real
     note: >-
       memory-code-graph-ranking: src/code-ego-graph.ts adds pure rankEgoGraph (3 hops max, calls 1.0 > references 0.6 >
@@ -259,7 +261,14 @@ bindings:
       graphRanking="legacy" as the old exact-name graphExpand. Real StoreRoot + PG + ast-grep TS parse: description query
       "load profile" (no exact symbol name) hits parseUser at hop 2 (sources graph, via calls hop=2) in ego mode, legacy
       returns only fetchUser. Existing code-memory.test.ts assertions (retryLoop 1 hop, withRetry 2 hops via calls hop=2,
-      graph stats) pass unchanged.
+      graph stats) pass unchanged. 2027-01-02 adds opt-in graphRanking="ppr": pure rankPprGraph (weighted seed prior,
+      bidirectional weighted edges normalized by weighted degree, damped personalized PageRank damping=0.65,
+      maxIterations=60/tolerance=1e-9, maxNodes=80, BFS hop, strongest incoming via, score desc/hop asc/symId asc) and
+      codeRecall graphExpandPpr (top-12 weighted seeds, default non-relational weight 0.35, relational weight 1 with
+      existing-hit boost, non-relational existing hits only annotated not boosted). Two new tests pass (PPR pure
+      propagation/cycle bound/determinism; PPR codeRecall integration). Default remains ego: on the 2027-01-02 live A3
+      PPR raises only the relational caller query internal-who-calls-parse from rank 4 to 3 (NDCG 0.767 vs 0.763,
+      MRR 0.710 vs 0.706) at ~0.4s extra warm latency per query; report bench/code-memory-live-ppr-report.json.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
     scenario: A2
@@ -320,9 +329,20 @@ bindings:
       bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json. 2027-01-02 afternoon
       refresh after PR #10: incremental `code-index --embed` -> 258 files (TS 196 / JS 40 / Python 22), 2015 symbols,
       8994 edges, 2015 Qwen3-Embedding-8B 4096-dim vectors 1:1 with symbols (missing=0 extra=0; a transient 32-vector
-      skipped batch was filled in 4-symbol batches); `code-eval --embed` rerun: keyword+vector hit@10 0.889 / NDCG 0.739 /
-      MRR 0.692; keyword+vector+graph hit@10 0.944 / NDCG 0.784 / MRR 0.733; gate keeps keyword+graph+vector with graph
-      +0.100 marginal on keyword+vector and vector +0.347. Reports updated.
+      skipped batch was filled in 4-symbol batches). Fair-ablation fix: code-eval now caches each query embedding once
+      and reuses it across keyword+vector and keyword+vector+graph, so the graph marginal is not confounded by sidecar
+      embedding variance; the earlier PR #11 report (keyword+vector+graph NDCG 0.784 / MRR 0.733, graph +0.100) was not
+      reproducible (separate embed calls flipped the near-tied rq-index-repo pair loadCodeSymbols vs indexCodeRepo,
+      gap 0.00018). Deterministic rerun with cached query embeddings (18 cases, k=10, budget=2000, ego default):
+      keyword hit@10 0.778 / NDCG 0.604; keyword+graph identical; keyword+vector hit@10 0.889 / NDCG 0.739 / MRR 0.692;
+      keyword+vector+graph hit@10 0.944 / NDCG 0.763 / MRR 0.706; gate keeps keyword+graph+vector with graph +0.079
+      marginal on keyword+vector (standalone 0.000) and vector +0.326. Opt-in graphRanking="ppr" on the same cached
+      embeddings gives hit@10 0.944 / NDCG 0.767 / MRR 0.710 (only internal-who-calls-parse rank 4->3); default stays
+      ego because the gain is one rank and PPR adds ~0.4s warm latency/query. CodeEvalReport now records graph_ranking
+      and optional graph_weight; code-eval.test.ts countingEmbed asserts 3 distinct queries share cached embeddings
+      across vector variants (embedCalls=3). Reports: bench/code-memory-live-vector-report.json (ego),
+      bench/code-memory-live-ppr-report.json (ppr), bench/code-memory-live-vector-ablation.json, matrix rebuilt.
+      2027-01-02 focused tests: node --test dist/test/code-eval.test.js dist/test/code-ego-graph.test.js = 10/10 pass.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
     scenario: A1
@@ -396,9 +416,10 @@ bindings:
       domain answer QA bench/domain-qa-report.json: 20 questions 19 correct, qa_accuracy 0.95, 0 errors / 0 judge_unparsed,
       evidence_hit_rate 1 (finance/legal/erp/content/research 3/3 each; code 4/5 keyword, answer/judge deepseek-v4.1-flash,
       prompts domain-answer-batch/1 + domain-judge-batch/1); code retrieval active keyword+vector+graph 18 questions
-      hit@10 0.944, NDCG@10 0.784, MRR 0.733 (Qwen/Qwen3-Embedding-8B 4096-dim live ablation on refreshed 258 files /
-      2015 symbols / 2015 vectors; gate keeps keyword+graph+vector with graph +0.100 marginal on keyword+vector,
-      vector +0.347). Current coverage: all seven
+      hit@10 0.944, NDCG@10 0.763, MRR 0.706 (Qwen/Qwen3-Embedding-8B 4096-dim live ablation on refreshed 258 files /
+      2015 symbols / 2015 vectors, fair cached query embeddings; gate keeps keyword+graph+vector with graph +0.079
+      marginal on keyword+vector, vector +0.326; opt-in PPR graph ranking reports NDCG 0.767 / MRR 0.710 but is not
+      the default). Current coverage: all seven
       domains (long-memory-dialogue, finance, legal, erp, content, research, code) covered, gaps=[]; matrix regenerated
       2027-01-02. Tests 3/3 pass; `yongyi eval-matrix` CLI exit 0 on current reports. Does not call models and never
       invents metrics for missing sources.

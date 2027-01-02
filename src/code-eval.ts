@@ -86,6 +86,8 @@ export interface CodeEvalReport {
   budget: number;
   generated_at: string;
   embed_available: boolean;
+  graph_ranking: "ego" | "ppr" | "legacy";
+  graph_weight?: number;
   variants: CodeEvalSummary[];
   gate: CodeMechanismGate;
   results: Record<string, CodeEvalCaseResult[]>;
@@ -107,6 +109,8 @@ export interface CodeEvalOptions {
   asOf?: string;
   now?: Date;
   variants?: Array<Pick<CodeEvalVariant, "name" | "mechanisms">>;
+  graphRanking?: "ego" | "ppr" | "legacy";
+  graphWeight?: number;
 }
 
 function hitMetrics(retrieved: string[], expected: string[], k: number): Pick<CodeEvalCaseResult, "first_hit_rank" | "hit1" | "hit_k" | "recall" | "mrr" | "ndcg"> {
@@ -217,11 +221,37 @@ export async function evaluateCodeRecall(root: StoreRoot, opts: CodeEvalOptions)
   const k = Math.max(1, Math.floor(opts.k ?? 10));
   const budget = Math.max(10, Math.floor(opts.budget ?? 2000));
   const variantDefs = (opts.variants ?? CODE_EVAL_VARIANTS) as CodeEvalVariant[];
+  // Same query is embedded once per vector variant; cache within this eval so
+  // keyword+vector and keyword+vector+graph share the sidecar call.
+  const embed: EmbedFn | null = opts.embed
+    ? (() => {
+        const cache = new Map<string, ReturnType<EmbedFn>>();
+        return (texts: string[]) => {
+          const missing = texts.filter((t) => !cache.has(t));
+          if (missing.length > 0) {
+            const uniq = [...new Set(missing)];
+            const pending = opts.embed!(uniq);
+            for (const t of uniq) {
+              const one = pending.then((res) => {
+                const i = uniq.indexOf(t);
+                return { vectors: [res.vectors[i] ?? []], model: res.model, tokens: 1 };
+              });
+              cache.set(t, one);
+            }
+          }
+          return Promise.all(texts.map((t) => cache.get(t)!)).then((parts) => ({
+            vectors: parts.map((x) => x.vectors[0] ?? []),
+            model: parts[0]?.model ?? "",
+            tokens: parts.reduce((a, b) => a + (b.tokens ?? 0), 0),
+          }));
+        };
+      })()
+    : null;
   const summaries: CodeEvalSummary[] = [];
   const results: Record<string, CodeEvalCaseResult[]> = {};
   for (const def of variantDefs) {
     const needsEmbed = def.mechanisms.includes("vector");
-    if (needsEmbed && !opts.embed) {
+    if (needsEmbed && !embed) {
       summaries.push(summaryFor({ ...def, available: false, unavailable_reason: "vector_unavailable: no embed sidecar passed" }, []));
       results[def.name] = [];
       continue;
@@ -234,10 +264,12 @@ export async function evaluateCodeRecall(root: StoreRoot, opts: CodeEvalOptions)
         limit: k,
         mechanisms: def.mechanisms,
         repo: opts.repo,
-        embed: opts.embed ?? null,
+        embed: embed ?? null,
         budget,
         asOf: opts.asOf,
         now: opts.now,
+        graphRanking: opts.graphRanking,
+        graphWeight: opts.graphWeight,
       });
       const retrieved = out.hits.map((h) => h.ref);
       rows.push({
@@ -259,7 +291,9 @@ export async function evaluateCodeRecall(root: StoreRoot, opts: CodeEvalOptions)
     k,
     budget,
     generated_at: (opts.now ?? new Date()).toISOString(),
-    embed_available: Boolean(opts.embed),
+    embed_available: Boolean(embed),
+    graph_ranking: opts.graphRanking ?? "ego",
+    ...(opts.graphWeight !== undefined ? { graph_weight: opts.graphWeight } : {}),
     variants: summaries,
     gate: codeMechanismGate(summaries),
     results,
