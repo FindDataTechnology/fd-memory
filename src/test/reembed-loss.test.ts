@@ -252,6 +252,29 @@ test("write path: new note/reference from /pages/write and person /pages become 
   });
 });
 
+test("write path: MCP memory_write_page becomes a page vector without a backfill", async () => {
+  await withLane(null, {}, async ({ base, svc }) => {
+    // MCP is the main session write face (memory_write_page); it must feed
+    // the same background vector hook as HTTP /pages/write.
+    const person = svc.tokens.mint("person", "u/alice").token;
+    const proot = svc.rootForKey(namespaceParts("u/alice").rootKey);
+    const res = await fetch(`${base}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${person}` },
+      body: JSON.stringify({
+        jsonrpc: "2.0", id: 1, method: "tools/call",
+        params: { name: "memory_write_page", arguments: { project: "default", title: "MCP 写入", body: "MCP 通道写入也要即时嵌入" } },
+      }),
+    });
+    assert.equal(res.status, 200);
+    const rpc = (await res.json()) as { result?: { content?: Array<{ text?: string }> }; error?: unknown };
+    const payload = JSON.parse(rpc.result?.content?.[0]?.text ?? "{}") as { path?: string; error?: string };
+    assert.ok(payload.path, `unexpected MCP result: ${JSON.stringify(rpc)}`);
+    await waitFor(() => proot.db.getPageVector(payload.path!)?.model === "model-new");
+    assert.equal(proot.db.getPageVector(payload.path!)?.vector.length, 2);
+  });
+});
+
 test("a failed write-path embed leaves no vector, then the reconciler fills the missing note", async () => {
   // Batch 0 fails: the /pages/write hook's embed fails (502), page stays missing.
   await withLane(0, { FD_MEMORY_VECTOR_SYNC_INTERVAL_MS: "3600000", FD_MEMORY_VECTOR_SYNC_INITIAL_MS: "" }, async ({ base, svc }) => {

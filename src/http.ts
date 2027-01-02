@@ -2924,7 +2924,11 @@ export class Service {
       // successful note/handoff write marks the project pending — the
       // isDistillableRoot gate and FD_MEMORY_DISTILL_U switch apply inside.
       this.distill.notifyCapture(rootKey, project, [{ event: "session-end" }]);
-    }, feedSlice);
+    }, feedSlice, (rel) => {
+      // MCP is the main session write face: memory_write_page lands here, so
+      // it must feed the same background vector hook as HTTP /pages/write.
+      this.queuePageVectorSync(namespaceParts(session.scope.namespace).rootKey, session.root, rel);
+    });
 
     if (msg.method === "tools/list") {
       res.writeHead(200, { "content-type": "application/json" });
