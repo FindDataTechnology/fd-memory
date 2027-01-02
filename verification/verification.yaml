@@ -560,14 +560,15 @@ bindings:
     scenario: A4
     tests:
       - "src/test/reembed-loss.test.ts::write path: new note/reference from /pages/write and person /pages become page vectors without a backfill"
+      - "src/test/reembed-loss.test.ts::write path: MCP memory_write_page becomes a page vector without a backfill"
       - "src/test/reembed-loss.test.ts::a failed write-path embed leaves no vector, then the reconciler fills the missing note"
       - "src/test/reembed-loss.test.ts::/admin/reembed async job: per-batch committed, pollable by job_id, a resume fills only what is missing"
       - "src/test/reembed-loss.test.ts::page vector cache: project filtering shares one dirs projection and writes patch it in place"
       - "src/test/reembed-loss.test.ts::vector maintenance scope: only opened roots and the allowlist by default, never every owner dir"
     evidenceMode: real
     note: >-
-      2027-01-02 v21 写路径与运维化：HTTP /pages/write、POST /pages（person 写入面）、/pages/mutate 修正笔记在落页成功后经
-      Service.queuePageVectorSync 后台调用 embedPageVectorsByPath 增量嵌入 note/reference（不阻塞响应、不改响应码）；
+      2027-01-02 v21 写路径与运维化：HTTP /pages/write、POST /pages（person 写入面）、MCP memory_write_page（session 主写面）、
+      /pages/mutate 修正笔记在落页成功后经 Service.queuePageVectorSync 后台调用 embedPageVectorsByPath 增量嵌入 note/reference（不阻塞响应、不改响应码）；
       embed 失败计入 metrics.vectors.write_sync_failed 且不写错误向量/不删旧向量，Service.startVectorSyncLoop 启动后按
       FD_MEMORY_VECTOR_SYNC_INITIAL_MS（默认 20s）与 FD_MEMORY_VECTOR_SYNC_INTERVAL_MS（默认 5min）扫描 vectorScopeRoots
       （仅本进程已打开的 root + FD_MEMORY_VECTOR_SYNC_ROOTS 显式白名单；FD_MEMORY_VECTOR_SYNC_RECENT_DAYS>0 才按 wiki lane mtime
@@ -578,8 +579,8 @@ bindings:
       splitOnFailure 可恢复，POST {job_id} 轮询 done/failed+result；同 root 运行中任务去重。RootDb dirs 缓存按
       model+dirs 键共用并内存过滤 projects，setPageVector/dropPageVector 原位补丁不再整表清空，code-index 批量 DELETE code 向量后 clearPageVectorCache
       （修复 model-A 缓存残留）；Service 启动
-      FD_MEMORY_VECTOR_WARM_MS（默认 15s）预热主导模型 notes 与 facts+experiences 投影（同样受 scope 约束）。5 条新增测试均使用真实
-      Service/StoreRoot/PG（scope 测试无需假车道）与本地假 embed 车道（reembed-loss.test.ts 共 10 条）。live <live-root> 实测：
+      FD_MEMORY_VECTOR_WARM_MS（默认 15s）预热主导模型 notes 与 facts+experiences 投影（同样受 scope 约束）。6 条新增测试均使用真实
+      Service/StoreRoot/PG（scope 测试无需假车道）与本地假 embed 车道（reembed-loss.test.ts 共 11 条）。live <live-root> 实测：
       重启仅 [vector-warm] <live-root> 且 legacy root 不再被 reconcile，missing=0（1026/1026 notes）；POST /pages/write 写 probe
       note 后台落 Qwen3-Embedding-8B 4096 维向量，POST /forget confirm 后 page_vectors 与 pages 均为 0；POST /admin/reembed
       {async:true,onlyMissing:true} 返回 202 job_id→done（skipped=1026, reembedded=0）；/digest 实测 rung=vector note_vec=4

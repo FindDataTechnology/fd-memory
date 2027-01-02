@@ -100,7 +100,7 @@ function asOfOf(raw: unknown): { asOf?: string; error?: ToolResult } {
   return { asOf: d.toISOString() };
 }
 
-export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice): McpTool[] {
+export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, notify?: (rootKey: string, project: string) => void, feedSlice?: NormalizedFeedSlice, onPageWritten?: (rel: string) => void): McpTool[] {
   const { project: baseProject } = namespaceParts(scope.namespace);
   const isDeploy = scope.kind === "deployment" || scope.kind === "pod";
   const packNs = isDeploy ? "d/" + namespaceParts(scope.namespace).rootKey.slice(2) : null;
@@ -881,6 +881,7 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
         }
         const rel = root.writePage(w.project!, dir, randomUUID().slice(0, 8), newPage(type, String(args.title), String(args.body), extra), auditOf(w.project!));
         notifyWrite(w.project!);
+        onPageWritten?.(rel);
         // Domain-key hint (add-domain-memory-schema). Reported, never enforced:
         // the storage layer's standing rule is that the truth write happens
         // first and is never undone, so a missing companion key must not turn a
