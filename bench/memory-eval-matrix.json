@@ -1,6 +1,6 @@
 {
   "schema": "memory-eval-matrix/1",
-  "generated_at": "2027-01-02T02:53:52.890Z",
+  "generated_at": "2027-01-02T03:59:20.905Z",
   "long_memory_qa": {
     "file": "bench/longmemeval-s-qa-k10-report.json",
     "sha256": "a536478e4491f355c7e8bb503486728f75f8630a4d71e7a9ca99e735eb8a4729",
@@ -107,7 +107,7 @@
   },
   "code_retrieval": {
     "file": "bench/code-memory-live-vector-report.json",
-    "sha256": "da96cf4dc05013d7f4fb42e1f7b55579ee5045ae8a9a6b6d111f53ae309d8a34",
+    "sha256": "9255c2192b1232f760eebda13fa0632f69209df368db3649860e869736790d3c",
     "repo": "fd-memory",
     "k": 10,
     "active_variant": "keyword+vector+graph",
@@ -119,7 +119,7 @@
         "vector"
       ],
       "dropped_mechanisms": [],
-      "reason": "graph +0.074 (ndcg+recall); vector +0.355 (ndcg+recall)"
+      "reason": "graph +0.067 (ndcg+recall, marginal on keyword+vector); vector +0.368 (ndcg+recall)"
     },
     "variants": [
       {
@@ -127,40 +127,40 @@
         "questions": 18,
         "hit_at_1": 0.4444444444444444,
         "hit_at_k": 0.7777777777777778,
-        "mrr": 0.5555555555555556,
-        "ndcg": 0.6096818822977199,
+        "mrr": 0.5486111111111112,
+        "ndcg": 0.6035671182838923,
         "recall": 0.7777777777777778,
-        "mean_used_tokens": 1059.388888888889
+        "mean_used_tokens": 1061.7222222222222
       },
       {
         "variant": "keyword+graph",
         "questions": 18,
         "hit_at_1": 0.4444444444444444,
-        "hit_at_k": 0.8333333333333334,
-        "mrr": 0.5634920634920635,
-        "ndcg": 0.6282004008162385,
-        "recall": 0.8333333333333334,
+        "hit_at_k": 0.7777777777777778,
+        "mrr": 0.5486111111111112,
+        "ndcg": 0.6035671182838923,
+        "recall": 0.7777777777777778,
         "mean_used_tokens": 1057.7222222222222
       },
       {
         "variant": "keyword+vector",
         "questions": 18,
-        "hit_at_1": 0.6666666666666666,
-        "hit_at_k": 0.9444444444444444,
-        "mrr": 0.7523809523809524,
-        "ndcg": 0.7982721363858518,
-        "recall": 0.9444444444444444,
-        "mean_used_tokens": 1068.5555555555557
+        "hit_at_1": 0.7222222222222222,
+        "hit_at_k": 0.8888888888888888,
+        "mrr": 0.7638888888888888,
+        "ndcg": 0.7937157636211898,
+        "recall": 0.8888888888888888,
+        "mean_used_tokens": 1076.611111111111
       },
       {
         "variant": "keyword+vector+graph",
         "questions": 18,
         "hit_at_1": 0.6666666666666666,
         "hit_at_k": 0.9444444444444444,
-        "mrr": 0.7523809523809524,
-        "ndcg": 0.7982721363858518,
+        "mrr": 0.7592592592592592,
+        "ndcg": 0.805126826095458,
         "recall": 0.9444444444444444,
-        "mean_used_tokens": 1072.2222222222222
+        "mean_used_tokens": 1070.888888888889
       }
     ]
   },

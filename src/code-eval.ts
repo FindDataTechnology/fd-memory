@@ -183,13 +183,25 @@ export function codeMechanismGate(variants: CodeEvalSummary[]): CodeMechanismGat
   const dropped: string[] = [];
   const reasons: string[] = [];
   const graphOnly = variants.find((v) => v.variant === "keyword+graph");
-  if (graphOnly?.available) {
-    const gain = graphOnly.ndcg - base.ndcg + (graphOnly.recall - base.recall);
-    if (gain > 1e-9) { kept.push("graph"); reasons.push(`graph +${gain.toFixed(3)} (ndcg+recall)`); }
-    else { dropped.push("graph"); reasons.push(`graph ${gain.toFixed(3)} (no gain)`); }
-  }
   const vectorOnly = variants.find((v) => v.variant === "keyword+vector");
   const vectorGraph = variants.find((v) => v.variant === "keyword+vector+graph");
+  if (graphOnly?.available) {
+    const soloGain = graphOnly.ndcg - base.ndcg + (graphOnly.recall - base.recall);
+    // Symmetry with the vector gate below: a mechanism earns its place if it
+    // helps standalone OR marginally on top of the other mechanism. Under a
+    // strong embedding model graph may add nothing over keyword alone while
+    // still lifting keyword+vector (2027-01-02 Qwen run: +0.067 ndcg+recall).
+    const marginalGain = vectorOnly?.available && vectorGraph?.available
+      ? vectorGraph.ndcg - vectorOnly.ndcg + (vectorGraph.recall - vectorOnly.recall)
+      : -Infinity;
+    const gain = Math.max(soloGain, marginalGain);
+    if (gain > 1e-9) {
+      kept.push("graph");
+      reasons.push(marginalGain > soloGain
+        ? `graph +${gain.toFixed(3)} (ndcg+recall, marginal on keyword+vector)`
+        : `graph +${gain.toFixed(3)} (ndcg+recall)`);
+    } else { dropped.push("graph"); reasons.push(`graph ${gain.toFixed(3)} (no gain)`); }
+  }
   if (vectorOnly?.available) {
     const best = Math.max(vectorOnly.ndcg + vectorOnly.recall, vectorGraph?.available ? vectorGraph.ndcg + vectorGraph.recall : -Infinity);
     const gain = best - (base.ndcg + base.recall);

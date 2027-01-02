@@ -124,6 +124,18 @@ test("code-eval ablates keyword/graph/vector and the gate keeps only positive-ga
   }
 });
 
+test("codeMechanismGate keeps graph when its gain is marginal on top of vector (Qwen 2027-01-02 shape)", () => {
+  type GateInput = Parameters<typeof codeMechanismGate>[0];
+  const base = { variant: "keyword", available: true, ndcg: 0.604, recall: 0.778 };
+  const kg = { variant: "keyword+graph", available: true, ndcg: 0.604, recall: 0.778 };
+  const kv = { variant: "keyword+vector", available: true, ndcg: 0.794, recall: 0.889 };
+  const kvg = { variant: "keyword+vector+graph", available: true, ndcg: 0.805, recall: 0.944 };
+  const gate = codeMechanismGate([base, kg, kv, kvg] as unknown as GateInput);
+  assert.deepEqual(gate.kept_mechanisms, ["keyword", "graph", "vector"]);
+  assert.deepEqual(gate.dropped_mechanisms, []);
+  assert.match(gate.reason, /marginal on keyword\+vector/);
+});
+
 test("shipped internal code-eval dataset loads with all three families and valid refs shape", () => {
   const ds = loadCodeEvalDataset(join(BENCH_DIR, "code-memory-internal.json"));
   assert.equal(ds.repo, "fd-memory");

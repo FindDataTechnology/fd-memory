@@ -115,3 +115,20 @@ test("hybrid recall with a blank query never calls the embed lane", async () => 
   }
   assert.equal(embedCalls, 0, "a blank query has no vector to compute — the embed lane must not be called");
 });
+
+test("allPageVectors pages through results larger than one scan batch (4096-dim Qwen code vectors)", () => {
+  const root = makeRoot();
+  const total = 300;
+  for (let i = 0; i < total; i++) {
+    root.db.setPageVector(`code:repo@src/f${i}.ts#sym${i}`, "Qwen/Qwen3-Embedding-8B", new Float32Array([i, 1, 2, 3]));
+  }
+  const rows = root.db.allPageVectors("Qwen/Qwen3-Embedding-8B");
+  assert.equal(rows.length, total);
+  assert.equal(rows[0].vector.length, 4);
+  assert.ok(rows.some((r) => r.page_rel === "code:repo@src/f299.ts#sym299"));
+  // Cached scan must be invalidated by writes/drops through the same RootDb.
+  root.db.setPageVector("code:repo@src/new.ts#new", "Qwen/Qwen3-Embedding-8B", new Float32Array([9, 9, 9, 9]));
+  assert.equal(root.db.allPageVectors("Qwen/Qwen3-Embedding-8B").length, total + 1);
+  root.db.dropPageVector("code:repo@src/new.ts#new");
+  assert.equal(root.db.allPageVectors("Qwen/Qwen3-Embedding-8B").length, total);
+});

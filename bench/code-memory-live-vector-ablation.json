@@ -1,6 +1,6 @@
 {
   "schema": "code-memory-live-vector-ablation/1",
-  "date": "2027-01-01",
+  "date": "2027-01-02",
   "root": "live-root",
   "repo": "fd-memory",
   "dataset": "bench/code-memory-internal.json",
@@ -8,22 +8,22 @@
   "k": 10,
   "budget": 2000,
   "index": {
-    "files": 245,
+    "files": 257,
     "languages": {
-      "typescript": 186,
-      "javascript": 37,
+      "typescript": 196,
+      "javascript": 39,
       "python": 22
     },
-    "symbols": 1885,
-    "edges": 8430,
-    "vectors": 1885,
-    "vector_model": "jinaai/jina-embeddings-v2-base-code",
-    "vector_dim": 768
+    "symbols": 1994,
+    "edges": 8842,
+    "vectors": 1994,
+    "vector_model": "Qwen/Qwen3-Embedding-8B",
+    "vector_dim": 4096
   },
   "embedding": {
-    "provider": "local fastembed 0.10.1 TextEmbedding (ONNX CPU, HF mirror)",
-    "model": "jinaai/jina-embeddings-v2-base-code",
-    "production_gateway": "unavailable: /v1/models has 21 models with no embedding model; Qwen/Qwen3-Embedding-8B returns 404 model_not_found"
+    "provider": "platform dedicated embedding lane MEMORY_EMBED_* (group=embedding-interactive), reached via temporary localhost sidecar 127.0.0.1:8102 during live reembed/eval",
+    "model": "Qwen/Qwen3-Embedding-8B",
+    "production_gateway": "available via dedicated embedding lane (not chat /v1/models): /v1/embeddings returns 200 with 4096-dim vectors"
   },
   "report": "bench/code-memory-live-vector-report.json",
   "variants": [
@@ -33,29 +33,29 @@
       "hit1": 0.4444,
       "hit_k": 0.7778,
       "recall": 0.7778,
-      "mrr": 0.5556,
-      "ndcg": 0.6097,
-      "avg_tokens": 1059.4
+      "mrr": 0.5486,
+      "ndcg": 0.6036,
+      "avg_tokens": 1061.7222
     },
     {
       "variant": "keyword+graph",
       "available": true,
       "hit1": 0.4444,
-      "hit_k": 0.8333,
-      "recall": 0.8333,
-      "mrr": 0.5635,
-      "ndcg": 0.6282,
-      "avg_tokens": 1057.7
+      "hit_k": 0.7778,
+      "recall": 0.7778,
+      "mrr": 0.5486,
+      "ndcg": 0.6036,
+      "avg_tokens": 1057.7222
     },
     {
       "variant": "keyword+vector",
       "available": true,
-      "hit1": 0.6667,
-      "hit_k": 0.9444,
-      "recall": 0.9444,
-      "mrr": 0.7524,
-      "ndcg": 0.7983,
-      "avg_tokens": 1068.6
+      "hit1": 0.7222,
+      "hit_k": 0.8889,
+      "recall": 0.8889,
+      "mrr": 0.7639,
+      "ndcg": 0.7937,
+      "avg_tokens": 1076.6111
     },
     {
       "variant": "keyword+vector+graph",
@@ -63,9 +63,9 @@
       "hit1": 0.6667,
       "hit_k": 0.9444,
       "recall": 0.9444,
-      "mrr": 0.7524,
-      "ndcg": 0.7983,
-      "avg_tokens": 1072.2
+      "mrr": 0.7593,
+      "ndcg": 0.8051,
+      "avg_tokens": 1070.8889
     }
   ],
   "gate": {
@@ -76,11 +76,13 @@
       "vector"
     ],
     "dropped_mechanisms": [],
-    "reason": "graph +0.074 (ndcg+recall); vector +0.355 (ndcg+recall)"
+    "reason": "graph +0.067 (ndcg+recall, marginal on keyword+vector); vector +0.368 (ndcg+recall)"
   },
   "notes": [
-    "Real dense vectors over the live root with a code-specialized embedding model, not the production gateway lane.",
-    "page_vectors is derived data; the 1885 local-model rows were removed after evaluation so the live store stays aligned with FD_MEMORY_EMBED=off and does not lock the store to a transient model.",
-    "keyword+vector+graph equals keyword+vector on this 18-case set (vector subsumes the graph gain here); the gate still keeps both because each individually beats keyword."
+    "Real dense vectors over the live root with the production Qwen/Qwen3-Embedding-8B model (4096-dim), written by yongyi code-index --reembed (1994 vectors, 0 skipped/cleared/errors).",
+    "The 1994 Qwen vectors remain in the live root page_vectors for the live root because they match the live embedding model; page_vectors is derived data and can be rebuilt.",
+    "The index grew from the 2027-01-01 Jina run (245 files / 1885 symbols / 8430 edges) to 257 files / 1994 symbols / 8842 edges, so keyword-only metrics differ slightly by index snapshot, not by embedding model.",
+    "graph is evaluated with the default ego ranking; keyword+graph ties keyword standalone, but graph adds +0.067 (NDCG+recall) on top of keyword+vector, so the symmetric gate keeps keyword+graph+vector.",
+    "Under host load Qwen embedding batches needed FD_MEMORY_EMBED_TIMEOUT_MS=190000; allPageVectors pages 256 rows because 1994x4096-dim vectors exceed pg-sync's 32MB response buffer; sidecarEmbed retries once on a stale keep-alive ECONNRESET."
   ]
 }
