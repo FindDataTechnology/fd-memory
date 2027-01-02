@@ -34,6 +34,7 @@ const vectors = {
   skipped_no_model: 0, // sidecar returned no model name — vector NOT stored
   reembed_runs: 0, // /admin/reembed executions
   reembedded_pages: 0,
+  write_sync_failed: 0, // background note/reference write embedding failed; reconciler will retry
 };
 const startedAt = new Date().toISOString();
 
@@ -121,7 +122,7 @@ export function recentEmbedTimeoutFloor(): number {
   return max;
 }
 
-export type VectorEvent = "mismatch_excluded" | "writes_rejected" | "writes_allowed" | "skipped_no_model" | "reembed_runs" | "reembedded_pages";
+export type VectorEvent = "mismatch_excluded" | "writes_rejected" | "writes_allowed" | "skipped_no_model" | "reembed_runs" | "reembedded_pages" | "write_sync_failed";
 export function noteVectorEvent(kind: VectorEvent, n = 1): void {
   vectors[kind] += n;
 }

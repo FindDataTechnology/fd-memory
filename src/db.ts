@@ -2113,7 +2113,12 @@ export class RootDb {
   // Companion store like FTS: derived, droppable, never part of the markdown
   // truth. Written with distill pages, deleted with them (forget/drop).
 
-  private pageVectorCache = new Map<string, { at: number; rows: Array<{ page_rel: string; vector: Float32Array }> }>();
+  private pageVectorCache = new Map<string, {
+    at: number;
+    model: string;
+    match: (pageRel: string) => boolean;
+    rows: Array<{ page_rel: string; vector: Float32Array }>;
+  }>();
 
   setPageVector(pageRel: string, model: string, vector: Float32Array): void {
     if (!model || !String(model).trim()) {
@@ -2125,7 +2130,15 @@ export class RootDb {
       `INSERT INTO page_vectors (page_rel, model, dim, vector) VALUES (?,?,?,?)
        ON CONFLICT(root_key, page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector`,
     ).run(pageRel, model, vector.length, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
-    this.pageVectorCache.clear();
+    // Patch live caches in place instead of clearing them: after a note write
+    // (incremental embedding) a full clear would force the next /digest to pay
+    // the ~7s synchronous notes scan again.
+    for (const entry of this.pageVectorCache.values()) {
+      if (entry.model !== model || !entry.match(pageRel)) continue;
+      const idx = entry.rows.findIndex((r) => r.page_rel === pageRel);
+      const row = { page_rel: pageRel, vector };
+      if (idx >= 0) entry.rows[idx] = row; else entry.rows.push(row);
+    }
   }
 
   // The model most vectors already live under — the space a new write must
@@ -2187,14 +2200,14 @@ export class RootDb {
     cacheKey: string,
     filterSql: string,
     filterParams: string[],
+    match: (pageRel: string) => boolean,
   ): Array<{ page_rel: string; vector: Float32Array }> {
     const now = Date.now();
     const hit = this.pageVectorCache.get(cacheKey);
     // 5-minute in-process TTL: loading 1012 note vectors (4096-dim) through
     // pg-sync takes ~7s cold, which used to be paid every 30s of idle time.
-    // Writes through this RootDb clear the cache immediately; page vectors
-    // are derived data refreshed out-of-band (reembed), so a bounded stale
-    // window is fine here.
+    // Writes/deletes through this RootDb patch these rows in place; a bounded
+    // TTL still covers cross-process writers (distiller/reembed CLI).
     if (hit && now - hit.at < 300_000) return hit.rows;
     const batchSize = 256;
     const sql = `SELECT page_rel, vector, dim FROM page_vectors WHERE model=?${filterSql ? ` AND (${filterSql})` : ""} ORDER BY page_rel LIMIT ? OFFSET ?`;
@@ -2211,10 +2224,10 @@ export class RootDb {
       for (let i = 0; i < r.dim; i++) out[i] = view.getFloat32(i * 4, true);
       return { page_rel: r.page_rel, vector: out };
     });
-    this.pageVectorCache.set(cacheKey, { at: Date.now(), rows: decoded });
+    this.pageVectorCache.set(cacheKey, { at: Date.now(), model, match, rows: decoded });
     // Bound the cache: a 4096-dim model is ~16KB per vector, so a full scan is
-    // tens of MB. Keep at most three projections (all / L2 dirs / notes dirs).
-    while (this.pageVectorCache.size > 3) {
+    // tens of MB. Keep at most five projections (all / pages / dirs variants).
+    while (this.pageVectorCache.size > 5) {
       const oldest = [...this.pageVectorCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
       if (!oldest) break;
       this.pageVectorCache.delete(oldest[0]);
@@ -2228,7 +2241,7 @@ export class RootDb {
     // cache so repeated queries don't re-read/re-decode the same PG rows; any
     // write through this RootDb invalidates it, and a 5-minute TTL bounds
     // cross-process staleness (e.g. a distiller writing in another process).
-    return this.readPageVectors(model, `all:${model}`, "", []);
+    return this.readPageVectors(model, `all:${model}`, "", [], () => true);
   }
 
   /**
@@ -2239,15 +2252,23 @@ export class RootDb {
    * all of them synchronously through pg-sync cost ~7.5s per /digest call).
    */
   pageVectorsForPageDirs(model: string, dirs: string[], projects?: string[] | null): Array<{ page_rel: string; vector: Float32Array }> {
-    const f = RootDb.pageDirFilter(dirs, projects);
+    // Cache one projection per model+dirs regardless of project filter, then
+    // filter in memory: /digest reads a project subset while the startup
+    // warmer reads all projects — both must share the same decoded rows.
+    const f = RootDb.pageDirFilter(dirs, null);
     if (!f.sql) return [];
-    const key = `dirs:${model}|${dirs.slice().sort().join(",")}|${(projects ?? []).slice().sort().join(",")}`;
-    return this.readPageVectors(model, key, f.sql, f.params);
+    const sortedDirs = dirs.slice().sort();
+    const key = `dirs:${model}|${sortedDirs.join(",")}`;
+    const match = (rel: string): boolean => sortedDirs.some((d) => rel.includes(`/${d}/`));
+    const rows = this.readPageVectors(model, key, f.sql, f.params, match);
+    if (!projects || !projects.length) return rows;
+    const pats = projects.map((p) => `${p}/`);
+    return rows.filter((r) => pats.some((prefix) => r.page_rel.startsWith(prefix)) && match(r.page_rel));
   }
 
   /** Wiki page vectors only — excludes `code:<repo>@<sym>` symbol rows. */
   pageVectorsOnly(model: string): Array<{ page_rel: string; vector: Float32Array }> {
-    return this.readPageVectors(model, `pages:${model}`, "page_rel NOT LIKE 'code:%'", []);
+    return this.readPageVectors(model, `pages:${model}`, "page_rel NOT LIKE 'code:%'", [], (rel) => !rel.startsWith("code:"));
   }
 
   /** Cheap existence check (never selects the vector column) for the same filter. */
@@ -2272,6 +2293,14 @@ export class RootDb {
 
   dropPageVector(pageRel: string): void {
     this.db.prepare("DELETE FROM page_vectors WHERE page_rel=?").run(pageRel);
+    for (const entry of this.pageVectorCache.values()) {
+      if (!entry.match(pageRel)) continue;
+      entry.rows = entry.rows.filter((r) => r.page_rel !== pageRel);
+    }
+  }
+
+  /** Drop decoded caches (tests / explicit model switch); normal writes patch them in place. */
+  clearPageVectorCache(): void {
     this.pageVectorCache.clear();
   }
 

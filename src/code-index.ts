@@ -126,7 +126,12 @@ function countVectorsLike(root: StoreRoot, pattern: string): number {
 /** Delete this repo's code vectors only; other repos' code vectors and page vectors are untouched. */
 function deleteCodeVectors(root: StoreRoot, pattern: string): number {
   const before = countVectorsLike(root, pattern);
-  if (before > 0) root.db.db.prepare("DELETE FROM page_vectors WHERE page_rel LIKE ? ESCAPE '\\'").run(pattern);
+  if (before > 0) {
+    root.db.db.prepare("DELETE FROM page_vectors WHERE page_rel LIKE ? ESCAPE '\\'").run(pattern);
+    // Bulk delete bypasses dropPageVector; drop decoded vector caches so a
+    // cached model-A projection cannot outlive its deleted rows.
+    root.db.clearPageVectorCache();
+  }
   return before;
 }
 

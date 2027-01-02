@@ -508,3 +508,79 @@ bindings:
       domain_verification record in frontmatter on pass or record mode, and fail closed on malformed or
       unknown domains. Exercised against real Service/StoreRoot/TokenStore in src/test/domain-write-gate.test.ts
       (7/7 pass).
+
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-recipe-matrix
+    scenario: A4
+    tests:
+      - "src/test/domain-eval.test.ts::domain-eval semantic face embeds the corpus into page_vectors and scores a pure-vector profile"
+      - "src/test/eval-matrix.test.ts::eval-matrix folds domain semantic retrieval and finance recompute reports"
+    evidenceMode: real
+    note: >-
+      2027-01-02 (v20) 五域语义评测：src/domain-eval.ts 支持 semantic_cases 与 --semantic/--semantic-out。
+      测试用真实 StoreRoot + PG、进程内确定性 embedding double 把快照页面 title+1200 字写入 page_vectors，
+      以 mechanisms=["vector"] 克隆剖面跑纯向量召回并产出 memory-domain-eval-semantic-report/1；eval-matrix
+      把它与 finance recompute 报告折入同一覆盖视图。live Qwen3-Embedding-8B 4096 维结果已提交
+      bench/domain-eval-semantic-report.json：15 题 hit@1=0.533、hit@5=0.867、MRR=0.656、recall@5=0.867
+      （finance 1.0/1.0，legal 0.333/1.0，erp 0.333/0.667，content 0.333/0.667，research 0.667/1.0），
+      与关键词面 15/15 分开报告，不冒充语义质量。测试文件 src/test/domain-eval.test.ts + eval-matrix.test.ts
+      全绿（PR #13 合并前全量 819/819 通过）。
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory
+    scenario: A3
+    tests:
+      - "src/test/finance-recompute.test.ts::finance recompute benchmark: correct claims pass, wrong/timepoint/insufficient cases reject with named findings"
+      - "src/test/finance-recompute.test.ts::finance recompute benchmark catches a wrong oracle (no silent all-pass)"
+      - "src/test/eval-matrix.test.ts::eval-matrix folds domain semantic retrieval and finance recompute reports"
+    evidenceMode: real
+    note: >-
+      2027-01-02 (v20) 金融时点复算评测：src/finance-recompute-eval.ts 纯函数 evaluateFinanceRecompute（无 LLM）
+      对 bench/finance-recompute.json 的 12 个用例（正确断言、错算/百分比、单位/期间/口径、as_of 过期
+      stale_fact、缺失 insufficient_evidence、除零）复算并产出 finance-recompute-report/1；scripts/finance-recompute.mjs
+      生成 bench/finance-recompute-report.json 实测 12/12，verdict_accuracy/correct_claim_pass_rate/
+      wrong_claim_reject_rate/timepoint_guard_rate/finding_recall 均为 1。反向测试用错误 oracle 证明不会被
+      静默放过；eval-matrix 将 finance_recompute 段与 domain_semantic_retrieval 段折入 7 域覆盖（gaps=[]）。
+      测试 src/test/finance-recompute.test.ts 2/2 + eval-matrix.test.ts 通过。
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-digest-read-nonblocking
+    scenario: A3
+    tests:
+      - "src/test/digest-lane.test.ts::/digest L1: backfilled note page_vectors recall a note with no keyword overlap (one embed call)"
+      - "src/test/vectors.test.ts::pageVectorsForPageDirs / pageVectorsOnly scope the scan away from code symbol vectors"
+      - "src/test/reembed-loss.test.ts::reembed covers note and reference pages — not only fact/experience — and leaves code vectors alone"
+    evidenceMode: real
+    note: >-
+      2027-01-02 v20 向量读路径：RootDb.pageVectorsForPageDirs 只加载 notes 或 facts+experiences 目录投影（不扫 code:*
+      符号向量），project 过滤在内存完成并共用同一 dirs 投影缓存（TTL 300s）；/digest L1 对回填 note 向量做语义召回且
+      L2/L1 共享一次查询 embedding（测试断言 one embed call）。live <live-root> 回填后 1012/1012 notes 有
+      Qwen3-Embedding-8B 4096 维向量（note_missing=0），/digest?q=embedding 实测 rung=vector items=0 notes=5 note_vec=5；
+      缓存命中 2.9s，cold notes 扫描 7.2s；reembed-loss 证明 note/reference 覆盖且不动 code 符号向量。
+  - blueprint: memory-knowledge-fabric
+    story: us-mkf-digest-read-nonblocking
+    scenario: A4
+    tests:
+      - "src/test/reembed-loss.test.ts::write path: new note/reference from /pages/write and person /pages become page vectors without a backfill"
+      - "src/test/reembed-loss.test.ts::a failed write-path embed leaves no vector, then the reconciler fills the missing note"
+      - "src/test/reembed-loss.test.ts::/admin/reembed async job: per-batch committed, pollable by job_id, a resume fills only what is missing"
+      - "src/test/reembed-loss.test.ts::page vector cache: project filtering shares one dirs projection and writes patch it in place"
+      - "src/test/reembed-loss.test.ts::vector maintenance scope: only opened roots and the allowlist by default, never every owner dir"
+    evidenceMode: real
+    note: >-
+      2027-01-02 v21 写路径与运维化：HTTP /pages/write、POST /pages（person 写入面）、/pages/mutate 修正笔记在落页成功后经
+      Service.queuePageVectorSync 后台调用 embedPageVectorsByPath 增量嵌入 note/reference（不阻塞响应、不改响应码）；
+      embed 失败计入 metrics.vectors.write_sync_failed 且不写错误向量/不删旧向量，Service.startVectorSyncLoop 启动后按
+      FD_MEMORY_VECTOR_SYNC_INITIAL_MS（默认 20s）与 FD_MEMORY_VECTOR_SYNC_INTERVAL_MS（默认 5min）扫描 vectorScopeRoots
+      （仅本进程已打开的 root + FD_MEMORY_VECTOR_SYNC_ROOTS 显式白名单；FD_MEMORY_VECTOR_SYNC_RECENT_DAYS>0 才按 wiki lane mtime
+      追加最近活跃 owner root，默认 0 关闭，绝不默认遍历 owners/ 全部历史/测试 root），每 tick 每 root 最多
+      FD_MEMORY_VECTOR_SYNC_BATCH（默认 8）条缺失页批量补偿；仍有超额缺页且本 tick 有进展时按
+      FD_MEMORY_VECTOR_SYNC_FOLLOWUP_MS（默认 10s）短期续跑（embed 车道未配置时 no-op）。POST /admin/reembed
+      保持同步 all-or-nothing；{async:true, onlyMissing:true, batchSize, maxPages} 返回 202 job_id，后台 perBatchCommit+
+      splitOnFailure 可恢复，POST {job_id} 轮询 done/failed+result；同 root 运行中任务去重。RootDb dirs 缓存按
+      model+dirs 键共用并内存过滤 projects，setPageVector/dropPageVector 原位补丁不再整表清空，code-index 批量 DELETE code 向量后 clearPageVectorCache
+      （修复 model-A 缓存残留）；Service 启动
+      FD_MEMORY_VECTOR_WARM_MS（默认 15s）预热主导模型 notes 与 facts+experiences 投影（同样受 scope 约束）。5 条新增测试均使用真实
+      Service/StoreRoot/PG（scope 测试无需假车道）与本地假 embed 车道（reembed-loss.test.ts 共 10 条）。live <live-root> 实测：
+      重启仅 [vector-warm] <live-root> 且 legacy root 不再被 reconcile，missing=0（1026/1026 notes）；POST /pages/write 写 probe
+      note 后台落 Qwen3-Embedding-8B 4096 维向量，POST /forget confirm 后 page_vectors 与 pages 均为 0；POST /admin/reembed
+      {async:true,onlyMissing:true} 返回 202 job_id→done（skipped=1026, reembedded=0）；/digest 实测 rung=vector note_vec=4
+      （主机高负载时 query embed 可能超过 15s deadline 回退 keyword，属自适应 deadline 的既定降级）。

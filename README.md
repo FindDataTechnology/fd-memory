@@ -47,6 +47,14 @@ fd-memory converges these into one service, making memory an **in-case layer** (
 - **Embed pressure management**: serialization gate + single-flight coalescing, proxy cooldown backoff (2→4→8 min), near-sighted cold-start observation window
 - **Summary budget discipline**: 1500 tokens retained per item; handoff notification segments truncated line-by-line; L2/L1 line-level gists; title caps and dedup
 
+### Evaluation and vector maintenance
+
+- **Page vectors follow writes**: a note/reference written through `POST /pages/write`, `POST /pages` or the mutate correction note is embedded in the background (`embedPageVectorsByPath`), never blocking the write response. A missed embed (sidecar down/crash) is healed by the bounded reconciler (`FD_MEMORY_VECTOR_SYNC_INTERVAL_MS`, default 5 min; `FD_MEMORY_VECTOR_SYNC_BATCH`, default 8 pages per root per tick, with a short follow-up when a backlog exceeds one batch), and the dominant vector cache is warmed on startup (`FD_MEMORY_VECTOR_WARM_MS`, default 15 s). Writes patch the in-process vector cache in place — they no longer clear it, so a fresh note never turns the next `/digest` into a cold scan.
+- **Maintenance scope is explicit, not every owner directory**: warm and reconcile only touch roots this process has opened plus the `FD_MEMORY_VECTOR_SYNC_ROOTS` allowlist; `FD_MEMORY_VECTOR_SYNC_RECENT_DAYS` is an opt-in (default `0`/off) to also include owner roots whose wiki lanes changed within N days. A shared data dir can hold many legacy/test roots with thousands of unembedded pages — scanning all of `owners/` would flood the embed lane and stall the event loop. Set the allowlist to warm an active root before its first request; roots opened later by traffic are picked up automatically.
+- **`yongyi reembed --root <rootKey> [--max-pages N] [--batch N] [--resume]`** backfills/replaces `page_vectors` for `fact`/`experience`/`note`/`reference` pages (`code:*` symbol vectors untouched; old vectors are never deleted). `--resume` skips pages that already have a vector, commits each batch and skips a failed batch for a later retry.
+- **`POST /admin/reembed`** keeps the original synchronous all-or-nothing contract. Add `{ "async": true, "onlyMissing": true, "batchSize": 8, "maxPages": 5000 }` for a resumable background job: it returns `202 {job_id, status:"running"}`; poll with `POST /admin/reembed {"job_id":"..."}` for `status` (`running|done|failed`) and `result`. One running job per root is enforced.
+- **Five-domain memory evals**: `yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.json` (keyword/profile face) and `--semantic --semantic-out bench/domain-eval-semantic-report.json` (pure vector face, separate report); `node scripts/finance-recompute.mjs` (point-in-time finance recompute, no LLM); `yongyi eval-matrix` folds LongMemEval QA, domain keyword/semantic, finance recompute and code retrieval into `bench/memory-eval-matrix.json`. Committed reports: `bench/domain-eval-semantic-report.json` (15 questions, hit@1=0.533, hit@5=0.867, MRR=0.656) and `bench/finance-recompute-report.json` (12/12, all rates 1).
+
 ### Service and deployment shape
 
 - **Single-process Node**: zero external dependencies (built-in SQLite + FTS5), `yongyi serve`
@@ -356,6 +364,13 @@ All environment variables are optional (default: lazy start, zero distillation).
 | `FD_MEMORY_SEMANTIC_URL` | *empty* | Base URL of an Anthropic-compatible `/v1/messages` endpoint — with a key it enables `memory_query semantic=true` (paraphrase-tolerant recall) |
 | `FD_MEMORY_SEMANTIC_KEY` | *empty* | API key for the semantic endpoint; both URL and KEY must be set or `semantic=true` answers `semantic_unavailable` |
 | `FD_MEMORY_SEMANTIC_MODEL` | `deepseek-flash` | Model id requested from the semantic endpoint |
+| `FD_MEMORY_VECTOR_WARM_MS` | `15000` | Service startup delay before warming the dominant page-vector cache (`0` = immediate, empty = disable) |
+| `FD_MEMORY_VECTOR_SYNC_INTERVAL_MS` | `300000` | Missing-vector reconciler period (needs embed sidecar configured) |
+| `FD_MEMORY_VECTOR_SYNC_INITIAL_MS` | `20000` | First reconciler pass after startup (empty = skip the immediate pass) |
+| `FD_MEMORY_VECTOR_SYNC_BATCH` | `8` | Max missing pages embedded per root per reconciler tick (1–64) |
+| `FD_MEMORY_VECTOR_SYNC_FOLLOWUP_MS` | `10000` | Short follow-up delay when a tick made progress but a root still has more missing pages than one batch |
+| `FD_MEMORY_VECTOR_SYNC_ROOTS` | *empty* | Comma-separated root keys included in startup warm and reconciler scope before their first request (together with roots opened by traffic) |
+| `FD_MEMORY_VECTOR_SYNC_RECENT_DAYS` | `0` | Opt-in: also include owner roots with a wiki lane touched within N days (`0` = off; do not enable on shared dirs with legacy/test roots) |
 | `FD_MEMORY_DISTILLER_URL` / `DISTILLER_SHARED_TOKEN` | *empty* | Embed sidecar used by the `vector` mechanism (`/embed`); the `vector` face also honours the existing `FD_MEMORY_EMBED` kill switch, and answers `vector_unavailable` when unconfigured |
 
 Common starts:
