@@ -1,6 +1,6 @@
 {
   "schema": "memory-eval-matrix/1",
-  "generated_at": "2027-01-02T07:13:59.550Z",
+  "generated_at": "2027-01-02T08:44:30.410Z",
   "long_memory_qa": {
     "file": "bench/longmemeval-s-qa-k10-report.json",
     "sha256": "a536478e4491f355c7e8bb503486728f75f8630a4d71e7a9ca99e735eb8a4729",
@@ -143,7 +143,7 @@
   },
   "domain_retrieval": {
     "file": "bench/domain-eval-report.json",
-    "sha256": "6fa40fabcabb8fcb9e5f49c5303e9063acc9b425bce08df8c2a1f13ef36b5a7d",
+    "sha256": "b159f32e894b164cc89620bf361b7174d68b807b3be6ee45448f2a40b3e455a7",
     "k": 5,
     "retrieval_face": "profile keyword recall (recallWithProfile)",
     "aggregate": {
@@ -259,6 +259,89 @@
         "mean_used_tokens": 1075.9444444444443
       }
     ]
+  },
+  "domain_semantic_retrieval": {
+    "file": "bench/domain-eval-semantic-report.json",
+    "sha256": "196616eb781bbd6832e5ca581ed3f864133f8d9081ee74ccb058c728080c6b8d",
+    "k": 5,
+    "retrieval_face": "profile vector recall (keyword seed disabled; page_vectors cosine)",
+    "embedding_model": "Qwen/Qwen3-Embedding-8B",
+    "aggregate": {
+      "questions": 15,
+      "hit_at_1": 0.5333333333333333,
+      "hit_at_k": 0.8666666666666667,
+      "mrr": 0.6555555555555556,
+      "recall_at_k": 0.8666666666666667
+    },
+    "domains": [
+      {
+        "domain": "finance",
+        "profile": "finance-facts",
+        "pages_embedded": 6,
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1
+      },
+      {
+        "domain": "legal",
+        "profile": "legal-dossier",
+        "pages_embedded": 6,
+        "questions": 3,
+        "hit_at_1": 0.3333333333333333,
+        "hit_at_k": 1,
+        "mrr": 0.5277777777777778,
+        "recall_at_k": 1
+      },
+      {
+        "domain": "erp",
+        "profile": "erp-ops",
+        "pages_embedded": 6,
+        "questions": 3,
+        "hit_at_1": 0.3333333333333333,
+        "hit_at_k": 0.6666666666666666,
+        "mrr": 0.5,
+        "recall_at_k": 0.6666666666666666
+      },
+      {
+        "domain": "content",
+        "profile": "content-preference",
+        "pages_embedded": 7,
+        "questions": 3,
+        "hit_at_1": 0.3333333333333333,
+        "hit_at_k": 0.6666666666666666,
+        "mrr": 0.5,
+        "recall_at_k": 0.6666666666666666
+      },
+      {
+        "domain": "research",
+        "profile": "research-snapshot",
+        "pages_embedded": 4,
+        "questions": 3,
+        "hit_at_1": 0.6666666666666666,
+        "hit_at_k": 1,
+        "mrr": 0.75,
+        "recall_at_k": 1
+      }
+    ]
+  },
+  "finance_recompute": {
+    "file": "bench/finance-recompute-report.json",
+    "sha256": "8b11349c253a93b82da5a0ff106e6c0f8b49af3c5f9ae2056d879a7ae11e4ba9",
+    "summary": {
+      "total": 12,
+      "passed": 12,
+      "failed": 0,
+      "verdict_accuracy": 1,
+      "correct_claims": 4,
+      "correct_claim_pass_rate": 1,
+      "wrong_claims": 6,
+      "wrong_claim_reject_rate": 1,
+      "timepoint_cases": 1,
+      "timepoint_guard_rate": 1,
+      "finding_recall": 1
+    }
   },
   "coverage": [
     {

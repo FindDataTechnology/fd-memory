@@ -18,6 +18,8 @@ import { parseObserveEvent, landObserveEvent, observeRateGuard, observeRateKey, 
 import { handlePortal } from "./portal-server.js";
 import { buildTools, writeNotePage } from "./mcp.js";
 import { DistillScheduler, hybridCandidatesDetailed, sidecarEmbed } from "./distill-scheduler.js";
+import { reembedRootPages } from "./page-reembed.js";
+import { vectorSeedCandidates } from "./profile-recall.js";
 import { startEmbedKeepwarm } from "./keepwarm.js";
 import { startStallWatchdog, type StallWatchdog } from "./stall-watchdog.js";
 import { serializeEmbed, embedLaneCoolingDown, noteEmbedOutcome } from "./embed-gate.js";
@@ -1069,12 +1071,28 @@ export class Service {
           clearTimeout(timer);
         }
       };
+      // One query embedding per request: the L2 vector lane and the L1 note
+      // vector lane embed the same query; share the promise so a root that
+      // runs both still makes a single sidecar call.
+      let queryEmbed: Promise<{ vectors: number[][]; model: string; tokens: number }> | null = null;
+      let embedCalled = false;
+      const embedOnce = (texts: string[]): Promise<{ vectors: number[][]; model: string; tokens: number }> => {
+        if (texts.length === 1 && texts[0] === q) {
+          if (!queryEmbed) {
+            embedCalled = true;
+            queryEmbed = embed(texts);
+          }
+          return queryEmbed;
+        }
+        embedCalled = true;
+        return embed(texts);
+      };
       // R6 (distill-output-contract): report what the top-k hid. The injection
       // face already does this (`beyond_budget`, below); the digest face used to
       // answer "8 items" with no way to tell 8-of-8 from 8-of-200. Counted before
       // the structured filter, because the filter narrows what is RENDERED, not
       // what the recall lane matched.
-      const candRes = await hybridCandidatesDetailed({ root: dRoot, project: primary, projects: recallProjects, queryFor: q, k, embed });
+      const candRes = await hybridCandidatesDetailed({ root: dRoot, project: primary, projects: recallProjects, queryFor: q, k, embed: embedOnce });
       const candidates = candRes.candidates;
       const candidatesOmitted = candRes.omitted;
       // Structured filter (add-agent-memory-foundation): ONE indexed SQL pass
@@ -1163,8 +1181,30 @@ export class Service {
       // Query-relevant notes ride FIRST (the "remember it, find it" lane that
       // doesn't wait for distillation latency), then recency fills the rest.
       // Empty/no-match query → pure recency, byte-identical to before.
-      const matched = q.trim() ? readProjects.flatMap((p) => dRoot.db.queryNotes(p, q, 3)) : [];
-      const matchedPaths = new Set(matched.map((p) => p.path));      // Reference lane (add-unified-memory-and-outputs): thin index entries
+      const ftsMatched = q.trim() ? readProjects.flatMap((p) => dRoot.db.queryNotes(p, q, 3)) : [];
+      const matchedPaths = new Set(ftsMatched.map((p) => p.path));
+      // L1 semantic note recall: page_vectors backfilled for notes by
+      // /admin/reembed (or `yongyi reembed`) feed the same embedding lane.
+      // FTS matches stay first; vector-only matches append. Additive only —
+      // failure keeps keyword + recency recall intact.
+      let semanticMatched: Array<{ path: string; title: string; body: string; updated_at: string }> = [];
+      if (q.trim() && dRoot.db.hasPageVectorsForPageDirs(["notes"], readProjects)) {
+        try {
+          const vec = await vectorSeedCandidates(dRoot, q, { embed: embedOnce, maxSeeds: 8, projects: readProjects, dirs: ["notes"] });
+          semanticMatched = vec.rows.map((r) => ({
+            path: String(r.path), title: String(r.title), body: String(r.body), updated_at: String(r.updated_at),
+          }));
+        } catch (e) {
+          console.warn(`[digest] note vector recall failed: ${(e as Error)?.message ?? e}`);
+        }
+      }
+      const matched = [...ftsMatched];
+      for (const sm of semanticMatched) {
+        if (matchedPaths.has(sm.path)) continue;
+        matchedPaths.add(sm.path);
+        matched.push({ ...sm, score: 0 });
+      }
+      // Reference lane (add-unified-memory-and-outputs): thin index entries
       // for library/output artifacts render as citation-by-name lines (「见
       // 资料库《title》— summary」) — never the body. Caps mirror the notes
       // segment; canonical rides first under budget pressure (renderer keeps
@@ -1268,9 +1308,9 @@ export class Service {
       // degradation — counting it as "keyword" would make an idle/empty call
       // look like a vector-lane incident in the very metric operators gate on.
       const logRoot = scope.kind === "platform" || scope.kind === "runner" ? rootKeyParam : namespaceParts(scope.namespace).rootKey;
-      const rung = !q.trim() ? "empty" : modelNote ? "keyword" : "vector";
+      const rung = !q.trim() ? "empty" : modelNote ? "keyword" : embedCalled ? "vector" : "keyword";
       noteDigestRung(rung);
-      console.log(`[digest] ${logRoot}:${readProjects.join("+")} rung=${rung} items=${rendered - renderedNotes} notes=${renderedNotes} ms=${Date.now() - t0}${modelNote ? ` note="${modelNote.slice(0, 120)}"` : ""}`);
+      console.log(`[digest] ${logRoot}:${readProjects.join("+")} rung=${rung} items=${rendered - renderedNotes} notes=${renderedNotes} note_vec=${semanticMatched.length} ms=${Date.now() - t0}${modelNote ? ` note="${modelNote.slice(0, 120)}"` : ""}`);
       res.writeHead(200, { "content-type": "application/json" });
       return void res.end(JSON.stringify({
         project: primary,
@@ -2891,73 +2931,12 @@ export class Service {
         return void res.end(JSON.stringify({ error: "service_token_required" }));
       }
       const root = this.rootForKey(rootKey);
-      const max = Math.max(1, Number(process.env.FD_MEMORY_REEMBED_MAX_PAGES ?? 2000));
-      const total = (root.db.db.prepare(
-        "SELECT COUNT(*) AS n FROM pages WHERE type IN ('fact','experience')",
-      ).get() as { n: number }).n;
-      const rows = root.db.db.prepare(
-        "SELECT path, title, body FROM pages WHERE type IN ('fact','experience') ORDER BY updated_at DESC LIMIT ?",
-      ).all(max) as Array<{ path: string; title: string; body: string }>;
-      // Cap is honest: a run that cannot cover every page refuses outright —
-      // the old shape rebuilt the first `max` and DELETEd the rest, so pages
-      // past the cap lost their vectors permanently.
-      if (total > rows.length) {
-        noteVectorEvent("reembed_runs");
-        res.writeHead(413, { "content-type": "application/json" });
-        return void res.end(JSON.stringify({ rootKey, error: "page_cap_exceeded", pages: total, cap: max, reembedded: 0, failed: 0, committed: false }));
-      }
-      // Compute-then-commit (2026-10-28 production lesson): an upstream 502
-      // once left the root with ZERO vectors. Any failure aborts BEFORE the
-      // store is touched; pages whose batch never succeeded keep their old
-      // (possibly off-model) vector.
-      let model = "";
-      const built: Array<{ path: string; vector: Float32Array }> = [];
-      let failed = 0;
-      const BATCH = 16;
-      for (let i = 0; i < rows.length; i += BATCH) {
-        const batch = rows.slice(i, i + BATCH);
-        const texts = batch.map((r) => `${r.title}\n${String(r.body ?? "").replace(/\s+/g, " ").slice(0, 800)}`);
-        try {
-          const out = await sidecarEmbed(process.env, texts, fetch);
-          if (!out.model) throw new Error("embed returned no model");
-          model = out.model;
-          for (let j = 0; j < batch.length; j++) {
-            const vec = out.vectors[j];
-            built.push({ path: batch[j].path, vector: new Float32Array(vec) });
-          }
-        } catch (e) {
-          failed = rows.length - built.length;
-          noteVectorEvent("reembed_runs");
-          console.warn(`[reembed] ${rootKey}: embed failed at batch ${i / BATCH} (${(e as Error)?.message ?? e}) — old vectors KEPT, nothing written`);
-          res.writeHead(502, { "content-type": "application/json" });
-          return void res.end(JSON.stringify({ rootKey, model: "", reembedded: 0, failed, cap: max, committed: false, note: "embed failed mid-run; existing vectors kept" }));
-        }
-      }
-      if (!built.length) {
-        noteVectorEvent("reembed_runs");
-        res.writeHead(200, { "content-type": "application/json" });
-        return void res.end(JSON.stringify({ rootKey, model: "", reembedded: 0, failed, cap: max, committed: false, note: "nothing embeddable; existing vectors kept" }));
-      }
-      // Replace in one transaction: every path built above is overwritten by
-      // its new vector, and only those — no DELETE, so a page this run could
-      // not rebuild keeps the vector it had.
-      root.db.db.exec("BEGIN");
-      let reembedded = 0;
-      try {
-        for (const b of built) {
-          const guarded = root.db.setPageVectorGuarded(b.path, model, b.vector, { policy: "allow" });
-          if (guarded.written) reembedded += 1; else failed += 1;
-        }
-        root.db.db.exec("COMMIT");
-      } catch (e) {
-        root.db.db.exec("ROLLBACK");
-        throw e;
-      }
-      noteVectorEvent("reembed_runs");
-      noteVectorEvent("reembedded_pages", reembedded);
-      console.log(`[reembed] ${rootKey}: model=${model || "?"} reembedded=${reembedded} failed=${failed} (cap=${max}, committed=${reembedded > 0})`);
-      res.writeHead(200, { "content-type": "application/json" });
-      return void res.end(JSON.stringify({ rootKey, model, reembedded, failed, cap: max, committed: reembedded > 0 }));
+      // The shared implementation covers every recallable page type
+      // (fact / experience / note / reference) and is also exposed as
+      // `yongyi reembed --root <rootKey>`. See src/page-reembed.ts.
+      const out = await reembedRootPages(root, { rootKey });
+      res.writeHead(out.status, { "content-type": "application/json" });
+      return void res.end(JSON.stringify(out.body));
     }
 
     // Memory report for one root: the grants that reach into it (with their

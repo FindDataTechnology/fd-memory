@@ -12,9 +12,10 @@ import { runConnect, runDisconnect, runHook, runObserveReplay } from "./connect/
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { validateMemoryProfile } from "./memory-profile.js";
 import { indexCodeRepo, CodeVectorModelConflictError } from "./code-index.js";
+import { reembedRootPages } from "./page-reembed.js";
 import { evaluateCodeRecall, loadCodeEvalDataset } from "./code-eval.js";
 import { profileEmbedFromEnv } from "./profile-recall.js";
-import { aggregateDomainReport, evaluateDomain, loadDomainEvalDataset } from "./domain-eval.js";
+import { aggregateDomainReport, aggregateDomainSemanticReport, evaluateDomain, loadDomainEvalDataset } from "./domain-eval.js";
 import { loadEvalMatrix } from "./eval-matrix.js";
 import { createHash } from "node:crypto";
 import { join } from "node:path";
@@ -53,9 +54,10 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi memory-profile list --root <rootKey>             list declared domain memory profiles
   yongyi memory-profile validate <file>                   validate a domain memory recipe file (memory-profile/1)
   yongyi memory-profile declare <file> --root <rootKey>   declare (or replace) a profile from a recipe file
+  yongyi reembed --root <rootKey> [--max-pages N] [--batch N] [--resume]   re-embed page_vectors (fact/experience/note/reference); --resume skips pages with a vector and commits per batch
   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]   index a repository's symbol graph (code-repo profiles)
   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--graph-ranking ego|ppr|legacy] [--graph-weight W] [--as-of ISO] [--out report.json]   code retrieval ablation
-  yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json]   four-domain recipe recall eval
+  yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json] [--semantic --semantic-out report.json]   five-domain recipe recall (+ semantic vector face) eval
   yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--domain-qa FILE] [--code FILE] [--out report.json]   normalize report families into one coverage matrix
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
@@ -284,6 +286,34 @@ if (cmd === "serve") {
     console.error("memory-profile subcommand: list|validate|declare");
     process.exit(2);
   }
+} else if (cmd === "reembed") {
+  // Page-level page_vectors backfill / rebuild (same implementation as
+  // POST /admin/reembed). Keeps old vectors on failure; refuses over the cap.
+  //   yongyi reembed --root <rootKey> [--max-pages N]
+  const rootKey = argValue("--root");
+  if (!rootKey) { console.error("usage: yongyi reembed --root <rootKey> [--max-pages N] [--batch N] [--resume]"); process.exit(2); }
+  if (process.env.FD_MEMORY_EMBED === "off" || !process.env.FD_MEMORY_DISTILLER_URL) {
+    console.error("reembed needs FD_MEMORY_DISTILLER_URL (+ DISTILLER_SHARED_TOKEN) and FD_MEMORY_EMBED not off");
+    process.exit(2);
+  }
+  const maxArg = argValue("--max-pages");
+  const batchArg = argValue("--batch");
+  const resume = process.argv.includes("--resume");
+  const onlyMissing = resume || process.argv.includes("--only-missing");
+  const root = new StoreRoot(dataDir(), rootKey);
+  const out = await reembedRootPages(root, {
+    rootKey,
+    ...(maxArg !== undefined ? { maxPages: Number(maxArg) } : {}),
+    ...(batchArg !== undefined ? { batchSize: Number(batchArg) } : {}),
+    ...(onlyMissing ? { onlyMissing: true } : {}),
+    ...(resume ? { perBatchCommit: true } : {}),
+    // Resume mode skips a failing batch and moves on (a later --resume retries
+    // the missing pages); non-resume CLI runs split a failed batch in half.
+    splitOnFailure: !resume,
+    log: { warn: (m: string) => console.error(m), info: (m: string) => console.error(m) },
+  });
+  console.log(JSON.stringify(out.body, null, 1));
+  process.exit(out.status === 200 && (!resume || out.body.failed === 0) ? 0 : 1);
 } else if (cmd === "code-index") {
   // Code symbol graph index (us-mkf-code-memory): us-mkf-code-memory.
   //   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]
@@ -364,14 +394,27 @@ if (cmd === "serve") {
   const recipeDir = argValue("--recipe-dir") ?? join(process.cwd(), "docs", "memory-recipes");
   const dataset = loadDomainEvalDataset(file);
   const datasetSha = createHash("sha256").update(readFileSync(file)).digest("hex");
+  const semanticFlag = process.argv.includes("--semantic") || process.argv.includes("--semantic-out");
+  const embed = semanticFlag ? profileEmbedFromEnv() : null;
+  if (semanticFlag && !embed) {
+    console.error("--semantic needs an embed lane: set FD_MEMORY_DISTILLER_URL (and DISTILLER_SHARED_TOKEN) with FD_MEMORY_EMBED not off");
+    process.exit(2);
+  }
   const domains = [];
   for (const d of dataset.domains) {
     const recipe = JSON.parse(readFileSync(join(recipeDir, `${d.profile}.profile.json`), "utf8"));
-    domains.push(await evaluateDomain(datasetSha, d, recipe, { k }));
+    domains.push(await evaluateDomain(datasetSha, d, recipe, { k, ...(embed ? { embed } : {}) }));
   }
   const report = aggregateDomainReport(datasetSha, k, domains);
   const outPath = argValue("--out");
   if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
+  if (semanticFlag) {
+    const sem = aggregateDomainSemanticReport(datasetSha, k, domains);
+    if (!sem) { console.error("domain-eval: no semantic_cases in dataset — semantic report not written"); process.exit(2); }
+    const semOut = argValue("--semantic-out");
+    if (semOut) writeFileSync(semOut, JSON.stringify(sem, null, 2));
+    console.error(`domain-eval semantic: ${sem.aggregate.questions} questions, hit@1=${sem.aggregate.hit_at_1.toFixed(3)}, hit@${k}=${sem.aggregate.hit_at_k.toFixed(3)}, mrr=${sem.aggregate.mrr.toFixed(3)} (model=${sem.embedding_model})`);
+  }
   console.log(JSON.stringify(report, null, 1));
 } else if (cmd === "eval-matrix") {
   // Cross-domain evaluation matrix (`memory-eval-matrix/1`): a pure report
@@ -387,11 +430,15 @@ if (cmd === "serve") {
   const domain = argValue("--domain") ?? "bench/domain-eval-report.json";
   const domainQa = argValue("--domain-qa") ?? "bench/domain-qa-report.json";
   const code = argValue("--code") ?? "bench/code-memory-live-vector-report.json";
+  const domainSemantic = argValue("--domain-semantic") ?? "bench/domain-eval-semantic-report.json";
+  const financeRecompute = argValue("--finance-recompute") ?? "bench/finance-recompute-report.json";
   const report = loadEvalMatrix({
     longMemoryQa: existing(longmemeval) ? longmemeval : undefined,
     domainRetrieval: existing(domain) ? domain : undefined,
     domainQa: existing(domainQa) ? domainQa : undefined,
     codeRetrieval: existing(code) ? code : undefined,
+    domainSemanticRetrieval: existing(domainSemantic) ? domainSemantic : undefined,
+    financeRecompute: existing(financeRecompute) ? financeRecompute : undefined,
   });
   const outPath = argValue("--out");
   if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));

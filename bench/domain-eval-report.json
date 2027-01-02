@@ -1,6 +1,6 @@
 {
   "schema": "memory-domain-eval-report/1",
-  "dataset_sha256": "50ee0a8b1ee27c624e7b9881dae01e2bee29fb3fd6dacc91c5c615a415bdeb49",
+  "dataset_sha256": "50a7fad0cbbe776c0ecdf6de9972473adce0c3fd60adac82aeddc1518133643a",
   "k": 5,
   "retrieval_face": "profile keyword recall (recallWithProfile)",
   "domains": [
@@ -70,7 +70,90 @@
           "admitted": 1,
           "excluded": 0
         }
-      ]
+      ],
+      "semantic": {
+        "profile": "finance-facts",
+        "domain": "finance",
+        "source_instance": "investment-research-solution",
+        "pages_embedded": 6,
+        "embedding_model": "Qwen/Qwen3-Embedding-8B",
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1,
+        "cases": [
+          {
+            "query": "企业财报和宏观经济的历史长表分别能查到多少项记录？",
+            "expected_paths": [
+              "domain-eval/corpus/evidence.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 6,
+            "excluded": 0
+          },
+          {
+            "query": "如果门店缺少营业收入和成本，能不能凭印象估算一个数？",
+            "expected_paths": [
+              "domain-eval/corpus/decisions.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 6,
+            "excluded": 0
+          },
+          {
+            "query": "一份完整的商业计划文档有哪些模块，当前是否已经有真实案例验证过？",
+            "expected_paths": [
+              "domain-eval/corpus/gaps.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 6,
+            "excluded": 0
+          }
+        ]
+      }
     },
     {
       "profile": "legal-dossier",
@@ -138,7 +221,87 @@
           "admitted": 1,
           "excluded": 0
         }
-      ]
+      ],
+      "semantic": {
+        "profile": "legal-dossier",
+        "domain": "legal",
+        "source_instance": "law-workbench-solution",
+        "pages_embedded": 6,
+        "embedding_model": "Qwen/Qwen3-Embedding-8B",
+        "questions": 3,
+        "hit_at_1": 0.3333333333333333,
+        "hit_at_k": 1,
+        "mrr": 0.5277777777777778,
+        "recall_at_k": 1,
+        "cases": [
+          {
+            "query": "给客户交付的合同修改痕迹文件用什么技术方式生成，为什么不做插件？",
+            "expected_paths": [
+              "domain-eval/corpus/decisions.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 5,
+            "excluded": 1
+          },
+          {
+            "query": "自动审查结果能不能直接当作律师的正式意见，引用之前还要人看吗？",
+            "expected_paths": [
+              "domain-eval/corpus/gaps.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              4
+            ],
+            "hit_at_1": false,
+            "hit_at_k": true,
+            "mrr": 0.25,
+            "recall_at_k": 1,
+            "admitted": 5,
+            "excluded": 1
+          },
+          {
+            "query": "这个法律工作台处理一个案子时会整理哪些资料，最后交付哪几样东西？",
+            "expected_paths": [
+              "domain-eval/corpus/summary.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/summary.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/decisions.md"
+            ],
+            "ranks": [
+              3
+            ],
+            "hit_at_1": false,
+            "hit_at_k": true,
+            "mrr": 0.3333333333333333,
+            "recall_at_k": 1,
+            "admitted": 5,
+            "excluded": 1
+          }
+        ]
+      }
     },
     {
       "profile": "erp-ops",
@@ -206,7 +369,90 @@
           "admitted": 1,
           "excluded": 0
         }
-      ]
+      ],
+      "semantic": {
+        "profile": "erp-ops",
+        "domain": "erp",
+        "source_instance": "erp-solution",
+        "pages_embedded": 6,
+        "embedding_model": "Qwen/Qwen3-Embedding-8B",
+        "questions": 3,
+        "hit_at_1": 0.3333333333333333,
+        "hit_at_k": 0.6666666666666666,
+        "mrr": 0.5,
+        "recall_at_k": 0.6666666666666666,
+        "cases": [
+          {
+            "query": "这套系统如何保证订单、收钱和仓库出库能在同一套标准下核对？",
+            "expected_paths": [
+              "domain-eval/corpus/summary.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/next_steps.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              6
+            ],
+            "hit_at_1": false,
+            "hit_at_k": false,
+            "mrr": 0,
+            "recall_at_k": 0,
+            "admitted": 6,
+            "excluded": 0
+          },
+          {
+            "query": "实际跑出来的科目试算表里，借贷方发生额各是多少，最后余额是不是平的？",
+            "expected_paths": [
+              "domain-eval/corpus/evidence.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/next_steps.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 6,
+            "excluded": 0
+          },
+          {
+            "query": "税务申报和开发票的功能由这个产品自己开发吗？",
+            "expected_paths": [
+              "domain-eval/corpus/gaps.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/next_steps.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              2
+            ],
+            "hit_at_1": false,
+            "hit_at_k": true,
+            "mrr": 0.5,
+            "recall_at_k": 1,
+            "admitted": 6,
+            "excluded": 0
+          }
+        ]
+      }
     },
     {
       "profile": "content-preference",
@@ -274,7 +520,93 @@
           "admitted": 1,
           "excluded": 0
         }
-      ]
+      ],
+      "semantic": {
+        "profile": "content-preference",
+        "domain": "content",
+        "source_instance": "content-production-solution",
+        "pages_embedded": 7,
+        "embedding_model": "Qwen/Qwen3-Embedding-8B",
+        "questions": 3,
+        "hit_at_1": 0.3333333333333333,
+        "hit_at_k": 0.6666666666666666,
+        "mrr": 0.5,
+        "recall_at_k": 0.6666666666666666,
+        "cases": [
+          {
+            "query": "一条对外发布的视频从想题目到发出去，中间要经过哪些岗位和检查环节？",
+            "expected_paths": [
+              "domain-eval/corpus/summary.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/next_steps.md",
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/summary.md",
+              "domain-eval/corpus/gaps.md"
+            ],
+            "ranks": [
+              6
+            ],
+            "hit_at_1": false,
+            "hit_at_k": false,
+            "mrr": 0,
+            "recall_at_k": 0,
+            "admitted": 7,
+            "excluded": 0
+          },
+          {
+            "query": "片子审核不合格时结论怎么记录，谁有权决定通过或退回？",
+            "expected_paths": [
+              "domain-eval/corpus/decisions.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/next_steps.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              2
+            ],
+            "hit_at_1": false,
+            "hit_at_k": true,
+            "mrr": 0.5,
+            "recall_at_k": 1,
+            "admitted": 7,
+            "excluded": 0
+          },
+          {
+            "query": "写选题之前需要准备什么材料来证明这个题目值得做？",
+            "expected_paths": [
+              "domain-eval/corpus/capabilities.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/capabilities.md",
+              "domain-eval/corpus/profiles.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/next_steps.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/decisions.md",
+              "domain-eval/corpus/summary.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 7,
+            "excluded": 0
+          }
+        ]
+      }
     },
     {
       "profile": "research-snapshot",
@@ -342,7 +674,84 @@
           "admitted": 1,
           "excluded": 0
         }
-      ]
+      ],
+      "semantic": {
+        "profile": "research-snapshot",
+        "domain": "research",
+        "source_instance": "investment-research-solution",
+        "pages_embedded": 4,
+        "embedding_model": "Qwen/Qwen3-Embedding-8B",
+        "questions": 3,
+        "hit_at_1": 0.6666666666666666,
+        "hit_at_k": 1,
+        "mrr": 0.75,
+        "recall_at_k": 1,
+        "cases": [
+          {
+            "query": "这份研究报告的文档从最早版本到现在都改动过什么内容？",
+            "expected_paths": [
+              "domain-eval/corpus/revision.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/revision.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/snapshot.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 4,
+            "excluded": 0
+          },
+          {
+            "query": "目标价和买卖建议在什么条件下不能给出？",
+            "expected_paths": [
+              "domain-eval/corpus/gaps.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/revision.md",
+              "domain-eval/corpus/snapshot.md"
+            ],
+            "ranks": [
+              1
+            ],
+            "hit_at_1": true,
+            "hit_at_k": true,
+            "mrr": 1,
+            "recall_at_k": 1,
+            "admitted": 4,
+            "excluded": 0
+          },
+          {
+            "query": "当前这份投研资料包处于什么审核阶段，版本号是多少？",
+            "expected_paths": [
+              "domain-eval/corpus/snapshot.md"
+            ],
+            "returned_paths": [
+              "domain-eval/corpus/revision.md",
+              "domain-eval/corpus/evidence.md",
+              "domain-eval/corpus/gaps.md",
+              "domain-eval/corpus/snapshot.md"
+            ],
+            "ranks": [
+              4
+            ],
+            "hit_at_1": false,
+            "hit_at_k": true,
+            "mrr": 0.25,
+            "recall_at_k": 1,
+            "admitted": 4,
+            "excluded": 0
+          }
+        ]
+      }
     }
   ],
   "aggregate": {

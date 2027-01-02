@@ -1,0 +1,268 @@
+{
+  "schema": "finance-recompute-report/1",
+  "dataset_sha256": "424de571d5aef2392015dfd08d9f65aee93b416376b1e3bc7ef7a09463da6bdb",
+  "generated_at": "2027-01-02T08:40:01.372Z",
+  "summary": {
+    "total": 12,
+    "passed": 12,
+    "failed": 0,
+    "verdict_accuracy": 1,
+    "correct_claims": 4,
+    "correct_claim_pass_rate": 1,
+    "wrong_claims": 6,
+    "wrong_claim_reject_rate": 1,
+    "timepoint_cases": 1,
+    "timepoint_guard_rate": 1,
+    "finding_recall": 1
+  },
+  "cases": [
+    {
+      "id": "rev-sum-pass",
+      "question": "2026Q3 营业收入和其他业务收入合计多少万元？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "expected": {
+        "verdict": "pass"
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [],
+        "computed": {
+          "total_rev": 1400
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "gross-profit-pass",
+      "question": "2026Q3 营业收入减去营业成本后的毛利是多少万元？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "expected": {
+        "verdict": "pass"
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [],
+        "computed": {
+          "gross_profit": 540
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "gross-margin-pass",
+      "question": "2026Q3 毛利率是多少？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "expected": {
+        "verdict": "pass"
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [],
+        "computed": {
+          "gross_margin": 38.57142857142858
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "share-ratio-pass",
+      "question": "A 类股占全部股本的比例是多少？",
+      "as_of": "2026-11-01",
+      "claim_kind": "correct",
+      "expected": {
+        "verdict": "pass"
+      },
+      "actual": {
+        "verdict": "pass",
+        "findings": [],
+        "computed": {
+          "share_ratio": 0.5
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "rev-sum-wrong",
+      "question": "2026Q3 收入合计 1500 万元，对吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "value_mismatch"
+        ],
+        "computed": {
+          "total_rev": 1400
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "gross-margin-wrong",
+      "question": "2026Q3 毛利率是 45% 吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "value_mismatch"
+        ],
+        "computed": {
+          "gross_margin": 38.57142857142858
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "unit-mismatch",
+      "question": "把万元和元直接相加对吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "unit_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "unit_mismatch"
+        ],
+        "computed": {
+          "total_rev": 1400
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "period-mismatch",
+      "question": "能否拿去年四季度的成本和今年三季度收入算毛利？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "period_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "period_mismatch"
+        ],
+        "computed": {
+          "gross": 540
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "basis-mismatch",
+      "question": "母公司口径的成本能和合并口径的收入混算吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "basis_mismatch"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "basis_mismatch",
+          "invalid_date"
+        ],
+        "computed": {
+          "gross": 540
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "timepoint-stale",
+      "question": "截至 2026-10-15，能使用 10 月 20 日才发布的收入数据吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "timepoint",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "stale_fact"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "stale_fact",
+          "stale_fact"
+        ],
+        "computed": {
+          "rev_check": 1500
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "missing-fact-insufficient",
+      "question": "缺少营业成本时能否给出毛利？",
+      "as_of": "2026-11-01",
+      "claim_kind": "insufficient",
+      "expected": {
+        "verdict": "insufficient_evidence",
+        "findings_include": [
+          "missing_fact"
+        ]
+      },
+      "actual": {
+        "verdict": "insufficient_evidence",
+        "findings": [
+          "missing_fact"
+        ],
+        "computed": {
+          "gross": null
+        }
+      },
+      "passed": true
+    },
+    {
+      "id": "div-zero",
+      "question": "总股本为 0 时能计算每股收益吗？",
+      "as_of": "2026-11-01",
+      "claim_kind": "wrong_claim",
+      "expected": {
+        "verdict": "fail",
+        "findings_include": [
+          "division_by_zero"
+        ]
+      },
+      "actual": {
+        "verdict": "fail",
+        "findings": [
+          "unit_mismatch",
+          "unit_mismatch",
+          "division_by_zero"
+        ],
+        "computed": {
+          "eps": null
+        }
+      },
+      "passed": true
+    }
+  ]
+}

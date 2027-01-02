@@ -15,6 +15,7 @@ import { createServer } from "node:http";
 import { Service } from "../http.js";
 import { newPage } from "../okf.js";
 import { __resetEmbedGate } from "../embed-gate.js";
+import { reembedRootPages } from "../page-reembed.js";
 
 const dirs: string[] = [];
 afterEach(async () => {
@@ -148,5 +149,56 @@ test("a root over the cap is refused with 413 and its vectors are untouched", as
     assert.equal(d.error, "page_cap_exceeded");
     assert.equal(d.committed, false);
     assert.equal(root.db.allPageVectors("model-old").length, 40, "the tail past the cap keeps its vectors");
+  });
+});
+
+test("reembed covers note and reference pages — not only fact/experience — and leaves code vectors alone", async () => {
+  await withLane(null, {}, async ({ base, svc }) => {
+    const root = svc.rootForKey("d-probe");
+    root.writePage("default", "facts", "f0", newPage("fact", "事实 0", "正文 0", {}));
+    const notes: string[] = [];
+    for (let i = 0; i < 20; i++) notes.push(root.writePage("default", "notes", `n${i}`, newPage("note", `经验 ${i}`, `正文 ${i}`, {})));
+    const refs: string[] = [];
+    for (let i = 0; i < 2; i++) refs.push(root.writePage("default", "references", `r${i}`, newPage("reference", `资料 ${i}`, `摘录 ${i}`, {})));
+    root.writePage("default", "observations", "o0", newPage("observation", "观察 0", "原始观察", {}));
+    // A code symbol vector lives in the same companion store but is not a page.
+    root.db.setPageVector("code:demo@sym-1", "model-new", new Float32Array([0, 1]));
+    const platform = svc.tokens.mint("platform", "*").token;
+    const r = await fetch(`${base}/admin/reembed`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${platform}` },
+      body: JSON.stringify({ rootKey: "d-probe" }),
+    });
+    const d = (await r.json()) as { reembedded: number; failed: number; committed: boolean; model: string };
+    assert.equal(r.status, 200);
+    assert.equal(d.reembedded, 23, "1 fact + 20 notes + 2 references are embedded");
+    assert.equal(d.failed, 0);
+    assert.equal(d.committed, true);
+    for (const p of [...notes, ...refs]) assert.equal(root.db.getPageVector(p)?.model, "model-new", `page vector for ${p}`);
+    assert.equal(root.db.getPageVector("code:demo@sym-1")?.model, "model-new", "code symbol vector is untouched");
+    assert.equal(root.db.allPageVectors("model-new").length, 24, "23 pages + 1 code vector; observation is not embedded");
+  });
+});
+
+test("resume mode commits surviving batches, skips failed pages, and a second pass fills only the missing ones", async () => {
+  await withLane(1, {}, async ({ svc }) => {
+    const root = svc.rootForKey("d-probe");
+    for (let i = 0; i < 5; i++) root.writePage("default", "notes", `n${i}`, newPage("note", `经验 ${i}`, `正文 ${i}`, {}));
+    const env = { FD_MEMORY_DISTILLER_URL: process.env.FD_MEMORY_DISTILLER_URL ?? "", DISTILLER_SHARED_TOKEN: "t" };
+    const opts = { rootKey: "d-probe", batchSize: 2, onlyMissing: true, perBatchCommit: true, splitOnFailure: false, env, log: { warn: () => {}, info: () => {} } };
+    const first = await reembedRootPages(root, opts);
+    // batch 1 (cue 1) fails; batch 0 (2 pages) and tail batches (2 + 1 pages) commit.
+    assert.equal(first.body.committed, true);
+    assert.equal(first.body.reembedded, 3);
+    assert.equal(first.body.failed, 2);
+    assert.equal(root.db.allPageVectors("model-new").length, 3);
+    const second = await reembedRootPages(root, opts);
+    assert.equal(second.body.reembedded, 2, "second resume only embeds the 2 missing pages");
+    assert.equal(second.body.failed, 0);
+    assert.equal(second.body.skipped, 3);
+    assert.equal(root.db.allPageVectors("model-new").length, 5);
+    const third = await reembedRootPages(root, opts);
+    assert.equal(third.body.note, "nothing embeddable; existing vectors kept");
+    assert.equal(root.db.allPageVectors("model-new").length, 5);
   });
 });

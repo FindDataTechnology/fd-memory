@@ -31,6 +31,10 @@ function fixture() {
     frontmatter: { type: "fact", title: "毛利率口径", statement: "按扣除退货后口径", tier: "draft" },
     body: "口径说明\n",
   } as never);
+  // hybridRank early-returns to keyword when the project has no L2 vectors
+  // (avoids a doomed embed round-trip on empty roots); seed one so the
+  // enabled-lane assertion still exercises the embed seam.
+  root.db.setPageVector("agentA/facts/f1.md", "m-test", new Float32Array([0.1, 0.2]));
   return { data, root };
 }
 

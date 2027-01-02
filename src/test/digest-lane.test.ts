@@ -37,6 +37,9 @@ test("/digest: permission matrix, degradation, clamps, assembly", async () => {
       statement: "集群共享记忆在 owner root 的 cluster project", subject: "cluster",
       sources: [], supersedes: [],
     });
+    // A fact vector makes the L2 vector lane exist, so the no-sidecar setup
+    // still exercises the embed-failure degradation note.
+    root.db.setPageVector("cluster-42/facts/fact_d1.md", "m", new Float32Array([0.1, 0.2]));
     root.db.upsertHandoff({
       id: "ho-digest-1", project: "cluster-42", from_agent: "member-a",
       summary: "上轮巡检发现队列积压待处理", open_questions: "[]", next_steps: "[\"复核积压\"]", files_touched: "[]",
@@ -202,6 +205,9 @@ test("/digest: slow embed degrades at the internal deadline — keyword block in
   const { server, base } = await start(svc);
   try {
     const person = svc.tokens.mint("person", "u/alice").token;
+    const root = svc.rootForKey("u-alice");
+    const rel = root.writeDistillPage("default", "fact", { id: "fact_slow", engine: "e", statement: "慢车道", subject: "慢车道", details: "", sources: [], supersedes: [] });
+    root.db.setPageVector(rel, "slow", new Float32Array([0.1, 0.2]));
     const t0 = Date.now();
     const r = await fetch(base + "/digest?project=default&q=x", { headers: { authorization: `Bearer ${person}` } });
     const ms = Date.now() - t0;
@@ -686,6 +692,53 @@ test("/digest: 平台回合记账不占 L1 车道；agent 写的 note 仍然回�
     if (prev === undefined) delete process.env.FD_MEMORY_DIGEST_KEEP_TURN_PAGES;
     else process.env.FD_MEMORY_DIGEST_KEEP_TURN_PAGES = prev;
     if (server) await new Promise<void>((r) => server!.close(() => r()));
+    rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("/digest L1: backfilled note page_vectors recall a note with no keyword overlap (one embed call)", async () => {
+  __resetEmbedGate();
+  const data = tmpData();
+  const svc = new Service({ dataDir: data, port: 0, pepper: "p" });
+  const { server, base } = await start(svc);
+  let lane: ReturnType<typeof createServer> | null = null;
+  const prevUrl = process.env.FD_MEMORY_DISTILLER_URL;
+  const prevTok = process.env.DISTILLER_SHARED_TOKEN;
+  let calls = 0;
+  try {
+    const person = svc.tokens.mint("person", "u/alice").token;
+    const H = { "content-type": "application/json", authorization: `Bearer ${person}` };
+    const w = await fetch(base + "/pages", { method: "POST", headers: H, body: JSON.stringify({ project: "c-nv", title: "代号白鹭发布流程", body: "周报在周五发出。" }) });
+    const { path } = (await w.json()) as { path: string };
+    const root = svc.rootForKey("u-alice");
+    const vec = new Float32Array(4); vec[0] = 1;
+    root.db.setPageVector(path, "note-vec-model", vec);
+    lane = createServer((req, res) => {
+      let b = ""; req.on("data", (c) => (b += c)); req.on("end", () => {
+        calls += 1;
+        const n = (JSON.parse(b || "{}").texts ?? [""]).length;
+        res.writeHead(200, { "content-type": "application/json" });
+        res.end(JSON.stringify({ vectors: Array.from({ length: n }, () => [1, 0, 0, 0]), model: "note-vec-model", tokens: n }));
+      });
+    });
+    await new Promise<void>((r) => lane!.listen(0, "127.0.0.1", () => r()));
+    process.env.FD_MEMORY_DISTILLER_URL = `http://127.0.0.1:${(lane.address() as { port: number }).port}`;
+    process.env.DISTILLER_SHARED_TOKEN = "t";
+    // query shares zero words with the note — only the vector lane can find it
+    const r = await fetch(base + "/digest?project=c-nv&q=zzz%20totally%20unrelated&budget=1500", { headers: H });
+    const d = (await r.json()) as { digest: string; notes: number; items: number; model_note?: string };
+    assert.equal(r.status, 200);
+    assert.equal(d.model_note, undefined, "note vector lane served, no degradation note");
+    assert.equal(d.items, 0, "no L2 candidates");
+    assert.ok(d.notes >= 1, "the note is rendered from the vector match");
+    assert.ok(d.digest.includes("代号白鹭发布流程"), "semantic note recall reached the note via page_vectors");
+    assert.equal(calls, 1, "the memoized query embedding is fetched once per /digest request");
+  } finally {
+    if (prevUrl === undefined) delete process.env.FD_MEMORY_DISTILLER_URL; else process.env.FD_MEMORY_DISTILLER_URL = prevUrl;
+    if (prevTok === undefined) delete process.env.DISTILLER_SHARED_TOKEN; else process.env.DISTILLER_SHARED_TOKEN = prevTok;
+    __resetEmbedGate();
+    await new Promise<void>((r) => server.close(() => r()));
+    lane?.close();
     rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });

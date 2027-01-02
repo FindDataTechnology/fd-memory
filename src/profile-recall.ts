@@ -140,14 +140,16 @@ export interface VectorSeedResult {
 }
 
 /**
- * Vector seed face: embed the query, cosine-score every page vector of the
- * same model, keep the top maxSeeds and load their page rows (alive / as-of
- * predicate applied by pagesByPaths — a retired page never comes back).
+ * Vector seed face: embed the query, cosine-score page vectors of the same
+ * model (wiki pages only — code symbol rows are never page candidates, and
+ * an optional `dirs` narrows the scan to e.g. notes), keep the top maxSeeds
+ * and load their page rows (alive / as-of predicate applied by pagesByPaths —
+ * a retired page never comes back).
  */
 export async function vectorSeedCandidates(
   root: StoreRoot,
   query: string,
-  opts: { embed: EmbedFn; maxSeeds?: number; projects?: string[] | null; asOf?: string },
+  opts: { embed: EmbedFn; maxSeeds?: number; projects?: string[] | null; asOf?: string; dirs?: string[] },
 ): Promise<VectorSeedResult> {
   const q = await opts.embed([query]);
   const qv = q.vectors[0];
@@ -157,7 +159,10 @@ export async function vectorSeedCandidates(
   const projects = opts.projects && opts.projects.length ? opts.projects : null;
   const scored: Array<{ rel: string; score: number }> = [];
   let scanned = 0;
-  for (const v of root.db.allPageVectors(q.model)) {
+  const vectors = opts.dirs && opts.dirs.length
+    ? root.db.pageVectorsForPageDirs(q.model, opts.dirs, projects)
+    : root.db.pageVectorsOnly(q.model);
+  for (const v of vectors) {
     if (v.vector.length !== qv.length) continue;
     scanned++;
     if (projects) {
