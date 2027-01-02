@@ -1,0 +1,37 @@
+{
+  "schema": "code-qa-dataset/1",
+  "repo": "fd-memory",
+  "description": "Code answer-QA set over the live fd-memory symbol graph: question -> retrieve via codeRecall (keyword) -> answer model -> judge.",
+  "cases": [
+    {
+      "id": "code-qa-1",
+      "question": "serializeEmbed 的作用是什么？为什么需要它？",
+      "reference_answer": "serializeEmbed 把 embed 调用串行化（排队执行），避免并发请求同时压垮 embed sidecar；调用结果逐项返回。",
+      "expected": ["fd-memory/src/embed-gate.ts#serializeEmbed"]
+    },
+    {
+      "id": "code-qa-2",
+      "question": "hybridCandidatesDetailed 返回哪些字段？matched 和 omitted 分别表示什么？",
+      "reference_answer": "返回 candidates、matched、omitted；matched 是 top-k 截断前的全部匹配数，omitted 是 matched 减去返回候选数。",
+      "expected": ["fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed"]
+    },
+    {
+      "id": "code-qa-3",
+      "question": "codeMechanismGate 怎样决定保留哪些召回机制？",
+      "reference_answer": "以 keyword 为基线，分别看 graph/vector 单列相对 keyword 的增益，或叠加另一机制后的边际增益（NDCG+recall），单列或叠加有效即保留；负或零增益不保留。",
+      "expected": ["fd-memory/src/code-eval.ts#codeMechanismGate"]
+    },
+    {
+      "id": "code-qa-4",
+      "question": "RootDb.allPageVectors 为什么按 256 行分页读取？缓存如何失效？",
+      "reference_answer": "一次性读取 1994×4096 维向量的 base64 JSON 会超过 pg-sync 的 32MB 响应缓冲导致截断，所以按 256 行分页；结果缓存 30 秒，setPageVector/dropPageVector 写入或删除时立即失效。",
+      "expected": ["fd-memory/src/db.ts#RootDb.allPageVectors"]
+    },
+    {
+      "id": "code-qa-5",
+      "question": "FD_MEMORY_EMBED_TIMEOUT_MS 控制什么？默认值和上限是多少？",
+      "reference_answer": "控制 sidecarEmbed 的请求超时；默认 30 秒，上限 600 秒（600000ms），用于批量代码符号 reembed 等长耗时批次。",
+      "expected": ["fd-memory/src/distill-scheduler.ts#sidecarEmbed"]
+    }
+  ]
+}

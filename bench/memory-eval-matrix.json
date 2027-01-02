@@ -1,6 +1,6 @@
 {
   "schema": "memory-eval-matrix/1",
-  "generated_at": "2027-01-02T03:59:20.905Z",
+  "generated_at": "2027-01-02T05:22:08.942Z",
   "long_memory_qa": {
     "file": "bench/longmemeval-s-qa-k10-report.json",
     "sha256": "a536478e4491f355c7e8bb503486728f75f8630a4d71e7a9ca99e735eb8a4729",
@@ -54,13 +54,100 @@
       }
     }
   },
+  "domain_qa": {
+    "file": "bench/domain-qa-report.json",
+    "sha256": "cb3b6d27f6f29fd10ddc25ee52009ddd2d0e41f7eca8c6254a826f818d338688",
+    "k": 5,
+    "answer_model": "deepseek-v4.1-flash",
+    "judge_model": "deepseek-v4.1-flash",
+    "prompt_versions": {
+      "answer": "domain-answer-batch/1",
+      "judge": "domain-judge-batch/1"
+    },
+    "aggregate": {
+      "questions": 20,
+      "correct": 19,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 0.95,
+      "evidence_hit_rate": 1
+    },
+    "domains": [
+      {
+        "domain": "finance",
+        "profile": "finance-facts",
+        "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+        "questions": 3,
+        "correct": 3,
+        "errors": 0,
+        "judge_unparsed": 0,
+        "qa_accuracy": 1,
+        "evidence_hit_rate": 1
+      },
+      {
+        "domain": "legal",
+        "profile": "legal-dossier",
+        "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+        "questions": 3,
+        "correct": 3,
+        "errors": 0,
+        "judge_unparsed": 0,
+        "qa_accuracy": 1,
+        "evidence_hit_rate": 1
+      },
+      {
+        "domain": "erp",
+        "profile": "erp-ops",
+        "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+        "questions": 3,
+        "correct": 3,
+        "errors": 0,
+        "judge_unparsed": 0,
+        "qa_accuracy": 1,
+        "evidence_hit_rate": 1
+      },
+      {
+        "domain": "content",
+        "profile": "content-preference",
+        "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+        "questions": 3,
+        "correct": 3,
+        "errors": 0,
+        "judge_unparsed": 0,
+        "qa_accuracy": 1,
+        "evidence_hit_rate": 1
+      },
+      {
+        "domain": "research",
+        "profile": "research-snapshot",
+        "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+        "questions": 3,
+        "correct": 3,
+        "errors": 0,
+        "judge_unparsed": 0,
+        "qa_accuracy": 1,
+        "evidence_hit_rate": 1
+      },
+      {
+        "domain": "code",
+        "profile": "code-repo",
+        "retrieval_face": "codeRecall keyword (live code symbol graph)",
+        "questions": 5,
+        "correct": 4,
+        "errors": 0,
+        "judge_unparsed": 0,
+        "qa_accuracy": 0.8,
+        "evidence_hit_rate": 1
+      }
+    ]
+  },
   "domain_retrieval": {
     "file": "bench/domain-eval-report.json",
-    "sha256": "d4efe75b8c68652dcb34012bc2e803a768963d82aad5ca3b679ec029b22fc2d5",
+    "sha256": "6fa40fabcabb8fcb9e5f49c5303e9063acc9b425bce08df8c2a1f13ef36b5a7d",
     "k": 5,
     "retrieval_face": "profile keyword recall (recallWithProfile)",
     "aggregate": {
-      "questions": 12,
+      "questions": 15,
       "hit_at_1": 1,
       "hit_at_k": 1,
       "mrr": 1,
@@ -97,6 +184,15 @@
       {
         "domain": "content",
         "profile": "content-preference",
+        "questions": 3,
+        "hit_at_1": 1,
+        "hit_at_k": 1,
+        "mrr": 1,
+        "recall_at_k": 1
+      },
+      {
+        "domain": "research",
+        "profile": "research-snapshot",
         "questions": 3,
         "hit_at_1": 1,
         "hit_at_k": 1,
@@ -174,46 +270,39 @@
     {
       "domain": "finance",
       "retrieval": "measured",
-      "answer_qa": "missing",
-      "status": "partial"
+      "answer_qa": "measured",
+      "status": "covered"
     },
     {
       "domain": "legal",
       "retrieval": "measured",
-      "answer_qa": "missing",
-      "status": "partial"
+      "answer_qa": "measured",
+      "status": "covered"
     },
     {
       "domain": "erp",
       "retrieval": "measured",
-      "answer_qa": "missing",
-      "status": "partial"
+      "answer_qa": "measured",
+      "status": "covered"
     },
     {
       "domain": "content",
       "retrieval": "measured",
-      "answer_qa": "missing",
-      "status": "partial"
+      "answer_qa": "measured",
+      "status": "covered"
     },
     {
       "domain": "research",
-      "retrieval": "missing",
-      "answer_qa": "missing",
-      "status": "missing"
+      "retrieval": "measured",
+      "answer_qa": "measured",
+      "status": "covered"
     },
     {
       "domain": "code",
       "retrieval": "measured",
-      "answer_qa": "missing",
-      "status": "partial"
+      "answer_qa": "measured",
+      "status": "covered"
     }
   ],
-  "gaps": [
-    "finance: missing answer_qa",
-    "legal: missing answer_qa",
-    "erp: missing answer_qa",
-    "content: missing answer_qa",
-    "research: missing retrieval, answer_qa",
-    "code: missing answer_qa"
-  ]
+  "gaps": []
 }

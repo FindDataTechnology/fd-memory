@@ -24,9 +24,11 @@ test("eval-matrix joins LongMemEval QA, domain retrieval and code retrieval into
   assert.equal(m.long_memory_qa?.evidence_retrieval.questions, 500);
   assert.ok((m.long_memory_qa?.evidence_retrieval.hit_at_k ?? 0) > 0, "evidence hit@k");
 
-  assert.equal(m.domain_retrieval?.aggregate.questions, 12);
-  assert.deepEqual(m.domain_retrieval?.domains.map((d) => d.domain), ["finance", "legal", "erp", "content"]);
+  assert.equal(m.domain_qa, null);
+  assert.equal(m.domain_retrieval?.aggregate.questions, 15);
+  assert.deepEqual(m.domain_retrieval?.domains.map((d) => d.domain), ["finance", "legal", "erp", "content", "research"]);
   assert.equal(m.domain_retrieval?.domains[0].hit_at_k, 1);
+  assert.equal(m.domain_retrieval?.domains[4].hit_at_k, 1);
 
   assert.equal(m.code_retrieval?.variants.length, 4);
   assert.equal(m.code_retrieval?.active_variant, "keyword+vector+graph");
@@ -35,10 +37,27 @@ test("eval-matrix joins LongMemEval QA, domain retrieval and code retrieval into
   const byDomain = new Map(m.coverage.map((r) => [r.domain, r]));
   assert.equal(byDomain.get("long-memory-dialogue")?.status, "covered");
   assert.equal(byDomain.get("finance")?.status, "partial");
-  assert.equal(byDomain.get("research")?.status, "missing");
+  assert.equal(byDomain.get("research")?.status, "partial");
   assert.equal(byDomain.get("code")?.status, "partial");
-  assert.ok(m.gaps.includes("research: missing retrieval, answer_qa"));
+  assert.ok(m.gaps.includes("research: missing answer_qa"));
+  assert.ok(!m.gaps.includes("research: missing retrieval, answer_qa"));
   assert.ok(m.gaps.includes("finance: missing answer_qa"));
+  assert.ok(m.gaps.includes("code: missing answer_qa"));
+});
+
+test("eval-matrix folds the domain QA report into coverage", () => {
+  const m = loadEvalMatrix({
+    longMemoryQa: bench("longmemeval-s-qa-report.json"),
+    domainRetrieval: bench("domain-eval-report.json"),
+    domainQa: bench("domain-qa-report.json"),
+    codeRetrieval: bench("code-memory-live-vector-report.json"),
+    now: new Date("2027-01-02T00:00:00Z"),
+  });
+  assert.equal(m.domain_qa?.domains.length, 6);
+  assert.equal(m.domain_qa?.domains.reduce((n, d) => n + d.questions, 0), m.domain_qa?.aggregate.questions);
+  assert.ok((m.domain_qa?.aggregate.questions ?? 0) >= 20);
+  assert.deepEqual(m.gaps, []);
+  assert.ok(m.coverage.every((r) => r.status === "covered"), "every domain has retrieval + answer QA");
 });
 
 test("eval-matrix records missing sources as coverage gaps instead of inventing metrics", () => {

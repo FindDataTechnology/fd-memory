@@ -1,0 +1,897 @@
+{
+  "schema": "memory-domain-qa-report/1",
+  "generated_at": "2027-01-02T05:19:47.674Z",
+  "dataset_file": "bench/domain-eval.json",
+  "dataset_sha256": "50ee0a8b1ee27c624e7b9881dae01e2bee29fb3fd6dacc91c5c615a415bdeb49",
+  "code_dataset_file": "bench/code-qa.json",
+  "code_dataset_sha256": "df69bf97eb36acc489a3503c29bbcacd073b3cc3b91e413830c4e1b08211d2e6",
+  "answer_model": "deepseek-v4.1-flash",
+  "judge_model": "deepseek-v4.1-flash",
+  "prompt_versions": {
+    "answer": "domain-answer-batch/1",
+    "judge": "domain-judge-batch/1"
+  },
+  "k": 5,
+  "domains": [
+    {
+      "domain": "finance",
+      "profile": "finance-facts",
+      "source_instance": "investment-research-solution",
+      "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+      "questions": 3,
+      "correct": 3,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 1,
+      "evidence_hit_rate": 1,
+      "cases": [
+        {
+          "id": "fin-qa-1",
+          "question": "对外发布具体投资建议前有什么合规要求？是否承诺收益或代客下单？",
+          "reference_answer": "对外发布具体投资建议前需持牌主体复核并承担适当性/合规责任；不承诺收益/保本/胜率，不代客下单或托管资金，交易执行归 securities-trading。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "对外发布具体投资建议前需持牌主体复核并承担适当性/合规责任；不承诺收益/保本/胜率，不代客下单/托管资金，交易执行归 securities-trading。",
+          "verdict_raw": "{\"id\":\"fin-qa-1\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "finance-facts",
+          "terms": [
+            "对外",
+            "外发",
+            "发布",
+            "布具",
+            "具体",
+            "体投",
+            "投资",
+            "资建",
+            "建议",
+            "议前",
+            "前有",
+            "么合",
+            "合规",
+            "规要",
+            "要求",
+            "否承",
+            "承诺",
+            "诺收",
+            "收益",
+            "益或",
+            "或代",
+            "代客",
+            "客下",
+            "下单"
+          ],
+          "admitted": 5,
+          "excluded": 0
+        },
+        {
+          "id": "fin-qa-2",
+          "question": "单店金额或比率缺失数据时应该怎么处理？",
+          "reference_answer": "单店金额/比率只能由三个计算器产出并附公式/输入/来源；缺数据标「未取到」，禁止零填充或记忆补位；未安装计算器只能给公式骨架与待补参数。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "缺数据时标「未取到」，禁止零填充或记忆补位；单店金额/比率只能由三个计算器产出并附公式/输入/来源；未安装计算器时只能给公式骨架与待补参数，金额标〔待算〕。",
+          "verdict_raw": "{\"id\":\"fin-qa-2\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "finance-facts",
+          "terms": [
+            "单店",
+            "店金",
+            "金额",
+            "额或",
+            "或比",
+            "比率",
+            "率缺",
+            "缺失",
+            "失数",
+            "数据",
+            "据时",
+            "时应",
+            "该怎",
+            "么处",
+            "处理"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        },
+        {
+          "id": "fin-qa-3",
+          "question": "GTA 上市公司财务面板有多少变量？fd-find-data-business-mcp 有多少域工具和核心读工具？",
+          "reference_answer": "GTA 上市公司财务面板有 1,000+ 变量；fd-find-data-business-mcp 有 26 个域工具和 5 个核心读工具。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md",
+            "domain-eval/corpus/gaps.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "GTA 上市公司财务面板有 1,000+ 变量；fd-find-data-business-mcp 有 26 个域工具（9 源 search/read + 8 工具 daas 供给域）加 5 个核心读工具。",
+          "verdict_raw": "{\"id\":\"fin-qa-3\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "finance-facts",
+          "terms": [
+            "gta",
+            "fd-find-data-business-mcp",
+            "上市",
+            "市公",
+            "公司",
+            "司财",
+            "财务",
+            "务面",
+            "面板",
+            "板有",
+            "有多",
+            "少变",
+            "变量",
+            "少域",
+            "域工",
+            "工具",
+            "具和",
+            "和核",
+            "核心",
+            "心读",
+            "读工"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "domain": "legal",
+      "profile": "legal-dossier",
+      "source_instance": "law-workbench-solution",
+      "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+      "questions": 3,
+      "correct": 3,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 1,
+      "evidence_hit_rate": 1,
+      "cases": [
+        {
+          "id": "law-qa-1",
+          "question": "法律事项工作台的 Word 修订稿采用什么导出方式？为什么不做原生加载项？",
+          "reference_answer": "采用 OOXML 文件级修订稿导出（w:ins 修订、批注、引证核验表），不做 Word/WPS 原生加载项；交付物可在任意编辑器打开。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md",
+            "domain-eval/corpus/gaps.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "Word/WPS 采用 OOXML 文件级修订稿导出，不做原生加载项。原因是交付物可在任意编辑器打开；兼容性检查由金样本保证。",
+          "verdict_raw": "{\"id\":\"law-qa-1\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "legal-dossier",
+          "terms": [
+            "word",
+            "法律",
+            "律事",
+            "事项",
+            "项工",
+            "工作",
+            "作台",
+            "台的",
+            "修订",
+            "订稿",
+            "稿采",
+            "采用",
+            "用什",
+            "么导",
+            "导出",
+            "出方",
+            "方式",
+            "为什",
+            "么不",
+            "不做",
+            "做原",
+            "原生",
+            "生加",
+            "加载",
+            "载项"
+          ],
+          "admitted": 5,
+          "excluded": 1
+        },
+        {
+          "id": "law-qa-2",
+          "question": "法律事项工作台多文件批量审查单次上限是多少格？",
+          "reference_answer": "多文件批量审查单次上限 120 格。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/summary.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "多文件批量审查单次上限为 120 格。",
+          "verdict_raw": "{\"id\":\"law-qa-2\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "legal-dossier",
+          "terms": [
+            "法律",
+            "律事",
+            "事项",
+            "项工",
+            "工作",
+            "作台",
+            "台多",
+            "多文",
+            "文件",
+            "件批",
+            "批量",
+            "量审",
+            "审查",
+            "查单",
+            "单次",
+            "次上",
+            "上限",
+            "限是",
+            "是多",
+            "少格"
+          ],
+          "admitted": 5,
+          "excluded": 1
+        },
+        {
+          "id": "law-qa-3",
+          "question": "法律审查报告与修订稿需要带什么声明和复核要求？能否替代执业律师判断？",
+          "reference_answer": "需标注「AI 辅助审查材料，不构成正式法律意见」并保留人工复核门，引用前须人工复核；不替代执业律师判断，重大风险交回专业人士。",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/decisions.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "审查报告与修订稿始终带 AI 辅助声明，需标注「AI 辅助审查材料，不构成正式法律意见」，并保留人工复核门（引用前须人工复核）。不能替代执业律师判断，重大风险交回专业人士。",
+          "verdict_raw": "{\"id\":\"law-qa-3\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "legal-dossier",
+          "terms": [
+            "法律",
+            "律审",
+            "审查",
+            "查报",
+            "报告",
+            "告与",
+            "与修",
+            "修订",
+            "订稿",
+            "稿需",
+            "要带",
+            "带什",
+            "么声",
+            "声明",
+            "明和",
+            "和复",
+            "复核",
+            "核要",
+            "要求",
+            "能否",
+            "否替",
+            "替代",
+            "代执",
+            "执业",
+            "业律",
+            "律师",
+            "师判",
+            "判断"
+          ],
+          "admitted": 5,
+          "excluded": 1
+        }
+      ]
+    },
+    {
+      "domain": "erp",
+      "profile": "erp-ops",
+      "source_instance": "erp-solution",
+      "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+      "questions": 3,
+      "correct": 3,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 1,
+      "evidence_hit_rate": 1,
+      "cases": [
+        {
+          "id": "erp-qa-1",
+          "question": "ERP 账本方案是否提供资金池、代收代付或分账执行？开票/税务申报是否提供？",
+          "reference_answer": "不提供资金池、代收代付或分账执行，资金走持牌通道；开票/税务申报不自研且当前不提供。",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/summary.md",
+            "domain-eval/corpus/next_steps.md",
+            "domain-eval/corpus/profiles.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "不提供资金池、代收代付或分账执行；开票/税务申报不自研且当前不提供",
+          "verdict_raw": "{\"id\":\"erp-qa-1\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "erp-ops",
+          "terms": [
+            "erp",
+            "账本",
+            "本方",
+            "方案",
+            "案是",
+            "否提",
+            "提供",
+            "供资",
+            "资金",
+            "金池",
+            "代收",
+            "收代",
+            "代付",
+            "付或",
+            "或分",
+            "分账",
+            "账执",
+            "执行",
+            "开票",
+            "税务",
+            "务申",
+            "申报",
+            "报是"
+          ],
+          "admitted": 6,
+          "excluded": 0
+        },
+        {
+          "id": "erp-qa-2",
+          "question": "acme 租户 query_balance 实测的 1300 和 4000 科目余额分别是多少？",
+          "reference_answer": "1300 科目借/贷 50/50、余额 0；4000 科目借/贷 50/50、余额 0。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md",
+            "domain-eval/corpus/next_steps.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "1300 科目余额为 0，4000 科目余额为 0",
+          "verdict_raw": "{\"id\":\"erp-qa-2\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "erp-ops",
+          "terms": [
+            "acme",
+            "query_balance",
+            "1300",
+            "4000",
+            "租户",
+            "实测的",
+            "和",
+            "科目",
+            "目余",
+            "余额",
+            "额分",
+            "别是",
+            "是多"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        },
+        {
+          "id": "erp-qa-3",
+          "question": "ERP 对账模板目前覆盖哪些行业？其他行业怎么办？",
+          "reference_answer": "行业模板覆盖跨境、餐饮、仓配；其他行业需做映射与模板扩展。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/gaps.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/next_steps.md",
+            "domain-eval/corpus/summary.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "覆盖跨境、餐饮、仓配三个行业；其他行业需进行科目映射与模板扩展",
+          "verdict_raw": "{\"id\":\"erp-qa-3\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "erp-ops",
+          "terms": [
+            "erp",
+            "对账",
+            "账模",
+            "模板",
+            "板目",
+            "前覆",
+            "覆盖",
+            "盖哪",
+            "些行",
+            "行业",
+            "其他",
+            "他行",
+            "业怎"
+          ],
+          "admitted": 6,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "domain": "content",
+      "profile": "content-preference",
+      "source_instance": "content-production-solution",
+      "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+      "questions": 3,
+      "correct": 3,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 1,
+      "evidence_hit_rate": 1,
+      "cases": [
+        {
+          "id": "content-qa-1",
+          "question": "对外内容物料缺少 Brand Pack 时应该怎么处理？物料需要绑定什么？",
+          "reference_answer": "缺 Brand Pack 先交最小 v0.1 请用户确认；每条对外物料绑定 Brand Pack id@version，登记 reusedAssets[] / newAssets[]。",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/evidence.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "缺少 Brand Pack 时，先交付最小版本 v0.1 请用户确认。每条对外物料必须绑定 Brand Pack id@version，并登记 reusedAssets[] 与 newAssets[]。",
+          "verdict_raw": "{\"id\":\"content-qa-1\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "content-preference",
+          "terms": [
+            "brand",
+            "pack",
+            "对外",
+            "外内",
+            "内容",
+            "容物",
+            "物料",
+            "料缺",
+            "缺少",
+            "时应",
+            "该怎",
+            "么处",
+            "处理",
+            "料需",
+            "要绑",
+            "绑定",
+            "定什"
+          ],
+          "admitted": 7,
+          "excluded": 0
+        },
+        {
+          "id": "content-qa-2",
+          "question": "审片结论如何留档？哪些情况必须打回？",
+          "reference_answer": "审片结论只能经 decide_event 以 accepted/rejected 留档；缺 Brand Pack、泛化 AI 开场或审美闸不通过必打回，第 4 轮升级人工。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/decisions.md",
+            "domain-eval/corpus/next_steps.md",
+            "domain-eval/corpus/capabilities.md",
+            "domain-eval/corpus/summary.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "审片结论只能通过 decide_event 以 accepted/rejected 形式留档。必须打回的情况包括：缺 Brand Pack、使用泛化 AI 开场、审美闸不通过（任一维度 <3 分或均分 <3.5 分），第 4 轮仍不通过则升级人工处理。",
+          "verdict_raw": "{\"id\":\"content-qa-2\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "content-preference",
+          "terms": [
+            "审片",
+            "片结",
+            "结论",
+            "论如",
+            "何留",
+            "留档",
+            "些情",
+            "情况",
+            "况必",
+            "必须",
+            "须打",
+            "打回"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        },
+        {
+          "id": "content-qa-3",
+          "question": "Brand Pack finddata-tide@0.1.0 的 13 条模板里有多少可用、多少待建？官方 Logo 源文件情况如何？",
+          "reference_answer": "13 条模板中 4 条 derived 可用、9 条 to_build；官方 Logo 源文件与安全区未取得，暂用 Tide 文字字标 + 三波纹占位并请用户确认。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/summary.md",
+            "domain-eval/corpus/next_steps.md",
+            "domain-eval/corpus/profiles.md"
+          ],
+          "retrieved_refs": null,
+          "prediction": "13 条模板中 4 条可用（derived），9 条待建（to_build）。官方 Logo 源文件与安全区未取得，暂用 Tide 文字字标加三波纹占位，并请用户确认。",
+          "verdict_raw": "{\"id\":\"content-qa-3\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "profile": "content-preference",
+          "terms": [
+            "brand",
+            "pack",
+            "finddata-tide",
+            "0.1.0",
+            "13",
+            "logo",
+            "的",
+            "条模",
+            "模板",
+            "板里",
+            "里有",
+            "有多",
+            "少可",
+            "可用",
+            "多少待建",
+            "官方",
+            "源文",
+            "文件",
+            "件情",
+            "情况",
+            "况如"
+          ],
+          "admitted": 7,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "domain": "research",
+      "profile": "research-snapshot",
+      "source_instance": "investment-research-solution",
+      "retrieval_face": "profile term-OR keyword recall (evaluateMemoryProfile over per-term ILIKE candidates)",
+      "questions": 3,
+      "correct": 3,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 1,
+      "evidence_hit_rate": 1,
+      "cases": [
+        {
+          "id": "res-qa-1",
+          "question": "截至 2027-01-02 的投研快照，investment-research-solution 的版本和状态是什么？",
+          "reference_answer": "版本 1.1.2，状态为 review（评审中）。",
+          "expected_paths": [
+            "domain-eval/corpus/snapshot.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/revision.md",
+            "domain-eval/corpus/snapshot.md"
+          ],
+          "evidence_hit": true,
+          "prediction": "版本为 1.1.2，状态为 review。",
+          "verdict_raw": "yes",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "profile": "research-snapshot",
+          "terms": [
+            "2027-01-02",
+            "investment-research-solution",
+            "截至",
+            "的投",
+            "投研",
+            "研快",
+            "快照",
+            "的版",
+            "版本",
+            "本和",
+            "和状",
+            "状态",
+            "态是",
+            "是什"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        },
+        {
+          "id": "res-qa-2",
+          "question": "该投研快照从 1.0.0 到 1.1.2 的主要修订有哪些？",
+          "reference_answer": "1.0.0 从 packs/wire-investment-research 真源生成（6 个能力、4 个岗位、5 条证据）；1.1.0 升级到 doc-capability-solution@1.1.0 并补 skills/toolkits 绑定；1.1.1 与 1.1.2 做内容更新（6 能力、4 岗位、5 证据、5 缺口）并重新校验发布。",
+          "expected_paths": [
+            "domain-eval/corpus/revision.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/revision.md",
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/snapshot.md"
+          ],
+          "evidence_hit": true,
+          "prediction": "该投研快照从 1.0.0 到 1.1.2 的主要修订如下：\n\n1. **1.0.0**：从 `packs/wire-investment-research` 真源生成领域能力解决方案，包含 6 个能力原子、4 个岗位档案和 5 条证据。\n2. **1.1.0**：升级模板至 `doc-capability-solution@1.1.0`，为能力原子补充结构化 skills/toolkits 绑定（仅绑定 `skills-catalog.json` 中可解析的真实技能）。\n3. **1.1.1**：进行内容更新，包括 6 项能力、4 项岗位、5 条证据和 5 条缺口，涉及真实技能绑定或事实口径更新，并重新校验后发布。\n4. **1.1.2**：再次进行内容更新，维持 6 项能力、4 项岗位、5 条证据和 5 条缺口，继续完善真实技能绑定或事实口径，并重新校验后发布。",
+          "verdict_raw": "yes",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "profile": "research-snapshot",
+          "terms": [
+            "1.0.0",
+            "1.1.2",
+            "该投",
+            "投研",
+            "研快",
+            "快照",
+            "照从",
+            "到",
+            "的主",
+            "主要",
+            "要修",
+            "修订",
+            "订有",
+            "有哪"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        },
+        {
+          "id": "res-qa-3",
+          "question": "投研快照里估值目标价和对外投资建议有什么限制？",
+          "reference_answer": "估值需本地 DAAS 价格/市值通道，未连接不给目标价；对外发布具体投资建议需持牌主体复核并承担适当性/合规责任。",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "retrieved_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md",
+            "domain-eval/corpus/snapshot.md",
+            "domain-eval/corpus/revision.md"
+          ],
+          "evidence_hit": true,
+          "prediction": "根据上下文，投研快照中关于估值目标价和对外投资建议的限制如下：\n\n1.  **估值目标价**：需依赖本地 DAAS 价格/市值通道，若未连接该通道，则不给目标价。\n2.  **投资建议**：对外发布具体投资建议需由持牌主体复核并承担适当性/合规责任；目前投资建议卡的端到端流程、回测、胜率及置信度校准均未验证。",
+          "verdict_raw": "yes",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "profile": "research-snapshot",
+          "terms": [
+            "投研",
+            "研快",
+            "快照",
+            "照里",
+            "里估",
+            "估值",
+            "值目",
+            "目标",
+            "标价",
+            "价和",
+            "和对",
+            "对外",
+            "外投",
+            "投资",
+            "资建",
+            "建议",
+            "议有",
+            "么限",
+            "限制"
+          ],
+          "admitted": 4,
+          "excluded": 0
+        }
+      ]
+    },
+    {
+      "domain": "code",
+      "profile": "code-repo",
+      "source_instance": "bench/code-qa.json",
+      "retrieval_face": "codeRecall keyword (live code symbol graph)",
+      "questions": 5,
+      "correct": 4,
+      "errors": 0,
+      "judge_unparsed": 0,
+      "qa_accuracy": 0.8,
+      "evidence_hit_rate": 1,
+      "cases": [
+        {
+          "id": "code-qa-1",
+          "question": "serializeEmbed 的作用是什么？为什么需要它？",
+          "reference_answer": "serializeEmbed 把 embed 调用串行化（排队执行），避免并发请求同时压垮 embed sidecar；调用结果逐项返回。",
+          "expected": [
+            "fd-memory/src/embed-gate.ts#serializeEmbed"
+          ],
+          "retrieved_refs": [
+            "fd-memory/src/embed-gate.ts#serializeEmbed",
+            "fd-memory/src/keepwarm.ts#startEmbedKeepwarm"
+          ],
+          "prediction": "serializeEmbed 用于合并相同文本的并发嵌入请求（去重），通过内存映射复用进行中的 Promise 链，避免重复调用嵌入模型；同时确保链式调用不会因单次失败而中断。它被 keep-warm 定时任务和普通嵌入调用共享，以减少冗余计算和网络开销。",
+          "verdict_raw": "{\"id\":\"code-qa-1\",\"correct\":false}",
+          "correct": false,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "family": "code",
+          "unindexed": false,
+          "used_tokens": 245
+        },
+        {
+          "id": "code-qa-2",
+          "question": "hybridCandidatesDetailed 返回哪些字段？matched 和 omitted 分别表示什么？",
+          "reference_answer": "返回 candidates、matched、omitted；matched 是 top-k 截断前的全部匹配数，omitted 是 matched 减去返回候选数。",
+          "expected": [
+            "fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed"
+          ],
+          "retrieved_refs": [
+            "fd-memory/src/distill-scheduler.ts#hybridCandidatesDetailed",
+            "fd-memory/src/distill-scheduler.ts#hybridCandidates",
+            "fd-memory/src/distill-scheduler.ts#HybridCandidatesResult",
+            "fd-memory/src/distill.ts#distillCandidatesDetailed",
+            "fd-memory/src/distill.ts#distillCandidatesDetailedAsync"
+          ],
+          "prediction": "返回字段：candidates（前 k 个候选）、matched（截取前 k 之前的总命中数，即关键词∪向量召回的总数）、omitted（被截取掉的数量，等于 matched - candidates.length）。",
+          "verdict_raw": "{\"id\":\"code-qa-2\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "family": "code",
+          "unindexed": false,
+          "used_tokens": 611
+        },
+        {
+          "id": "code-qa-3",
+          "question": "codeMechanismGate 怎样决定保留哪些召回机制？",
+          "reference_answer": "以 keyword 为基线，分别看 graph/vector 单列相对 keyword 的增益，或叠加另一机制后的边际增益（NDCG+recall），单列或叠加有效即保留；负或零增益不保留。",
+          "expected": [
+            "fd-memory/src/code-eval.ts#codeMechanismGate"
+          ],
+          "retrieved_refs": [
+            "fd-memory/src/code-eval.ts#codeMechanismGate",
+            "fd-memory/src/code-eval.ts#CodeMechanismGate",
+            "fd-memory/src/code-eval.ts#CodeEvalReport"
+          ],
+          "prediction": "以 keyword 为基线，分别评估 graph 和 vector 机制：计算其单独增益（对比 keyword）和边际增益（在另一机制之上），取两者最大值；若增益 > 1e-9（NDCG+Recall）则保留，否则丢弃。vector 还会比较 vectorOnly 与 vectorGraph 的最佳表现。",
+          "verdict_raw": "{\"id\":\"code-qa-3\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "family": "code",
+          "unindexed": false,
+          "used_tokens": 261
+        },
+        {
+          "id": "code-qa-4",
+          "question": "RootDb.allPageVectors 为什么按 256 行分页读取？缓存如何失效？",
+          "reference_answer": "一次性读取 1994×4096 维向量的 base64 JSON 会超过 pg-sync 的 32MB 响应缓冲导致截断，所以按 256 行分页；结果缓存 30 秒，setPageVector/dropPageVector 写入或删除时立即失效。",
+          "expected": [
+            "fd-memory/src/db.ts#RootDb.allPageVectors"
+          ],
+          "retrieved_refs": [
+            "fd-memory/src/db.ts#RootDb",
+            "fd-memory/src/db.ts#RootDb.allPageVectors",
+            "fd-memory/src/test/pg-helpers.ts#rootDbFor",
+            "fd-memory/scripts/longmemeval-qa.mjs#sha256",
+            "fd-memory/scripts/longmemeval-retrieval.mjs#sha256"
+          ],
+          "prediction": "分页读取是为了避免单次查询返回过大的 JSON（>32MB pg-sync 缓冲区限制），每次 256 行可将载荷控制在几 MB。缓存按模型缓存 30 秒（TTL），任何通过该 RootDb 的写入操作会主动使缓存失效。",
+          "verdict_raw": "{\"id\":\"code-qa-4\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "family": "code",
+          "unindexed": false,
+          "used_tokens": 422
+        },
+        {
+          "id": "code-qa-5",
+          "question": "FD_MEMORY_EMBED_TIMEOUT_MS 控制什么？默认值和上限是多少？",
+          "reference_answer": "控制 sidecarEmbed 的请求超时；默认 30 秒，上限 600 秒（600000ms），用于批量代码符号 reembed 等长耗时批次。",
+          "expected": [
+            "fd-memory/src/distill-scheduler.ts#sidecarEmbed"
+          ],
+          "retrieved_refs": [
+            "fd-memory/src/distill-scheduler.ts#sidecarEmbed"
+          ],
+          "prediction": "控制 sidecarEmbed HTTP 请求的中止超时时间。默认 30,000 ms（30 秒），上限 600,000 ms（10 分钟），配置值需为正有限数字。",
+          "verdict_raw": "{\"id\":\"code-qa-5\",\"correct\":true}",
+          "correct": true,
+          "judge_unparsed": false,
+          "error": null,
+          "evidence_hit": true,
+          "family": "code",
+          "unindexed": false,
+          "used_tokens": 148
+        }
+      ]
+    }
+  ],
+  "aggregate": {
+    "questions": 20,
+    "correct": 19,
+    "errors": 0,
+    "judge_unparsed": 0,
+    "qa_accuracy": 0.95,
+    "evidence_hit_rate": 1
+  }
+}

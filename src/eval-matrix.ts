@@ -23,6 +23,34 @@ export interface EvalMatrixCoverageRow {
   status: "covered" | "partial" | "missing";
 }
 
+export interface EvalMatrixDomainQa {
+  file: string;
+  sha256: string;
+  k: number;
+  answer_model: string;
+  judge_model: string;
+  prompt_versions: Record<string, string>;
+  aggregate: {
+    questions: number;
+    correct: number;
+    errors: number;
+    judge_unparsed: number;
+    qa_accuracy: number | null;
+    evidence_hit_rate: number | null;
+  };
+  domains: Array<{
+    domain: string;
+    profile: string;
+    retrieval_face: string;
+    questions: number;
+    correct: number;
+    errors: number;
+    judge_unparsed: number;
+    qa_accuracy: number | null;
+    evidence_hit_rate: number | null;
+  }>;
+}
+
 export interface EvalMatrixReport {
   schema: "memory-eval-matrix/1";
   generated_at: string;
@@ -40,6 +68,7 @@ export interface EvalMatrixReport {
     evidence_retrieval: { questions: number; hit_at_k: number | null; recall_at_k: number | null };
     by_type: Record<string, { correct: number; total: number; accuracy: number }>;
   } | null;
+  domain_qa: EvalMatrixDomainQa | null;
   domain_retrieval: {
     file: string;
     sha256: string;
@@ -91,6 +120,7 @@ export const DEFAULT_MATRIX_DOMAINS = [
 export interface EvalMatrixInputs {
   longMemoryQa?: { file: string; raw: string };
   domainRetrieval?: { file: string; raw: string };
+  domainQa?: { file: string; raw: string };
   codeRetrieval?: { file: string; raw: string };
   requiredDomains?: string[];
   now?: Date;
@@ -164,6 +194,33 @@ function normalizeDomainRetrieval(file: string, raw: string, d: any): EvalMatrix
   };
 }
 
+function normalizeDomainQa(file: string, raw: string, d: any): EvalMatrixReport["domain_qa"] {
+  if (d?.schema !== "memory-domain-qa-report/1" || !Array.isArray(d.domains)) return null;
+  const summary = (x: any) => ({
+    questions: Number(x?.questions ?? 0),
+    correct: Number(x?.correct ?? 0),
+    errors: Number(x?.errors ?? 0),
+    judge_unparsed: Number(x?.judge_unparsed ?? 0),
+    qa_accuracy: x?.qa_accuracy == null ? null : Number(x.qa_accuracy),
+    evidence_hit_rate: x?.evidence_hit_rate == null ? null : Number(x.evidence_hit_rate),
+  });
+  return {
+    file,
+    sha256: sha256(raw),
+    k: Number(d.k ?? 0),
+    answer_model: String(d.answer_model ?? ""),
+    judge_model: String(d.judge_model ?? ""),
+    prompt_versions: d.prompt_versions && typeof d.prompt_versions === "object" ? d.prompt_versions : {},
+    aggregate: summary(d.aggregate),
+    domains: d.domains.map((x: any) => ({
+      domain: String(x.domain),
+      profile: String(x.profile ?? ""),
+      retrieval_face: String(x.retrieval_face ?? "unknown"),
+      ...summary(x),
+    })),
+  };
+}
+
 function normalizeCodeRetrieval(file: string, raw: string, d: any): EvalMatrixReport["code_retrieval"] {
   if (d?.schema !== "code-memory-eval/1" || !d.results || typeof d.results !== "object") return null;
   const variants = Object.entries(d.results as Record<string, any[]>).map(([variant, rows]) => {
@@ -207,6 +264,9 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
   const domainRetrieval = inputs.domainRetrieval
     ? normalizeDomainRetrieval(inputs.domainRetrieval.file, inputs.domainRetrieval.raw, parse(inputs.domainRetrieval))
     : null;
+  const domainQa = inputs.domainQa
+    ? normalizeDomainQa(inputs.domainQa.file, inputs.domainQa.raw, parse(inputs.domainQa))
+    : null;
   const codeRetrieval = inputs.codeRetrieval
     ? normalizeCodeRetrieval(inputs.codeRetrieval.file, inputs.codeRetrieval.raw, parse(inputs.codeRetrieval))
     : null;
@@ -214,6 +274,7 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
   const required = inputs.requiredDomains?.length ? inputs.requiredDomains : DEFAULT_MATRIX_DOMAINS;
   const domainNames = new Set<string>(required);
   for (const d of domainRetrieval?.domains ?? []) domainNames.add(d.domain);
+  for (const d of domainQa?.domains ?? []) domainNames.add(d.domain);
   if (longMemoryQa) domainNames.add("long-memory-dialogue");
   if (codeRetrieval) domainNames.add("code");
 
@@ -224,10 +285,10 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
     if (domain === "long-memory-dialogue" && longMemoryQa) {
       retrieval = longMemoryQa.evidence_retrieval.questions > 0 ? "measured" : "missing";
       answerQa = longMemoryQa.questions > 0 ? "measured" : "missing";
-    } else if (domain === "code" && codeRetrieval) {
-      retrieval = "measured";
-    } else if ((domainRetrieval?.domains ?? []).some((d) => d.domain === domain)) {
-      retrieval = "measured";
+    } else {
+      if (domain === "code" && codeRetrieval) retrieval = "measured";
+      else if ((domainRetrieval?.domains ?? []).some((d) => d.domain === domain)) retrieval = "measured";
+      if ((domainQa?.domains ?? []).some((d) => d.domain === domain && d.questions > 0)) answerQa = "measured";
     }
     const status: EvalMatrixCoverageRow["status"] =
       retrieval === "measured" && answerQa === "measured" ? "covered" : retrieval === "measured" || answerQa === "measured" ? "partial" : "missing";
@@ -246,6 +307,7 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
     schema: "memory-eval-matrix/1",
     generated_at: (inputs.now ?? new Date()).toISOString(),
     long_memory_qa: longMemoryQa,
+    domain_qa: domainQa,
     domain_retrieval: domainRetrieval,
     code_retrieval: codeRetrieval,
     coverage,
@@ -256,6 +318,7 @@ export function buildEvalMatrix(inputs: EvalMatrixInputs): EvalMatrixReport {
 export interface EvalMatrixPaths {
   longMemoryQa?: string;
   domainRetrieval?: string;
+  domainQa?: string;
   codeRetrieval?: string;
   requiredDomains?: string[];
   now?: Date;
@@ -266,6 +329,7 @@ export function loadEvalMatrix(paths: EvalMatrixPaths): EvalMatrixReport {
   return buildEvalMatrix({
     longMemoryQa: read(paths.longMemoryQa),
     domainRetrieval: read(paths.domainRetrieval),
+    domainQa: read(paths.domainQa),
     codeRetrieval: read(paths.codeRetrieval),
     requiredDomains: paths.requiredDomains,
     now: paths.now,

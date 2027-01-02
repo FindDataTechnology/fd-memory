@@ -80,25 +80,32 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 
 ### 领域配方真实文档评测 `yongyi domain-eval`
 
-`bench/domain-eval.json` 是从本机四份真实领域解决方案文档（investment-research / law-workbench / erp / content-production 的 solution instance）抽取的 `memory-domain-eval/1` 快照：每域带 `source_instance`、`source_path` 与源文件 `source_sha256`，收录该域真实页面的正文与领域元数据（domain/relation/audience），并配 3 条锚点题；共 4 域、12 题。
+`bench/domain-eval.json` 是从真实领域解决方案实例抽取的 `memory-domain-eval/1` 快照：finance（investment-research）、legal（law-workbench）、erp、content（content-production）以及 research（同一投研实例的时点快照切片，按 `research-snapshot` 剖面声明 snapshot/revision + desk 可见性）。每域带 `source_instance`、`source_path` 与源文件 `source_sha256`，收录该域真实页面的正文与领域元数据（domain/relation/audience），并配 3 条锚点题；共 5 域、15 题。每域另带 `qa_cases`（问题 + 参考答案 + 证据路径）供端到端答案评测使用。
 
 ```bash
 yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.json
 ```
 
-评测在隔离临时 root 内声明对应配方、写入语料、调用 `recallWithProfile`，输出 hit@1 / hit@k / MRR / recall@k、admitted/excluded 与 `retrieval_face: "profile keyword recall (recallWithProfile)"`。当前结果（`bench/domain-eval-report.json`）：12/12 hit@1、MRR=1、recall@k=1。**口径限制**：这是「配方过滤 + 关键词面」的连续中文锚点题，不代表语义泛化或向量质量；semantic/vector 消融另见 LongMemEval preference 与 code-memory A3。
+评测在隔离临时 root 内声明对应配方、写入语料、调用 `recallWithProfile`，输出 hit@1 / hit@k / MRR / recall@k、admitted/excluded 与 `retrieval_face: "profile keyword recall (recallWithProfile)"`。当前结果（`bench/domain-eval-report.json`）：15/15 hit@1、MRR=1、recall@k=1。**口径限制**：这是「配方过滤 + 关键词面」的连续中文锚点题，不代表语义泛化或向量质量；semantic/vector 消融另见 LongMemEval preference 与 code-memory A3。
+
+### 领域端到端答案评测 `scripts/domain-qa.mjs`
+
+`bench/domain-eval.json` 的每域 `qa_cases` 加上 `bench/code-qa.json`（5 道代码符号问答题）组成 20 题领域答案评测：领域快照在临时 root 里按 `domain-qa` 的方式做「问题分词 term-OR 关键词召回 + `evaluateMemoryProfile` 过滤」（中文按二字切分并过滤停用词；不依赖向量），取 top-k 页面正文作上下文；代码题直接对 live root 的代码符号图执行 `codeRecall` keyword 召回。传入 `--code-src-root`（或 `FD_MEMORY_QA_CODE_SRC_ROOT`）时，代码题上下文会按符号签名在本地源码检出中定位并读取完整符号体（带前导注释），弥补代码索引 400 字摘要与滞后行号；不传则退化为索引摘要。answer 与 judge 均为 `deepseek-v4.1-flash`（`domain-answer-batch/1`、`domain-judge-batch/1`，temperature 0；每域一次批量回答 + 一次批量判定，JSON 数组解析失败时自动回退逐题独立调用）。报告 `memory-domain-qa-report/1` 记录数据集 sha256、模型、prompt 版本、每题预测/判定/检索路径/证据命中。当前结果：20 题 19 对、`qa_accuracy=0.95`、0 errors / 0 judge_unparsed、`evidence_hit_rate=1`；五个领域快照各 3/3（15/15），代码 4/5（0.8，`code-qa-1` 判定未通过）。支持 `--only-domains code --merge <report>` 增量重跑单个域并合并已有报告。
+
+```bash
+FD_QA_BASE_URL=http://127.0.0.1:15721 FD_QA_API_KEY=<api-key> \
+FD_MEMORY_QA_CODE_ROOT=<live-root> FD_MEMORY_DATA=<live-data-dir> \
+  npm run domain-qa -- --k 5 --concurrency 2 --code-src-root <repo-parent-dir> --out bench/domain-qa-report.json
+```
+
+**口径限制**：领域快照 QA 的检索面是词项 OR（不是 `recallWithProfile` 的整串短语匹配，后者会因自然语言中文整句无法命中而只测到检索失败）；`evidence_hit_rate` 只表示 top-k 是否包含参考答案所在页，最终以 LLM judge 的 `qa_accuracy` 为主。代码 QA 只测 keyword 召回面（检索命中 5/5，但答案不是 vector/graph 消融结果，那由 A3 `code-eval` 报告覆盖）；代码索引建于 2027-01-01，符号行号相对最新 main 滞后且摘要仅 400 字，因此 QA 上下文需 `--code-src-root` 补完整符号体，否则 `code-qa-4/5` 这类问题会因截断答不出。
 
 ### 跨领域评测矩阵 `yongyi eval-matrix`
 
-`yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--code FILE] [--out bench/memory-eval-matrix.json]` 把现有三类报告归一成 `memory-eval-matrix/1`：LongMemEval-S 端到端 QA（含 evidence hit@k / recall@k）、领域检索（finance/legal/erp/content）、代码检索（mechanism variants）；然后给出 `coverage` 与 `gaps`。它不做模型调用，可在长跑 QA 期间随时重建：
-
-- `long-memory-dialogue`：当前有检索 + 回答 QA，状态 `covered`；
-- `finance/legal/erp/content`：当前只有检索指标，缺领域问答，状态 `partial`；
-- `research`：尚无真实领域快照检索评测，状态 `missing`；
-- `code`：当前只有检索指标，缺代码问答，状态 `partial`。
+`yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--domain-qa FILE] [--code FILE] [--out bench/memory-eval-matrix.json]` 把报告归一成 `memory-eval-matrix/1`：LongMemEval-S 端到端 QA（含 evidence hit@k / recall@k）、领域检索（finance/legal/erp/content/research）、领域端到端问答（5 域 + code）、代码检索（mechanism variants）；然后给出 `coverage` 与 `gaps`。它不做模型调用，可在长跑 QA 期间随时重建；未传 `--domain-qa` 或报告不存在时，answer_qa 仍如实记为 `missing`。
 
 矩阵报告落盘 `bench/memory-eval-matrix.json`；长跑 `k=10` 报告生成后无需改代码，重新执行命令即自动优先读取 k=10 报告。
-当前（2027-01-02）矩阵已切到 `bench/longmemeval-s-qa-k10-report.json`：LongMemEval-S k=10 500 题、295 正确、`qa_accuracy=0.590`、0 errors / 0 judge_unparsed、evidence hit@k=0.962、recall@k=0.906；其余领域 coverage/gaps 不变（finance/legal/erp/content/code 缺 answer_qa，research missing）。
+当前（2027-01-02）矩阵已重建：LongMemEval-S k=10 500 题、295 正确、`qa_accuracy=0.590`、0 errors / 0 judge_unparsed、evidence hit@k=0.962、recall@k=0.906；领域检索 5 域 15 题 15/15（hit@1/MRR/recall=1）；领域答案评测 20 题 19 对、`qa_accuracy=0.95`（5 域各 3/3，code 4/5）；代码检索 active `keyword+vector+graph` 18 题 hit@10=0.944、NDCG@10=0.805。coverage：long-memory-dialogue/finance/legal/erp/content/research/code 全部 `covered`，`gaps=[]`。
 
 > 2027-01-02 冷扫描性能：`/digest` 的关键词候选扫描改走 `distillCandidatesDetailedAsync`（`fs/promises` 异步列目录/读页，`src/distill.ts`），避免旧 wiki 数千页文件同步扫描阻塞 HTTP 事件循环；同步 `distillCandidatesDetailed` 保留给 CLI/测试，异步结果与其逐项一致（`src/test/distill-output-contract.test.ts`）。
 

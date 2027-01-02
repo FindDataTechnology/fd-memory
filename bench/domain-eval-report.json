@@ -1,6 +1,6 @@
 {
   "schema": "memory-domain-eval-report/1",
-  "dataset_sha256": "9e1d69a68fdd9595655a0b3716e6ea53fe985f603400c8b5d197230223939398",
+  "dataset_sha256": "50ee0a8b1ee27c624e7b9881dae01e2bee29fb3fd6dacc91c5c615a415bdeb49",
   "k": 5,
   "retrieval_face": "profile keyword recall (recallWithProfile)",
   "domains": [
@@ -275,10 +275,78 @@
           "excluded": 0
         }
       ]
+    },
+    {
+      "profile": "research-snapshot",
+      "domain": "research",
+      "source_instance": "investment-research-solution",
+      "source_sha256": "1bab978bc2b1acd3322ff53012c7a1e824d49c05eaa87ac1a9d4ba37cfbef312",
+      "pages_ingested": 4,
+      "questions": 3,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 1,
+      "recall_at_k": 1,
+      "cases": [
+        {
+          "query": "投研时点快照",
+          "expected_paths": [
+            "domain-eval/corpus/snapshot.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/snapshot.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "修订记录",
+          "expected_paths": [
+            "domain-eval/corpus/revision.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/revision.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "估值需本地 DAAS 价格/市值通道，未连接不给目标价",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/gaps.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        }
+      ]
     }
   ],
   "aggregate": {
-    "questions": 12,
+    "questions": 15,
     "hit_at_1": 1,
     "hit_at_k": 1,
     "mrr": 1,
