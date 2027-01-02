@@ -8,20 +8,20 @@
   "k": 10,
   "budget": 2000,
   "index": {
-    "files": 257,
+    "files": 258,
     "languages": {
-      "typescript": 196,
-      "javascript": 39,
-      "python": 22
+      "javascript": 40,
+      "python": 22,
+      "typescript": 196
     },
-    "symbols": 1994,
-    "edges": 8842,
-    "vectors": 1994,
+    "symbols": 2015,
+    "edges": 8994,
+    "vectors": 2015,
     "vector_model": "Qwen/Qwen3-Embedding-8B",
     "vector_dim": 4096
   },
   "embedding": {
-    "provider": "platform dedicated embedding lane MEMORY_EMBED_* (group=embedding-interactive), reached via temporary localhost sidecar 127.0.0.1:8102 during live reembed/eval",
+    "provider": "platform dedicated embedding lane MEMORY_EMBED_* (group=embedding-interactive), reached via local fd-memory distiller /embed (127.0.0.1:8100)",
     "model": "Qwen/Qwen3-Embedding-8B",
     "production_gateway": "available via dedicated embedding lane (not chat /v1/models): /v1/embeddings returns 200 with 4096-dim vectors"
   },
@@ -50,12 +50,12 @@
     {
       "variant": "keyword+vector",
       "available": true,
-      "hit1": 0.7222,
+      "hit1": 0.6111,
       "hit_k": 0.8889,
       "recall": 0.8889,
-      "mrr": 0.7639,
-      "ndcg": 0.7937,
-      "avg_tokens": 1076.6111
+      "mrr": 0.6917,
+      "ndcg": 0.7391,
+      "avg_tokens": 1076.5
     },
     {
       "variant": "keyword+vector+graph",
@@ -63,9 +63,9 @@
       "hit1": 0.6667,
       "hit_k": 0.9444,
       "recall": 0.9444,
-      "mrr": 0.7593,
-      "ndcg": 0.8051,
-      "avg_tokens": 1070.8889
+      "mrr": 0.7333,
+      "ndcg": 0.7836,
+      "avg_tokens": 1073.2222
     }
   ],
   "gate": {
@@ -76,13 +76,12 @@
       "vector"
     ],
     "dropped_mechanisms": [],
-    "reason": "graph +0.067 (ndcg+recall, marginal on keyword+vector); vector +0.368 (ndcg+recall)"
+    "reason": "graph +0.100 (ndcg+recall, marginal on keyword+vector); vector +0.347 (ndcg+recall)"
   },
   "notes": [
-    "Real dense vectors over the live root with the production Qwen/Qwen3-Embedding-8B model (4096-dim), written by yongyi code-index --reembed (1994 vectors, 0 skipped/cleared/errors).",
-    "The 1994 Qwen vectors remain in the live root page_vectors for the live root because they match the live embedding model; page_vectors is derived data and can be rebuilt.",
-    "The index grew from the 2027-01-01 Jina run (245 files / 1885 symbols / 8430 edges) to 257 files / 1994 symbols / 8842 edges, so keyword-only metrics differ slightly by index snapshot, not by embedding model.",
-    "graph is evaluated with the default ego ranking; keyword+graph ties keyword standalone, but graph adds +0.067 (NDCG+recall) on top of keyword+vector, so the symmetric gate keeps keyword+graph+vector.",
-    "Under host load Qwen embedding batches needed FD_MEMORY_EMBED_TIMEOUT_MS=190000; allPageVectors pages 256 rows because 1994x4096-dim vectors exceed pg-sync's 32MB response buffer; sidecarEmbed retries once on a stale keep-alive ECONNRESET."
+    "Refreshed live code index (2027-01-02, after PR #10) via `yongyi code-index --embed`: 258 files / 2015 symbols / 8994 edges / 2015 Qwen3-Embedding-8B 4096-dim vectors (1:1 with symbols; a transient 32-vector batch timeout was filled in smaller batches, final missing=0 extra=0).",
+    "Compared with the prior 2027-01-02 morning snapshot (257 files / 1994 symbols / 8842 edges): keyword-only metrics unchanged; keyword+vector NDCG 0.794 -> 0.739; keyword+vector+graph NDCG 0.805 -> 0.784 and MRR 0.759 -> 0.733, hit@10 stays 0.944. The shift reflects refreshed symbol snippets/line ranges and 21 new symbols, not an embedding-model change.",
+    "graph is evaluated with the default ego ranking; keyword+graph ties keyword standalone, but graph adds +0.100 (NDCG+recall) on top of keyword+vector, so the symmetric gate keeps keyword+graph+vector (vector +0.347).",
+    "The 2015 Qwen vectors remain in the live root page_vectors; page_vectors is derived data and can be rebuilt. Historical Jina baseline (2027-01-01, 245 files / 1885 symbols / 768-dim) remains in README and git history."
   ]
 }

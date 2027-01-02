@@ -63,16 +63,16 @@ yongyi code-index <repoDir> --root <rootKey> --repo <name> [--embed]
 - 知识页（decision/gotcha/convention）通过页面 `metadata.code_refs: ["<repo>/<sym_id>", ...]` 挂到符号：`graph` 开启时它们并入结果（`kind: "knowledge"`、`via.relation: "knowledge"`），仍走 `pages` 的 supersede/as_of 语义；code 剖面声明 `temporal` 时，带 `as_of` 的查询返回当时生效的旧结论（带 `superseded_by`）。
 - 代码检索消融评测（A3）：`bench/code-memory-internal.json` 是内部仓库题集（RepoQA 风格 / bug localisation / internal 三类，18 条，ref 形如 `fd-memory/src/code-index.ts#parseCodeFile`）。用 `yongyi code-eval <dataset.json> --root <rootKey> [--embed] --out report.json` 在同一索引上跑 `keyword` / `keyword+graph` / `keyword+vector` / `keyword+vector+graph`，输出 hit@1、hit@k、recall@k、MRR、NDCG@k、平均 tokens，以及只保留正增益机制的 `gate`（没有 embed 边车时 vector 变体标记 unavailable，不冒充向量召回）。
 - 线上实测（2027-01-01 早段，live root `<live-root>`，旧索引 221 文件 / 1531 符号 / 2992 边，无 embed）：`keyword` hit@10 0.833 / recall 0.833 / NDCG 0.637；`keyword+graph` hit@10 0.889 / recall 0.889 / NDCG 0.657；`gate` 保留 `keyword+graph`（NDCG +0.075），`vector` 标 unavailable。历史基线报告 `bench/code-memory-live-report.json`。
-- **线上真实向量消融（2027-01-02 完成，生产 Qwen 模型）**：重新全量索引 live root `<live-root>` 的 fd-memory（257 文件：TS 196 / JS 39 / Python 22；1994 符号 / 8842 边），用平台独立 embedding 车道的 `Qwen/Qwen3-Embedding-8B`（4096 维，`MEMORY_EMBED_*`，非 chat `/v1/models`）对 1994/1994 符号执行 `code-index --reembed` 写入真实 `page_vectors`，按默认 `graphRanking: "ego"` 跑同一 18 题集（k=10，budget=2000）：
+- **线上真实向量消融（2027-01-02 完成并刷新，生产 Qwen 模型）**：live root `<live-root>` 的 fd-memory 索引在 PR #10 后经 `code-index --embed` 增量刷新为 **258 文件（TS 196 / JS 40 / Python 22）/ 2015 符号 / 8994 边**，平台独立 embedding 车道 `Qwen/Qwen3-Embedding-8B`（4096 维，`MEMORY_EMBED_*`，非 chat `/v1/models`）的 `page_vectors` 为 **2015/2015 符号 1:1**（`missing=0 extra=0`；一次 32 条批次超时后已分批补齐）。按默认 `graphRanking: "ego"` 跑同一 18 题集（k=10，budget=2000）：
 
 | 变体 | hit@1 | hit@10 | recall@10 | MRR | NDCG@10 | 平均 tokens |
 |---|---:|---:|---:|---:|---:|---:|
 | keyword | 0.444 | 0.778 | 0.778 | 0.549 | 0.604 | 1062 |
 | keyword+graph | 0.444 | 0.778 | 0.778 | 0.549 | 0.604 | 1058 |
-| keyword+vector | 0.722 | 0.889 | 0.889 | 0.764 | 0.794 | 1077 |
-| keyword+vector+graph | 0.667 | 0.944 | 0.944 | 0.759 | 0.805 | 1071 |
+| keyword+vector | 0.611 | 0.889 | 0.889 | 0.692 | 0.739 | 1077 |
+| keyword+vector+graph | 0.667 | 0.944 | 0.944 | 0.733 | 0.784 | 1073 |
 
-  `gate`：`graph` 单列为 `0.000`（相对 keyword 无增益），但叠在 `keyword+vector` 上 NDCG +0.011 / recall +0.056（NDCG+recall 合计 +0.067），按与 vector 对称的边际增益口径保留；`vector +0.368`，最终保留 `keyword+graph+vector`。`keyword+vector+graph` 在 recall/NDCG 上最好（0.944 / 0.805），hit@1 与 MRR 略低于 `keyword+vector`（0.667/0.759 vs 0.722/0.764）。**口径**：2027-01-01 Jina 历史基线（245 文件/1885 符号/768 维、legacy graph）的 `keyword+vector` 也是 hit@10 0.944/NDCG 0.798；Qwen 的 keyword-only 指标略低（NDCG 0.604 vs 0.610）是索引增长到 257 文件/1994 符号所致，不是模型差异。本次 live root 的 1994 条 Qwen 向量真实保留（不是测试残留）；`page_vectors` 是派生数据可重建。报告：`bench/code-memory-live-vector-report.json`、汇总 `bench/code-memory-live-vector-ablation.json`。
+  `gate`：`graph` 单列为 `0.000`（相对 keyword 无增益），但叠在 `keyword+vector` 上 NDCG+recall 合计 +0.100，按与 vector 对称的边际增益口径保留；`vector +0.347`，最终保留 `keyword+graph+vector`。**口径**：与同日上午 257 文件 / 1994 符号 / 8842 边快照（`keyword+vector` NDCG 0.794、`keyword+vector+graph` NDCG 0.805 / MRR 0.759 / hit@10 0.944）相比，索引刷新并新增 21 个符号后 NDCG 略降，hit@10 保持 0.944；这是索引快照变化，不是 embedding 模型变化。2027-01-01 Jina 历史基线（245 文件/1885 符号/768 维、legacy graph）的 `keyword+vector` 为 hit@10 0.944/NDCG 0.798。live root 的 2015 条 Qwen 向量真实保留；`page_vectors` 是派生数据可重建。报告：`bench/code-memory-live-vector-report.json`、汇总 `bench/code-memory-live-vector-ablation.json`。
 - 向量工程修复（2027-01-02）：`sidecarEmbed` 支持 `FD_MEMORY_EMBED_TIMEOUT_MS`（默认 30s、上限 600s；本次 Qwen 批用了 190000）并在 pooled keep-alive 连接被对端关闭（ECONNRESET/EPIPE/UND_ERR_SOCKET）时重试一次；`RootDb.allPageVectors` 按 256 行分页（1994×4096 维向量经 pg-sync 会超过 32MB JSON 响应上限而截断）并加 30s 进程内缓存（写入/删除即失效）。`vectors.test.js` + `embed-gate.test.js` 13/13 通过。
 - 多语言解析（2027-01-01）：`src/code-index.ts` 用 `@ast-grep/lang-python@0.0.7` 与 `@ast-grep/lang-go@0.0.7` 动态注册 Python/Go，抽取 class/function/method/struct/interface/type 与 import/call/reference 边；Python 相对导入与 Go import 后缀路径可解析到仓库内文件。`src/test/code-memory.test.ts` 新增 polyglot 测试（4 文件，Python 2 / Go 2，验证 imports/contains/calls 边），7/7 通过（真实 PG，Mac 本地）。
 - 图检索的口径：默认 `graphRanking: "ego"` 从融合结果 top 5 的 keyword/vector 命中起跳（不要求精确符号名），按边权 × 每跳 decay 传播，最多 3 跳；旧口径 `graphRanking: "legacy"` 才以**精确符号名 token**（或向量种子）锚定、只做 1–2 跳实体锚定扩展，描述型查询不乱扩。两者都在问题明确问「谁调用/调用方」时提升 callers，普通标识符查询不挤掉符号本身；graph 作为独立 RRF 面参与融合，避免 100 个弱关键词候选把它淹没。
@@ -98,14 +98,14 @@ FD_MEMORY_QA_CODE_ROOT=<live-root> FD_MEMORY_DATA=<live-data-dir> \
   npm run domain-qa -- --k 5 --concurrency 2 --code-src-root <repo-parent-dir> --out bench/domain-qa-report.json
 ```
 
-**口径限制**：领域快照 QA 的检索面是词项 OR（不是 `recallWithProfile` 的整串短语匹配，后者会因自然语言中文整句无法命中而只测到检索失败）；`evidence_hit_rate` 只表示 top-k 是否包含参考答案所在页，最终以 LLM judge 的 `qa_accuracy` 为主。代码 QA 只测 keyword 召回面（检索命中 5/5，但答案不是 vector/graph 消融结果，那由 A3 `code-eval` 报告覆盖）；代码索引建于 2027-01-01，符号行号相对最新 main 滞后且摘要仅 400 字，因此 QA 上下文需 `--code-src-root` 补完整符号体，否则 `code-qa-4/5` 这类问题会因截断答不出。
+**口径限制**：领域快照 QA 的检索面是词项 OR（不是 `recallWithProfile` 的整串短语匹配，后者会因自然语言中文整句无法命中而只测到检索失败）；`evidence_hit_rate` 只表示 top-k 是否包含参考答案所在页，最终以 LLM judge 的 `qa_accuracy` 为主。代码 QA 只测 keyword 召回面（检索命中 5/5，但答案不是 vector/graph 消融结果，那由 A3 `code-eval` 报告覆盖）；live 代码索引已于 2027-01-02 刷新为 258 文件 / 2015 符号 / 2015 向量（行号与 main 对齐），但符号 `snippet` 仍只存 400 字，因此 QA 上下文需 `--code-src-root` 补完整符号体，否则 `code-qa-4/5` 这类细节题会因截断答不出。
 
 ### 跨领域评测矩阵 `yongyi eval-matrix`
 
 `yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--domain-qa FILE] [--code FILE] [--out bench/memory-eval-matrix.json]` 把报告归一成 `memory-eval-matrix/1`：LongMemEval-S 端到端 QA（含 evidence hit@k / recall@k）、领域检索（finance/legal/erp/content/research）、领域端到端问答（5 域 + code）、代码检索（mechanism variants）；然后给出 `coverage` 与 `gaps`。它不做模型调用，可在长跑 QA 期间随时重建；未传 `--domain-qa` 或报告不存在时，answer_qa 仍如实记为 `missing`。
 
 矩阵报告落盘 `bench/memory-eval-matrix.json`；长跑 `k=10` 报告生成后无需改代码，重新执行命令即自动优先读取 k=10 报告。
-当前（2027-01-02）矩阵已重建：LongMemEval-S k=10 500 题、295 正确、`qa_accuracy=0.590`、0 errors / 0 judge_unparsed、evidence hit@k=0.962、recall@k=0.906；领域检索 5 域 15 题 15/15（hit@1/MRR/recall=1）；领域答案评测 20 题 19 对、`qa_accuracy=0.95`（5 域各 3/3，code 4/5）；代码检索 active `keyword+vector+graph` 18 题 hit@10=0.944、NDCG@10=0.805。coverage：long-memory-dialogue/finance/legal/erp/content/research/code 全部 `covered`，`gaps=[]`。
+当前（2027-01-02）矩阵已重建：LongMemEval-S k=10 500 题、295 正确、`qa_accuracy=0.590`、0 errors / 0 judge_unparsed、evidence hit@k=0.962、recall@k=0.906；领域检索 5 域 15 题 15/15（hit@1/MRR/recall=1）；领域答案评测 20 题 19 对、`qa_accuracy=0.95`（5 域各 3/3，code 4/5）；代码检索 active `keyword+vector+graph` 18 题 hit@10=0.944、NDCG@10=0.784、MRR=0.733（刷新后 258 文件 / 2015 符号 / 2015 Qwen 向量）。coverage：long-memory-dialogue/finance/legal/erp/content/research/code 全部 `covered`，`gaps=[]`。
 
 > 2027-01-02 冷扫描性能：`/digest` 的关键词候选扫描改走 `distillCandidatesDetailedAsync`（`fs/promises` 异步列目录/读页，`src/distill.ts`），避免旧 wiki 数千页文件同步扫描阻塞 HTTP 事件循环；同步 `distillCandidatesDetailed` 保留给 CLI/测试，异步结果与其逐项一致（`src/test/distill-output-contract.test.ts`）。
 
