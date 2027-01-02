@@ -2113,6 +2113,8 @@ export class RootDb {
   // Companion store like FTS: derived, droppable, never part of the markdown
   // truth. Written with distill pages, deleted with them (forget/drop).
 
+  private pageVectorCache: { model: string; at: number; rows: Array<{ page_rel: string; vector: Float32Array }> } | null = null;
+
   setPageVector(pageRel: string, model: string, vector: Float32Array): void {
     if (!model || !String(model).trim()) {
       // An unnamed model can never match a query (allPageVectors filters by
@@ -2123,6 +2125,7 @@ export class RootDb {
       `INSERT INTO page_vectors (page_rel, model, dim, vector) VALUES (?,?,?,?)
        ON CONFLICT(root_key, page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector`,
     ).run(pageRel, model, vector.length, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
+    this.pageVectorCache = null;
   }
 
   // The model most vectors already live under — the space a new write must
@@ -2165,15 +2168,38 @@ export class RootDb {
   // lane to a re-ranker of keyword hits — anything keyword missed was
   // unreachable no matter how close its embedding. Scan every vector of the
   // query's model instead (page count is small: tens to low hundreds).
+  //
+  // Page the scan too (2027-01-02): a 4096-dim model over ~2k code symbols is
+  // >40MB of base64 JSON, which exceeds pg-sync's 32MB response buffer and
+  // truncates mid-JSON. 256 rows is a few MB per roundtrip for any sane dim.
   allPageVectors(model: string): Array<{ page_rel: string; vector: Float32Array }> {
-    const rows = this.db.prepare("SELECT page_rel, vector, dim FROM page_vectors WHERE model=?").all(model) as Array<{ page_rel: string; vector: Uint8Array; dim: number }>;
-    return rows.map((r) => {
+    // Code/hybrid recall calls this once per query; a 4096-dim model over ~2k
+    // symbols is tens of MB decoded per call. Keep a short-lived in-process
+    // cache so repeated queries don't re-read/re-decode the same PG rows; any
+    // write through this RootDb invalidates it, and a 30s TTL bounds
+    // cross-process staleness (e.g. a distiller writing in another process).
+    const now = Date.now();
+    if (this.pageVectorCache && this.pageVectorCache.model === model && now - this.pageVectorCache.at < 30_000) {
+      return this.pageVectorCache.rows;
+    }
+    const batchSize = 256;
+    const rows: Array<{ page_rel: string; vector: Uint8Array; dim: number }> = [];
+    for (let offset = 0; ; offset += batchSize) {
+      const batch = this.db
+        .prepare("SELECT page_rel, vector, dim FROM page_vectors WHERE model=? ORDER BY page_rel LIMIT ? OFFSET ?")
+        .all(model, batchSize, offset) as Array<{ page_rel: string; vector: Uint8Array; dim: number }>;
+      rows.push(...batch);
+      if (batch.length < batchSize) break;
+    }
+    const decoded = rows.map((r) => {
       // node:sqlite yields Uint8Array (not Buffer) — view it, don't method-call it
       const view = new DataView(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength);
       const out = new Float32Array(r.dim);
       for (let i = 0; i < r.dim; i++) out[i] = view.getFloat32(i * 4, true);
       return { page_rel: r.page_rel, vector: out };
     });
+    this.pageVectorCache = { model, at: Date.now(), rows: decoded };
+    return decoded;
   }
 
   getPageVector(pageRel: string): { model: string; vector: Float32Array } | undefined {
@@ -2190,6 +2216,7 @@ export class RootDb {
 
   dropPageVector(pageRel: string): void {
     this.db.prepare("DELETE FROM page_vectors WHERE page_rel=?").run(pageRel);
+    this.pageVectorCache = null;
   }
 
   vectorModelCounts(): Array<{ model: string; n: number }> {

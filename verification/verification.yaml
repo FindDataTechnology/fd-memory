@@ -111,6 +111,9 @@ bindings:
       同步 distillCandidatesDetailed 保留给 CLI/测试；单测断言两者 candidates/matched/omitted 逐项一致。
       live root 冷调用 GET /digest 返回 200（items=3, notes=1），重启后 /healthz stalls=0、
       event_loop_max_ms 593–1130ms（k=10 评测高负载期间；同步 PG 等待仍是既有限制），watchdog 不再出现 GET /digest 数秒 stall。
+      2027-01-02 向量读路径复查（临时 person token，测后已 revoke）：GET /digest?q=embedding&k=3&project=default
+      返回 200，服务日志 rung=vector items=7 notes=1（ms=30863 与 95092，host load average 曾约 43，/mcp watchdog
+      stalls 2–26s 放大了等待；向量逻辑正常，同步 PG/embed 等待仍是延迟边界）。
   - blueprint: memory-knowledge-fabric
     story: us-mkf-long-term-durability
     scenario: A1
@@ -267,6 +270,7 @@ bindings:
     scenario: A3
     tests:
       - "src/test/code-eval.test.ts::code-eval ablates keyword/graph/vector and the gate keeps only positive-gain mechanisms"
+      - "src/test/code-eval.test.ts::codeMechanismGate keeps graph when its gain is marginal on top of vector (Qwen 2027-01-02 shape)"
       - "src/test/code-eval.test.ts::shipped internal code-eval dataset loads with all three families and valid refs shape"
     evidenceMode: real
     note: >-
@@ -283,19 +287,26 @@ bindings:
       NDCG 0.657; gate kept keyword+graph (NDCG +0.075); vector variants unavailable (embed sidecar off); reports
       committed at bench/code-memory-live-report.json and bench/code-memory-internal-report.json. Related suite:
       25/25 tests pass on Mac against real PG (memory-recipes, memory-mechanisms, memory-profiles, code-memory,
-      code-eval); live com.finddata.yongyi-server restarted on the new build and /healthz ok. 2027-01-01 follow-up:
-      full live reindex (245 files: TS 186 / JS 37 / Python 22; 1885 symbols; 8430 edges) and a real dense-vector
-      ablation using local fastembed 0.10.1 Jina code model (jinaai/jina-embeddings-v2-base-code, 768d,
-      1885/1885 symbol vectors): keyword NDCG@10 0.610 / hit@10 0.778 → keyword+vector NDCG@10 0.798 /
-      hit@10 0.944 (+0.355 gate); keyword+vector+graph identical to keyword+vector; gate keeps keyword+graph+vector.
-      This is a local code-specialized embedding; the earlier "gateway has no embedding model" note was inferred
-      from the chat gateway's /v1/models list and is superseded on 2027-01-02: the platform has a dedicated embedding lane
-      (MEMORY_EMBED_*, group=embedding-interactive, Qwen/Qwen3-Embedding-8B 4096d) whose /v1/embeddings returns 200/4096d
-      after fixing the embedding gateway upstream proxy binding, local distiller /embed returns 4096d, and the fd-memory
-      /digest read path was verified end-to-end on the same day: rung=vector with no fallback model_note, /admin/metrics.embed
-      samples=3 ok=3 failed=0 (ms_p50=2371, ms_p90=11916, ms_max=11916); deployment raises FD_MEMORY_DIGEST_EMBED_DEADLINE_MS
-      cap to 15000 because the default 3500ms misclassified occasional ~10s embedding latency as timeout. Qwen code-vector ablation has
-      not been run yet; local Jina vectors were removed after evaluation. Reports:
+      code-eval); live com.finddata.yongyi-server restarted on the new build and /healthz ok. 2027-01-01 Jina baseline: full live reindex (245 files: TS 186 / JS 37 / Python 22; 1885 symbols;
+      8430 edges) and a real dense-vector ablation using local fastembed 0.10.1 Jina code model
+      (jinaai/jina-embeddings-v2-base-code, 768d, 1885/1885 symbol vectors, legacy graph ranking): keyword NDCG@10
+      0.610 / hit@10 0.778 -> keyword+vector NDCG@10 0.798 / hit@10 0.944; keyword+vector+graph identical to
+      keyword+vector; gate kept keyword+graph+vector. The earlier "gateway has no embedding model" note was inferred
+      from the chat gateway's /v1/models list and is superseded on 2027-01-02: the platform has a dedicated embedding
+      lane (MEMORY_EMBED_*, group=embedding-interactive, Qwen/Qwen3-Embedding-8B 4096d; /v1/embeddings 200/4096d;
+      not chat /v1/models); /digest read path verified rung=vector, metrics.embed samples=3 ok=3 failed=0;
+      FD_MEMORY_DIGEST_EMBED_DEADLINE_MS cap 15000. 2027-01-02 Qwen live A3: reembedded the live root
+      (live root <live-root>) with `yongyi code-index --reembed`: 257 files (TS 196 / JS 39 / Python 22), 1994
+      symbols, 8842 edges, 1994 Qwen vectors written, 0 skipped/cleared/errors; the 1994 Qwen vectors are retained
+      in the live root because they match the live embedding model. `code-eval --embed` on
+      bench/code-memory-internal.json (18 cases, k=10, budget=2000, default ego graph): keyword hit@10 0.778 /
+      NDCG 0.604; keyword+graph same; keyword+vector hit@10 0.889 / NDCG 0.794; keyword+vector+graph hit@10 0.944 /
+      NDCG 0.805; symmetric gate keeps keyword+graph+vector with graph +0.067 marginal on keyword+vector (standalone
+      0.000) and vector +0.368. Fixes along the way: sidecarEmbed FD_MEMORY_EMBED_TIMEOUT_MS (default 30s, cap 600s;
+      Qwen run used 190000) + one retry on stale keep-alive ECONNRESET/EPIPE/UND_ERR_SOCKET; RootDb.allPageVectors
+      256-row paging + 30s in-process cache invalidated on writes (1994x4096d rows exceed pg-sync's 32MB JSON
+      response cap and truncated mid-JSON before). Targeted vectors.test.js + embed-gate.test.js 13/13 pass;
+      codeMechanismGate marginal-gain unit test added. Reports:
       bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
@@ -364,8 +375,9 @@ bindings:
       erp, content, research, code. 2027-01-02 matrix regenerated against the k=10 LongMemEval report:
       long_memory_qa k=10 500 questions, 295 correct, qa_accuracy 0.590, 0 errors / 0 judge_unparsed,
       evidence hit@k 0.962, recall@k 0.906, abstention 13/30; domain retrieval 12/12 hit@1/MRR/recall=1;
-      code retrieval active keyword+vector+graph 18 questions hit@10 0.944, NDCG@10 0.798 (Jina code 768-dim
-      ablation; Qwen re-embed pending). Current coverage: long-memory-dialogue covered; finance/legal/erp/content/code
+      code retrieval active keyword+vector+graph 18 questions hit@10 0.944, NDCG@10 0.805 (Qwen/Qwen3-Embedding-8B
+      4096-dim live ablation on 257 files / 1994 symbols; gate keeps keyword+graph+vector with graph +0.067
+      marginal on keyword+vector, vector +0.368). Current coverage: long-memory-dialogue covered; finance/legal/erp/content/code
       partial (retrieval only, domain answer QA missing); research missing. Tests 2/2 pass; `yongyi eval-matrix`
       CLI exit 0 on current reports. Does not call models and never invents metrics for missing sources.
   - blueprint: memory-knowledge-fabric

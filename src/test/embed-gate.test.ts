@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { serializeEmbed, __resetEmbedGate, embedLaneCoolingDown, noteEmbedOutcome } from "../embed-gate.js";
+import { sidecarEmbed } from "../distill-scheduler.js";
 
 function slowEmbed(ms: number) {
   let active = 0, maxActive = 0, calls = 0;
@@ -64,4 +65,39 @@ test("adaptive skip: two consecutive slow outcomes open a cooldown; success rese
   noteEmbedOutcome(false);
   noteEmbedOutcome(true);
   assert.equal(embedLaneCoolingDown(), false, "one success takes a strike off, no cooldown yet");
+});
+
+test("sidecarEmbed: retries once when a pooled keep-alive socket resets (ECONNRESET)", async () => {
+  let calls = 0;
+  const fetchImpl = ((_url: string, _init?: RequestInit) => {
+    calls++;
+    if (calls === 1) {
+      return Promise.reject(new TypeError("fetch failed", { cause: Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }) }));
+    }
+    return Promise.resolve(new Response(JSON.stringify({ vectors: [[1, 2]], model: "m", tokens: 1 }), { status: 200, headers: { "content-type": "application/json" } }));
+  }) as unknown as typeof fetch;
+  const out = await sidecarEmbed({ FD_MEMORY_DISTILLER_URL: "http://127.0.0.1:9", FD_MEMORY_EMBED_TIMEOUT_MS: "1000" }, ["a"], fetchImpl);
+  assert.equal(calls, 2);
+  assert.deepEqual(out.vectors, [[1, 2]]);
+  assert.equal(out.model, "m");
+});
+
+test("sidecarEmbed: FD_MEMORY_EMBED_TIMEOUT_MS overrides the 30s abort for bulk reembed batches", async () => {
+  let aborted = false;
+  const fetchImpl = ((_url: string, init?: RequestInit) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener("abort", () => {
+      aborted = true;
+      const e = new Error("aborted");
+      e.name = "AbortError";
+      reject(e);
+    });
+  })) as unknown as typeof fetch;
+  const t0 = Date.now();
+  await assert.rejects(
+    () => sidecarEmbed({ FD_MEMORY_DISTILLER_URL: "http://127.0.0.1:9", FD_MEMORY_EMBED_TIMEOUT_MS: "60" }, ["a"], fetchImpl),
+    /aborted/,
+  );
+  const elapsed = Date.now() - t0;
+  assert.equal(aborted, true);
+  assert.ok(elapsed >= 40 && elapsed < 1000, `uses the configured timeout, not the 30s default (elapsed=${elapsed}ms)`);
 });

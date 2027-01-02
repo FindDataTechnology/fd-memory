@@ -1122,7 +1122,9 @@ export function embedDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
 
 // Standalone sidecar /embed call (extracted from the scheduler by
 // add-cluster-digest-injection — the /digest platform-seam face shares the
-// exact same wire): POST texts, 30s abort, structured failure.
+// exact same wire): POST texts, 30s abort (override with
+// FD_MEMORY_EMBED_TIMEOUT_MS for bulk code-symbol reembed batches),
+// structured failure.
 export async function sidecarEmbed(
   env: NodeJS.ProcessEnv | undefined,
   texts: string[],
@@ -1131,14 +1133,31 @@ export async function sidecarEmbed(
 ): Promise<{ vectors: number[][]; model: string; tokens: number }> {
   const url = String(urlOverride ?? env?.FD_MEMORY_DISTILLER_URL ?? "").replace(/\/+$/, "");
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 30_000);
+  const configuredTimeout = Number(env?.FD_MEMORY_EMBED_TIMEOUT_MS);
+  const timeoutMs = Number.isFinite(configuredTimeout) && configuredTimeout > 0
+    ? Math.min(Math.floor(configuredTimeout), 600_000)
+    : 30_000;
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetchImpl(`${url}/embed`, {
+    const doFetch = () => fetchImpl(`${url}/embed`, {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${env?.DISTILLER_SHARED_TOKEN ?? ""}` },
       body: JSON.stringify({ texts }),
       signal: controller.signal,
     });
+    let res: Response;
+    try {
+      res = await doFetch();
+    } catch (e) {
+      // Node's fetch (undici) pools keep-alive sockets; a sidecar's default
+      // 5s idle keep-alive close can surface as ECONNRESET on the next POST.
+      // Retry once on a reset/closed socket (honoring the same abort deadline);
+      // timeouts/aborts and HTTP errors are never retried.
+      const code = String((e as { cause?: { code?: string } })?.cause?.code ?? (e as { code?: string })?.code ?? "");
+      const resetSocket = /^(ECONNRESET|EPIPE|UND_ERR_SOCKET)$/.test(code);
+      if (controller.signal.aborted || !resetSocket) throw e;
+      res = await doFetch();
+    }
     if (!res.ok) throw new Error(`embed HTTP ${res.status}`);
     const doc = (await res.json()) as { vectors: number[][]; model: string; tokens: number; errors?: string[] };
     if (doc.errors?.length) throw new Error(doc.errors.join("; "));
