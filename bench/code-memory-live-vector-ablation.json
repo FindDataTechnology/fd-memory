@@ -55,17 +55,17 @@
       "recall": 0.8889,
       "mrr": 0.6917,
       "ndcg": 0.7391,
-      "avg_tokens": 1076.5
+      "avg_tokens": 1082.5
     },
     {
       "variant": "keyword+vector+graph",
       "available": true,
-      "hit1": 0.6667,
+      "hit1": 0.6111,
       "hit_k": 0.9444,
       "recall": 0.9444,
-      "mrr": 0.7333,
-      "ndcg": 0.7836,
-      "avg_tokens": 1073.2222
+      "mrr": 0.7056,
+      "ndcg": 0.7631,
+      "avg_tokens": 1075.9444
     }
   ],
   "gate": {
@@ -76,12 +76,74 @@
       "vector"
     ],
     "dropped_mechanisms": [],
-    "reason": "graph +0.100 (ndcg+recall, marginal on keyword+vector); vector +0.347 (ndcg+recall)"
+    "reason": "graph +0.079 (ndcg+recall, marginal on keyword+vector); vector +0.326 (ndcg+recall)"
   },
   "notes": [
-    "Refreshed live code index (2027-01-02, after PR #10) via `yongyi code-index --embed`: 258 files / 2015 symbols / 8994 edges / 2015 Qwen3-Embedding-8B 4096-dim vectors (1:1 with symbols; a transient 32-vector batch timeout was filled in smaller batches, final missing=0 extra=0).",
-    "Compared with the prior 2027-01-02 morning snapshot (257 files / 1994 symbols / 8842 edges): keyword-only metrics unchanged; keyword+vector NDCG 0.794 -> 0.739; keyword+vector+graph NDCG 0.805 -> 0.784 and MRR 0.759 -> 0.733, hit@10 stays 0.944. The shift reflects refreshed symbol snippets/line ranges and 21 new symbols, not an embedding-model change.",
-    "graph is evaluated with the default ego ranking; keyword+graph ties keyword standalone, but graph adds +0.100 (NDCG+recall) on top of keyword+vector, so the symmetric gate keeps keyword+graph+vector (vector +0.347).",
+    "Live code index (2027-01-02 after PR #10): 258 files (TS 196 / JS 40 / Python 22) / 2015 symbols / 8994 edges / 2015 Qwen/Qwen3-Embedding-8B 4096-dim vectors, 1:1 with symbols (missing=0 extra=0; one 32-vector batch timeout was filled in smaller batches).",
+    "Fair A3 ablation (2027-01-02 afternoon): code-eval caches each query embedding once and reuses it across keyword+vector and keyword+vector+graph, so graph marginal gain is not confounded by sidecar embedding variance. Fresh live run (ego default): keyword hit@10 0.778 / NDCG 0.604; keyword+graph identical; keyword+vector 0.889 / 0.739 / MRR 0.692; keyword+vector+graph 0.944 / 0.763 / MRR 0.706; gate keeps keyword+graph+vector (graph +0.079 marginal on keyword+vector, vector +0.326).",
+    "The earlier PR #11 report (keyword+vector+graph NDCG 0.784 / MRR 0.733, graph +0.100) called the sidecar separately for each vector variant; a slight run-to-run embedding shift flipped the near-tied rq-index-repo pair (loadCodeSymbols vs indexCodeRepo) in the graph variant only, so the extra gain was embedding noise rather than graph ranking. The reproducible numbers are the refreshed values above.",
+    "Opt-in heavier graph ranking graphRanking=\"ppr\" is implemented and evaluated on the same cached embeddings: hit@10 0.944 / MRR 0.710 / NDCG 0.767 (vs ego 0.944 / 0.706 / 0.763), with the only rank change being the relational caller query moving 4->3; ego stays the default because the gain is marginal and PPR adds ~0.4s warm latency per query.",
     "The 2015 Qwen vectors remain in the live root page_vectors; page_vectors is derived data and can be rebuilt. Historical Jina baseline (2027-01-01, 245 files / 1885 symbols / 768-dim) remains in README and git history."
-  ]
+  ],
+  "graph_ranking": {
+    "default": "ego",
+    "experiment": "ppr",
+    "adopted_default": false,
+    "fair_ablation": "same query embedding reused across keyword+vector and keyword+vector+graph within one code-eval run (query-embedding cache); removes Qwen sidecar run-to-run variance that flipped near-tied hits in the earlier report",
+    "ego_report": "bench/code-memory-live-vector-report.json",
+    "ppr_report": "bench/code-memory-live-ppr-report.json",
+    "ppr_variants": [
+      {
+        "variant": "keyword",
+        "available": true,
+        "hit1": 0.4444,
+        "hit_k": 0.7778,
+        "recall": 0.7778,
+        "mrr": 0.5486,
+        "ndcg": 0.6036,
+        "avg_tokens": 1061.7222
+      },
+      {
+        "variant": "keyword+graph",
+        "available": true,
+        "hit1": 0.4444,
+        "hit_k": 0.7778,
+        "recall": 0.7778,
+        "mrr": 0.5486,
+        "ndcg": 0.6036,
+        "avg_tokens": 1055.2778
+      },
+      {
+        "variant": "keyword+vector",
+        "available": true,
+        "hit1": 0.6111,
+        "hit_k": 0.8889,
+        "recall": 0.8889,
+        "mrr": 0.6917,
+        "ndcg": 0.7391,
+        "avg_tokens": 1082.5
+      },
+      {
+        "variant": "keyword+vector+graph",
+        "available": true,
+        "hit1": 0.6111,
+        "hit_k": 0.9444,
+        "recall": 0.9444,
+        "mrr": 0.7102,
+        "ndcg": 0.7669,
+        "avg_tokens": 1081.4444
+      }
+    ],
+    "ppr_gate": {
+      "baseline": "keyword",
+      "kept_mechanisms": [
+        "keyword",
+        "graph",
+        "vector"
+      ],
+      "dropped_mechanisms": [],
+      "reason": "graph +0.083 (ndcg+recall, marginal on keyword+vector); vector +0.330 (ndcg+recall)"
+    },
+    "ppr_note": "opt-in graphRanking=\"ppr\" (weighted seed prior, PPR propagation without boosting existing non-seed hits on non-relational queries) reaches hit@10 0.944 / MRR 0.710 / NDCG 0.767 vs ego 0.944 / 0.706 / 0.763; only a relational caller query moves rank 4->3, so ego remains default."
+  }
 }

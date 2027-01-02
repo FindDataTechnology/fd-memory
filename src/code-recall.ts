@@ -5,7 +5,8 @@
 //   vector    embed the query, cosine over code:<repo>@<sym_id> page_vectors
 //   graph     caller/callee/defines/imports expansion over code_edges: default
 //             ego ranking (rankEgoGraph, weighted + decayed, 3 hops max, cycles
-//             scored once); graphRanking="legacy" keeps the 1–2 hop graphExpand
+//             scored once); graphRanking="ppr" adds an opt-in weighted
+//             personalized-PageRank graph face; "legacy" keeps the 1–2 hop graphExpand
 //   fusion    reciprocal-rank fusion (RRF) across the faces that ran
 //   view      token-budgeted repo-map (signature-level hits, snippet preview)
 //
@@ -15,7 +16,7 @@
 import type { StoreRoot } from "./store.js";
 import { type CodeSymbol, CODE_VECTOR_PREFIX, codeVectorKey, loadCodeSymbols } from "./code-index.js";
 import { cosine, type EmbedFn } from "./profile-recall.js";
-import { type EgoEdge, rankEgoGraph } from "./code-ego-graph.js";
+import { type EgoEdge, rankEgoGraph, rankPprGraph } from "./code-ego-graph.js";
 
 export interface CodeRecallArgs {
   root: StoreRoot;
@@ -35,9 +36,12 @@ export interface CodeRecallArgs {
   /**
    * graph face ranking: "ego" (default) ranks seeds + neighbourhood with
    * weighted/decayed multi-hop propagation (rankEgoGraph, 3 hops max);
+   * "ppr" runs a weighted personalized PageRank graph face over fused seeds;
    * "legacy" keeps the original exact-name/vector-seed 1–2 hop graphExpand.
    */
-  graphRanking?: "ego" | "legacy";
+  graphRanking?: "ego" | "ppr" | "legacy";
+  /** override the non-relational graph face weight (relational queries always use 1) */
+  graphWeight?: number;
 }
 
 export interface CodeKeywordInfo {
@@ -398,23 +402,7 @@ function graphExpandEgo(
   const info: CodeGraphInfo = { seeds: seeds.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
   if (seeds.length === 0) return info;
 
-  let rows: Array<{ from_ref: string; to_ref: string; relation: string }> = [];
-  try {
-    rows = root.db.db.prepare("SELECT from_ref, to_ref, relation FROM code_edges WHERE repo=?").all(repo) as unknown as Array<{ from_ref: string; to_ref: string; relation: string }>;
-  } catch {
-    rows = [];
-  }
-  const edges: EgoEdge[] = [];
-  for (const r of rows) {
-    const fromRef = String(r.from_ref);
-    const toRef = String(r.to_ref);
-    if (!fromRef.startsWith("sym:") || !toRef.startsWith("sym:")) continue;
-    const from = fromRef.slice(4);
-    const to = toRef.slice(4);
-    if (!symbolsById.has(from) || !symbolsById.has(to)) continue;
-    edges.push({ from, to, relation: String(r.relation) });
-  }
-
+  const edges = loadCodeSymbolEdges(root, repo, symbolsById);
   const ranked = rankEgoGraph(edges, { seeds });
   let order = 0;
   for (const node of ranked) {
@@ -434,6 +422,91 @@ function graphExpandEgo(
     }
     if (!existing && info.neighbors >= cap) break;
     const f = existing ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+    f.score += weight * (1 / (RRF_K + order + 1));
+    order++;
+    f.sources.add("graph");
+    for (const v of node.via) f.via.push({ from: v.from, relation: v.relation, hop: v.hop });
+    if (!existing) {
+      fused.set(node.symId, f);
+      info.neighbors++;
+    }
+    info.hops = Math.max(info.hops, node.hop);
+    for (const v of node.via) {
+      if (v.direction === "out") info.outgoing++;
+      else info.incoming++;
+    }
+  }
+  return info;
+}
+
+
+function loadCodeSymbolEdges(
+  root: StoreRoot,
+  repo: string,
+  symbolsById: Map<string, CodeSymbol>,
+): EgoEdge[] {
+  let rows: Array<{ from_ref: string; to_ref: string; relation: string }> = [];
+  try {
+    rows = root.db.db.prepare("SELECT from_ref, to_ref, relation FROM code_edges WHERE repo=?").all(repo) as unknown as Array<{ from_ref: string; to_ref: string; relation: string }>;
+  } catch {
+    rows = [];
+  }
+  const edges: EgoEdge[] = [];
+  for (const r of rows) {
+    const fromRef = String(r.from_ref);
+    const toRef = String(r.to_ref);
+    if (!fromRef.startsWith("sym:") || !toRef.startsWith("sym:")) continue;
+    const from = fromRef.slice(4);
+    const to = toRef.slice(4);
+    if (!symbolsById.has(from) || !symbolsById.has(to)) continue;
+    edges.push({ from, to, relation: String(r.relation) });
+  }
+  return edges;
+}
+
+const PPR_SEED_LIMIT = 12;
+const PPR_NODE_CAP = 80;
+
+function graphExpandPpr(
+  root: StoreRoot,
+  repo: string,
+  symbolsById: Map<string, CodeSymbol>,
+  fused: Map<string, Fused>,
+  opts: { weight?: number; cap?: number; seedLimit?: number; boostExisting?: boolean } = {},
+): CodeGraphInfo {
+  const cap = Math.max(1, opts.cap ?? PPR_NODE_CAP);
+  const weight = opts.weight ?? 0.35;
+  const boostExisting = opts.boostExisting === true;
+  const seedEntries = [...fused.entries()]
+    .filter(([, f]) => (f.sources.has("keyword") || f.sources.has("vector")) && f.score > 0)
+    .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
+    .slice(0, Math.max(1, opts.seedLimit ?? PPR_SEED_LIMIT));
+  const seedWeights: Record<string, number> = {};
+  for (const [id, f] of seedEntries) seedWeights[id] = f.score;
+  const info: CodeGraphInfo = { seeds: seedEntries.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  if (seedEntries.length === 0) return info;
+
+  const edges = loadCodeSymbolEdges(root, repo, symbolsById);
+  const ranked = rankPprGraph(edges, { seeds: seedWeights, maxNodes: cap });
+  let order = 0;
+  for (const node of ranked) {
+    const sym = symbolsById.get(node.symId);
+    if (!sym) continue;
+    const existing = fused.get(node.symId);
+    if (existing && !boostExisting) {
+      // Keep the keyword/vector rank; only annotate the graph arrival.
+      existing.sources.add("graph");
+      for (const v of node.via) existing.via.push({ from: v.from, relation: v.relation, hop: v.hop });
+      info.hops = Math.max(info.hops, node.hop);
+      for (const v of node.via) {
+        if (v.direction === "out") info.outgoing++;
+        else info.incoming++;
+      }
+      continue;
+    }
+    const f = existing ?? { repo, sym, score: 0, sources: new Set<string>(), via: [] };
+    // A graph face carries its own RRF contribution; overlapping candidates
+    // receive the boost only on relational queries (same fusion rule as ego).
     f.score += weight * (1 / (RRF_K + order + 1));
     order++;
     f.sources.add("graph");
@@ -581,7 +654,13 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
         /\b(who|which|what)\b[^?]*\bcalls?\b|\bcallers?\b|\bwho calls\b|\breferences? to\b/i.test(query) ||
         /谁调用|调用方|谁引用|引用方/.test(query);
       let g: CodeGraphInfo | null = null;
-      if (args.graphRanking === "legacy") {
+      if (args.graphRanking === "ppr") {
+        const ppr = graphExpandPpr(root, repo, byId, fused, {
+          weight: relational ? 1 : (args.graphWeight ?? 0.35),
+          boostExisting: relational,
+        });
+        if (ppr.seeds > 0) g = ppr;
+      } else if (args.graphRanking === "legacy") {
         // Legacy entity-anchored expansion: only anchor on symbols named exactly
         // by a query token (e.g. "who calls parseCodeFile") or vector seeds.
         const tokenSet = new Set(tokens);
@@ -607,7 +686,7 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
         }
       } else {
         const ego = graphExpandEgo(root, repo, byId, fused, {
-          weight: relational ? 1 : 0.35,
+          weight: relational ? 1 : (args.graphWeight ?? 0.35),
           boostExisting: relational,
         });
         if (ego.seeds > 0) g = ego;

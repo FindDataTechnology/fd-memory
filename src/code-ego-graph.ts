@@ -169,3 +169,193 @@ export function rankEgoGraph(edges: EgoEdge[], opts: EgoGraphOptions): EgoNode[]
   out.sort((a, b) => b.score - a.score || a.hop - b.hop || cmp(a.symId, b.symId));
   return out.slice(0, maxNodes);
 }
+
+// ---------------------------------------------------------------------------
+// Personalized PageRank (PPR) graph face — heavier retrieval expansion.
+//
+// Where rankEgoGraph assigns every seed equal mass and keeps only the best
+// single path per node, rankPprGraph:
+//   - starts from a *weighted* seed prior (keyword/vector fusion scores);
+//   - walks weighted edges repeatedly (bounded iterations, damped teleport
+//     back to the seeds), so multi-path and cyclic support accumulates;
+//   - normalizes outgoing mass by weighted degree so hubs don't drown leaves;
+//   - returns non-seed nodes ranked by stationary graph mass, with via
+//     provenance from the strongest incoming contribution and BFS hop depth.
+//
+// Pure over edges/options (no DB/IO), deterministic, unit-testable.
+// ---------------------------------------------------------------------------
+
+export interface PprGraphOptions {
+  /** seed ids (uniform) or seed id → positive prior weight (normalized) */
+  seeds: string[] | Record<string, number>;
+  /** walking probability per step (default 0.65, clamped to 0..0.95) */
+  damping?: number;
+  /** max power iterations (default 60, clamped 1..200) */
+  maxIterations?: number;
+  /** max nodes returned (default 80) */
+  maxNodes?: number;
+  /** relation → weight overrides on top of EGO_DEFAULT_EDGE_WEIGHTS */
+  edgeWeights?: Record<string, number>;
+  /** max via entries kept per node (default 3) */
+  maxViaPerNode?: number;
+  /** include seed nodes in output (default false) */
+  includeSeeds?: boolean;
+  /** L1 convergence tolerance (default 1e-9) */
+  tolerance?: number;
+}
+
+export interface PprNode {
+  symId: string;
+  score: number;
+  hop: number;
+  via: EgoVia[];
+}
+
+interface PprAdj extends Adj {
+  weight: number;
+}
+
+export function rankPprGraph(edges: EgoEdge[], opts: PprGraphOptions): PprNode[] {
+  const prior = new Map<string, number>();
+  if (Array.isArray(opts.seeds)) {
+    const uniq = [...new Set(opts.seeds.filter((s) => typeof s === "string" && s.length > 0))];
+    for (const id of uniq) prior.set(id, 1 / uniq.length);
+  } else if (opts.seeds && typeof opts.seeds === "object") {
+    let total = 0;
+    for (const [id, w] of Object.entries(opts.seeds)) {
+      if (typeof id !== "string" || !id || typeof w !== "number" || !Number.isFinite(w) || w <= 0) continue;
+      prior.set(id, w);
+      total += w;
+    }
+    if (total > 0) for (const [id, w] of [...prior]) prior.set(id, w / total);
+  }
+  if (prior.size === 0) return [];
+  const seedSet = new Set(prior.keys());
+
+  const damping = Math.max(0, Math.min(0.95, opts.damping ?? 0.65));
+  const maxIterations = Math.max(1, Math.min(200, Math.floor(opts.maxIterations ?? 60)));
+  const maxNodes = Math.max(0, Math.floor(opts.maxNodes ?? 80));
+  const maxVia = Math.max(1, Math.floor(opts.maxViaPerNode ?? 3));
+  const tolerance = Math.max(1e-15, opts.tolerance ?? 1e-9);
+  const includeSeeds = opts.includeSeeds === true;
+  const weights: Record<string, number> = { ...EGO_DEFAULT_EDGE_WEIGHTS, ...(opts.edgeWeights ?? {}) };
+  const weightOf = (relation: string): number => {
+    const w = Object.prototype.hasOwnProperty.call(weights, relation) ? weights[relation] : EGO_UNKNOWN_EDGE_WEIGHT;
+    return typeof w === "number" && Number.isFinite(w) && w > 0 ? w : 0;
+  };
+
+  const adj = new Map<string, PprAdj[]>();
+  const add = (node: string, edge: PprAdj): void => {
+    if (!node || !edge.neighbor || node === edge.neighbor || edge.weight <= 0) return;
+    const list = adj.get(node);
+    if (list) list.push(edge);
+    else adj.set(node, [edge]);
+  };
+  for (const e of edges ?? []) {
+    if (!e || typeof e.from !== "string" || typeof e.to !== "string" || !e.from || !e.to || e.from === e.to) continue;
+    const relation = String(e.relation ?? "");
+    const w = weightOf(relation);
+    if (w <= 0) continue;
+    add(e.from, { neighbor: e.to, relation, direction: "out", weight: w });
+    add(e.to, { neighbor: e.from, relation, direction: "in", weight: w });
+  }
+  for (const list of adj.values()) {
+    list.sort(
+      (a, b) =>
+        cmp(a.neighbor, b.neighbor) ||
+        cmp(a.relation, b.relation) ||
+        cmp(a.direction, b.direction),
+    );
+  }
+  const degree = new Map<string, number>();
+  for (const [node, list] of adj) {
+    let sum = 0;
+    for (const e of list) sum += e.weight;
+    degree.set(node, sum);
+  }
+
+  let mass = new Map<string, number>(prior);
+  for (let iter = 0; iter < maxIterations; iter++) {
+    const next = new Map<string, number>();
+    // Teleport mass back to the weighted seed prior.
+    for (const [id, p] of prior) next.set(id, (1 - damping) * p);
+    for (const [node, m] of mass) {
+      if (m <= EPS) continue;
+      const list = adj.get(node);
+      const deg = degree.get(node) ?? 0;
+      if (!list || deg <= 0) {
+        // A dangling seed keeps its mass in place (its teleport share already applied).
+        if (seedSet.has(node)) next.set(node, (next.get(node) ?? 0) + damping * m);
+        continue;
+      }
+      for (const e of list) {
+        const addMass = damping * m * (e.weight / deg);
+        if (addMass <= EPS) continue;
+        next.set(e.neighbor, (next.get(e.neighbor) ?? 0) + addMass);
+      }
+    }
+    let diff = 0;
+    for (const id of new Set([...mass.keys(), ...next.keys()])) {
+      diff += Math.abs((next.get(id) ?? 0) - (mass.get(id) ?? 0));
+    }
+    mass = next;
+    if (diff < tolerance) break;
+  }
+
+  // BFS hop distance from any seed over the same weighted adjacency.
+  const hop = new Map<string, number>();
+  let frontier: string[] = [...seedSet].sort(cmp);
+  for (const id of frontier) hop.set(id, 0);
+  for (let d = 1; frontier.length > 0 && d <= 12; d++) {
+    const next: string[] = [];
+    for (const node of frontier) {
+      for (const e of adj.get(node) ?? []) {
+        if (hop.has(e.neighbor)) continue;
+        hop.set(e.neighbor, d);
+        next.push(e.neighbor);
+      }
+    }
+    frontier = next.sort(cmp);
+  }
+
+  const out: PprNode[] = [];
+  for (const [symId, score] of mass) {
+    if (score <= EPS) continue;
+    if (!includeSeeds && seedSet.has(symId)) continue;
+    const vias: Array<{ entry: EgoVia; mass: number }> = [];
+    for (const e of adj.get(symId) ?? []) {
+      const from = e.neighbor;
+      const fromMass = mass.get(from) ?? 0;
+      const deg = degree.get(from) ?? 0;
+      if (from === symId || fromMass <= EPS || deg <= 0) continue;
+      const contrib = damping * fromMass * (e.weight / deg);
+      if (contrib <= EPS) continue;
+      // e.direction is relative to symId → from; the traversal that brought
+      // mass here is from → symId, i.e. the opposite direction.
+      vias.push({
+        entry: {
+          from,
+          relation: e.relation,
+          hop: hop.get(symId) ?? 1,
+          direction: e.direction === "out" ? "in" : "out",
+        },
+        mass: contrib,
+      });
+    }
+    vias.sort(
+      (a, b) =>
+        b.mass - a.mass ||
+        cmp(a.entry.from, b.entry.from) ||
+        cmp(a.entry.relation, b.entry.relation) ||
+        cmp(a.entry.direction, b.entry.direction),
+    );
+    out.push({
+      symId,
+      score,
+      hop: hop.get(symId) ?? 1,
+      via: vias.slice(0, maxVia).map((x) => ({ ...x.entry })),
+    });
+  }
+  out.sort((a, b) => b.score - a.score || a.hop - b.hop || cmp(a.symId, b.symId));
+  return out.slice(0, maxNodes);
+}

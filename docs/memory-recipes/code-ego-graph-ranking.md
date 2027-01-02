@@ -1,6 +1,6 @@
 # 代码 ego 图排序（memory-code-graph-ranking）
 
-代码记忆的 `graph` 面从「只按精确符号名 seed 做 1–2 跳 `graphExpand`」升级为默认的 **ego 图排序**（`rankEgoGraph`）：从融合结果 top K 的 keyword/vector 命中出发，沿 `code_edges` 双向传播，按边权与逐跳衰减打分，支持自然语言描述型查询命中 2 跳邻居。旧的 `graphExpand` 保留为 `graphRanking: "legacy"` 回切路径。
+代码记忆的 `graph` 面从「只按精确符号名 seed 做 1–2 跳 `graphExpand`」升级为默认的 **ego 图排序**（`rankEgoGraph`）：从融合结果 top K 的 keyword/vector 命中出发，沿 `code_edges` 双向传播，按边权与逐跳衰减打分，支持自然语言描述型查询命中 2 跳邻居。2027-01-02 新增可选的更重图排序 **PPR 图面**（`rankPprGraph`，`graphRanking: "ppr"`：加权 seed 先验的 personalized PageRank），实测只比 ego 高 0.004 NDCG 且更慢，默认仍为 `ego`。旧的 `graphExpand` 保留为 `graphRanking: "legacy"` 回切路径。
 
 ## 算法与参数（`src/code-ego-graph.ts`）
 
@@ -47,7 +47,8 @@ export function rankEgoGraph(edges: EgoEdge[], opts: EgoGraphOptions): EgoNode[]
 `CodeRecallArgs` 新增：
 
 ```ts
-graphRanking?: "ego" | "legacy"; // 默认 "ego"
+graphRanking?: "ego" | "ppr" | "legacy"; // 默认 "ego"
+graphWeight?: number; // 可选：覆盖非 relational 查询的图融合权重（默认 0.35；relational 固定 1）
 ```
 
 `graphRanking: "ego"`（默认）：
@@ -57,6 +58,21 @@ graphRanking?: "ego" | "legacy"; // 默认 "ego"
 3. **融合**：`rankEgoGraph` 结果按排序逐一并入原 RRF 融合表——新节点 `score += weight * (1/(RRF_K + order + 1))`（默认 `weight=0.35`，relational 查询 `weight=1` 并给已有节点加权，复用旧规则）；已有关键词/向量命中默认只补 `sources`（含 `"graph"`）与 `via`，不降原分数。新节点上限 `cap=60`。
 4. **via**：保留 `{from, relation, hop}`（`from` 为来源符号 id），方向信息用于统计。
 5. **统计**：`graph.seeds` = seed 数；`graph.neighbors` = 新加入融合表的图节点数；`graph.hops` = 实际最大 hop；`graph.incoming/outgoing` 由 `via.direction` 汇总。
+
+### PPR 图面（`graphRanking: "ppr"`，可选对照）
+
+`src/code-ego-graph.ts` 导出纯函数 `rankPprGraph(edges, opts)`（`PprGraphOptions` / `PprNode`）：
+
+- **seed 先验**：`seeds` 可为 `string[]`（均分先验）或 `Record<string, number>` 权重（归一化；非正权重忽略；无 seed 或总权重为 0 返回空）。
+- **传播**：双向加权边（`calls` 1.0 / `references` 0.6 / `imports` 0.5 / `contains` 0.4 / `defines` 0.3 / 未知 0.2，可用 `edgeWeights` 覆盖）；从节点 u 沿遍历方向的边的贡献为 `score[u] * edgeWeight / weightedDegree[u]`，其中 `weightedDegree` 为该节点所有可遍历边权之和（出边与入边都算），因此随机游走质量守恒、无悬挂节点外泄。
+- **迭代**：damped personalized PageRank `p = (1 - damping) * prior + damping * (Pᵀ p)`，默认 `damping=0.65`、`maxIterations=60`（上限 200）、`tolerance=1e-9`（L1 收敛阈值），最多返回 `maxNodes=80` 个非 seed 节点；`includeSeeds=false` 默认不返回 seed。
+- **结果字段**：`symId`、`score`（最终 PPR 分数）、`hop`（从 seed 出发的 BFS 最短跳数，用于可解释性）、`via`（入贡献最大的前驱 `{from, relation, direction, hop}`；`direction` 记录 traversal 方向）。排序确定性：`score desc, hop asc, symId asc`。
+- **与 `codeRecall` 的融合**：`graphExpandPpr` 取融合表里 `sources` 含 keyword/vector 的前 `seedLimit=12` 个 `symId` 作 seed（按融合分数加权）；非 relational 查询 `weight=0.35`（可用 `graphWeight` 覆盖），relational 查询固定 `weight=1` 且 `boostExisting=true`；与 ego 一致，非 relational 时已有命中只补 `sources/via`、不因图面降分或加分。图面新节点上限 `nodeCap=80`。
+- **实测（2027-01-02，live `fd-memory` 258 文件 / 2015 符号 / 8994 边，18 题 k=10）**：同一查询 embedding 缓存下（见下），`keyword+vector+graph` 为 hit@10 0.944 / MRR 0.710 / NDCG 0.767，ego 为 hit@10 0.944 / MRR 0.706 / NDCG 0.763；唯一排名变化是 relational caller 题 `internal-who-calls-parse` 从第 4 名升到第 3 名（PPR 把 `parseCodeFile` 的调用者网络扩散得更深）。60 次幂迭代 warm 约 896ms/query，ego 约 508ms/query。因收益仅 +0.004 NDCG（单题）且更慢，默认保持 `ego`；PPR 作为可选机制保留，报告 `bench/code-memory-live-ppr-report.json`。曾试过「已有节点全部加分 + nonrel weight 0.6」的强融合版本，实测明显退化（`keyword+vector+graph` NDCG 0.621、hit@10 0.697、keyword+graph hit@10 0.556），已改回上述与 ego 一致的保守融合规则。
+
+### 公平消融：查询 embedding 缓存
+
+`src/code-eval.ts` 现在在一次 `evaluateCodeRecall` 内对同一 `query` 只调用一次 embedding 并缓存，`keyword+vector` 与 `keyword+vector+graph` 共享同一向量；`CodeEvalReport` 记录 `graph_ranking`（默认 `"ego"`）和可选 `graph_weight`。2027-01-02 上午旧报告（`keyword+vector+graph` NDCG 0.784 / MRR 0.733、graph 边际 +0.100）不可复现，根因就是两个向量变体各自调用 Qwen 边车，细微嵌入波动让 `rq-index-repo` 里仅差 0.00018 的 `loadCodeSymbols`/`indexCodeRepo` 翻转；缓存后实测为 NDCG 0.763 / MRR 0.706、graph 边际 +0.079（vector +0.326）。`src/test/code-eval.test.ts` 用计数 embedding 断言同一查询在多个变体间只嵌入一次。
 
 `graphRanking: "legacy"`：走原 `graphExpand`（精确 token 名或 vector seed 起跳、1–2 跳、`edgeRank` 排序），用于回归对照与回切。
 
@@ -76,6 +92,7 @@ graphRanking?: "ego" | "legacy"; // 默认 "ego"
 ## 如何切换
 
 - 默认即 ego；回切 legacy：`codeRecall({ root, query, limit, mechanisms, repo, graphRanking: "legacy" })`。
+- 切换 PPR 对照：`codeRecall({ root, query, limit, mechanisms, repo, graphRanking: "ppr" })`，或 CLI `yongyi code-eval ... --embed --graph-ranking ppr --out report.json`（非 relational 权重可用 `--graph-weight` / `graphWeight` 覆盖；relational 固定 1）。
 - `memory_query`（MCP）当前按默认 `graphRanking: "ego"` 运行，未暴露该参数；需要对照时直接调用 `codeRecall`。
 
 ## 测试判据与已跑命令
@@ -89,7 +106,7 @@ npm test
 node --test dist/test/code-ego-graph.test.js
 ```
 
-2027-01-01 在本机实跑结果：`npm run build` exit 0；`node --test dist/test/code-ego-graph.test.js` tests 5 / pass 5 / fail 0（约 7.1s）；`node --test dist/test/code-memory.test.js` tests 7 / pass 7 / fail 0（约 13.0s）；设置 `FD_MEMORY_PG_URL=postgresql://fd@127.0.0.1:5432/fd_memory` 后 `npm test` 共 765 项中 764 通过，唯一失败是 `storage-doctor.test.js` 的「size threshold breach is a violation」——本机共享 `fd_memory` 库累积 18,588 个关系文件（约 747MB）使 `pg_database_size(current_database())` 超过 120s 后异常被 `dbFileBytes` 的 catch 吞掉返回 0，与本变更改动的 code-recall / code-ego-graph 无关（未触碰 storage-doctor / db.ts），孤立重跑同样失败，待批次 CI 新库复核。不设置 `FD_MEMORY_PG_URL` 时多数 PG 用例会直接报 `FD_MEMORY_PG_URL 未设置`（本测试文件自带默认值）。
+2027-01-02 在本机实跑结果（PPR 加入后）：`npm run build` exit 0；`node --test dist/test/code-eval.test.js dist/test/code-ego-graph.test.js` tests 10 / pass 10 / fail 0（PG 高负载下较慢但全绿）。2027-01-01 基线：`node --test dist/test/code-ego-graph.test.js` tests 5 / pass 5；`code-memory.test.js` 7/7；`npm test` 765 项中 764 通过，唯一失败是 `storage-doctor.test.js` 的「size threshold breach is a violation」——本机共享 `fd_memory` 库累积 18,588 个关系文件（约 747MB）使 `pg_database_size(current_database())` 超过 120s 后异常被 `dbFileBytes` 的 catch 吞掉返回 0，与本变更改动的 code-recall / code-ego-graph 无关（未触碰 storage-doctor / db.ts），待批次 CI 新库复核。不设置 `FD_MEMORY_PG_URL` 时多数 PG 用例会直接报 `FD_MEMORY_PG_URL 未设置`（本测试文件自带默认值）。
 
 `src/test/code-ego-graph.test.ts` 覆盖：
 
@@ -102,14 +119,17 @@ node --test dist/test/code-ego-graph.test.js
 
 ## 已验证与未验证边界
 
-已验证（本地离线单测 + 小样本 fixture）：
+已验证（本地离线单测 + 小样本 fixture + 2027-01-02 live 18 题 A3 实测）：
 
 - `rankEgoGraph` 纯函数行为（衰减、边权、环、上限、确定性排序、via 方向）；
-- `codeRecall` 默认 ego 路径与 `legacy` 回切路径的集成对照；
+- `codeRecall` 默认 ego 路径、可选 PPR 路径与 `legacy` 回切路径的集成对照；
+- live 18 题、258 文件/2015 符号/8994 边上 A3 公平消融（ego NDCG 0.763 / MRR 0.706；PPR NDCG 0.767 / MRR 0.710），见 `bench/code-memory-live-vector-report.json` / `bench/code-memory-live-ppr-report.json`；
+- `rankPprGraph` 纯函数与 `codeRecall({ graphRanking: "ppr" })` 集成（`src/test/code-ego-graph.test.ts` 新增 2 项，含强 seed 先验/加权传播/确定性/与 ego 的 caller 排序对照）；
+- `code-eval` 查询 embedding 缓存（`src/test/code-eval.test.ts` 新增 countingEmbed 断言 3 个查询跨 `keyword+vector` 与 `keyword+vector+graph` 共享缓存、总 embed 调用数等于查询数）；
 - 既有 `code-memory` / `code-eval` 测试在默认 ego 下无回归。
 
 未验证（明确不宣称）：
 
-- 未运行需要外部 embedding provider 的在线评测，也未在真实大型仓库上跑参数扫描/调参；默认权重与 `decay=0.5` 是基于设计先验的取值，不宣称已提升线上 NDCG/recall 指标；
+- 未在真实大型仓库（万级符号以上）上跑参数扫描/调参；默认权重、`decay=0.5`、PPR `damping=0.65`/60 次迭代是基于小样本（18 题）的取值，不宣称跨仓库最优；
 - 未修改数据库 schema 或 code-index 解析器；`code_edges` 按 repo 全量读取后交给纯函数，超大仓库的边表内存与延迟未做基准；
-- MCP `memory_query` 未暴露 `graphRanking` 开关，线上请求固定走默认 ego。
+- MCP `memory_query` 未暴露 `graphRanking` 开关，线上请求固定走默认 ego；PPR 尚未接入 MCP。

@@ -15,7 +15,7 @@ import { StoreRoot } from "../store.js";
 import { TokenStore, namespaceParts } from "../auth.js";
 import { indexCodeRepo } from "../code-index.js";
 import { codeRecall } from "../code-recall.js";
-import { rankEgoGraph, type EgoEdge } from "../code-ego-graph.js";
+import { rankEgoGraph, rankPprGraph, type EgoEdge } from "../code-ego-graph.js";
 
 const PG = () => (process.env.FD_MEMORY_PG_URL ||= "postgresql://fd@127.0.0.1:5432/fd_memory");
 
@@ -208,6 +208,82 @@ test("codeRecall ego ranking finds a 2-hop neighbour from a description-only que
       assert.deepEqual(legacy.hits.map((h) => h.name), ["fetchUser"]);
       assert.equal(legacy.graph, undefined);
       assert.ok(!legacy.applied_mechanisms.includes("graph"));
+    });
+  } finally {
+    rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  }
+});
+
+test("rankPprGraph propagates weighted seed mass with multi-path accumulation and bounded cycles", () => {
+  const diamond: EgoEdge[] = [
+    { from: "A", to: "B", relation: "calls" },
+    { from: "A", to: "C", relation: "calls" },
+    { from: "B", to: "D", relation: "calls" },
+    { from: "C", to: "D", relation: "calls" },
+  ];
+  const ranked = rankPprGraph(diamond, { seeds: { A: 1 }, maxNodes: 10 });
+  assert.deepEqual(ranked.map((n) => n.symId), ["B", "C", "D"], "equal top neighbors tie by symId");
+  near(ranked[0].score, ranked[1].score);
+  assert.ok(ranked[0].score > 0.19 && ranked[0].score < 0.2, `B mass ${ranked[0].score}`);
+  assert.ok(ranked[2].score > 0 && ranked[2].score < ranked[0].score, "2-hop D receives mass");
+  assert.equal(ranked[2].hop, 2);
+  assert.ok(ranked[2].via.length >= 1 && ranked[2].via.every((v) => v.hop === 2), JSON.stringify(ranked[2].via));
+  // Total mass excluding the seed plus seed mass stays normalized; non-seed
+  // scores are positive and never NaN in a cycle.
+  const cycle = rankPprGraph(
+    [{ from: "A", to: "B", relation: "calls" }],
+    { seeds: ["A"], includeSeeds: true, maxNodes: 10 },
+  );
+  const total = cycle.reduce((s, n) => s + n.score, 0);
+  near(total, 1, `cycle mass must stay normalized, got ${total}`);
+  const b = cycle.find((n) => n.symId === "B")!;
+  near(b.score, 0.65 / (1 + 0.65), "two-node cycle fixed point");
+  assert.equal(b.hop, 1);
+  assert.equal(b.via[0].relation, "calls");
+
+  // Seed weights bias propagation toward the heavier prior.
+  const biased = rankPprGraph(
+    [
+      { from: "s1", to: "t1", relation: "calls" },
+      { from: "s2", to: "t2", relation: "calls" },
+    ],
+    { seeds: { s1: 9, s2: 1 }, maxNodes: 10 },
+  );
+  assert.deepEqual(biased.map((n) => n.symId), ["t1", "t2"]);
+  assert.ok(biased[0].score > biased[1].score * 5);
+
+  // Default excludes seeds; includeSeeds exposes them with hop 0.
+  assert.ok(ranked.every((n) => n.symId !== "A"));
+  const withSeed = rankPprGraph(diamond, { seeds: ["A"], includeSeeds: true, maxNodes: 10 });
+  assert.equal(withSeed.find((n) => n.symId === "A")!.hop, 0);
+  assert.deepEqual(rankPprGraph(diamond, { seeds: [] }), []);
+});
+
+test("codeRecall ppr ranking reaches graph-only neighbours and reports graph sources", async () => {
+  const repoDir = mkdtempSync(join(tmpdir(), "fd-memory-code-ppr-repo-"));
+  mkdirSync(join(repoDir, "src"), { recursive: true });
+  writeFileSync(join(repoDir, "src", "users.ts"), USERS_TS);
+  try {
+    await withRoot(async (root) => {
+      await indexCodeRepo(root, repoDir, { repo: "demo", now: new Date("2027-01-01T00:00:00Z") });
+      const out = await codeRecall({
+        root,
+        query: "load profile",
+        limit: 10,
+        mechanisms: ["keyword", "graph"],
+        repo: "demo",
+        graphRanking: "ppr",
+      });
+      const names = out.hits.map((h) => h.name);
+      assert.ok(names.includes("fetchUser"), names.join(","));
+      assert.ok(names.includes("normalizeUser"), names.join(","));
+      assert.ok(names.includes("parseUser"), names.join(","));
+      const parse = out.hits.find((h) => h.name === "parseUser")!;
+      assert.ok(parse.sources.includes("graph"));
+      assert.ok(!parse.sources.includes("keyword"));
+      assert.ok(parse.via?.some((v) => v.relation === "calls" && v.hop === 2), JSON.stringify(parse.via));
+      assert.ok(out.graph && out.graph.seeds >= 1 && out.graph.neighbors >= 2);
+      assert.ok(out.applied_mechanisms.includes("graph"));
     });
   } finally {
     rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
