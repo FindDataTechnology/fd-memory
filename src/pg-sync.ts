@@ -17,6 +17,7 @@
  */
 
 import { Worker } from "node:worker_threads";
+import { Client } from "pg";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { rewriteDialect, unsupportedInPg } from "./pg-dialect.js";
@@ -98,6 +99,66 @@ function bridge(connectionString: string): { worker: Worker; sab: SharedArrayBuf
 }
 
 type Mode = "get" | "all" | "run";
+// Async query lane (2027-01-02): /digest's page-vector projections used to
+// cold-load through the synchronous Atomics bridge (~7s event-loop stall).
+// Read paths that are already async can use this lane instead: one lazy pg
+// Client per wire connection string (same RLS connection-level GUCs), queries
+// serialized per connection, idle-closed after 30s so short-lived tests do not
+// pin PG connections. The synchronous bridge stays the default for the rest of
+// RootDb's 139 sync methods.
+type AsyncPgEntry = {
+  client: Client | null;
+  chain: Promise<unknown>;
+  pending: number;
+  idle: NodeJS.Timeout | null;
+};
+const asyncPool = new Map<string, AsyncPgEntry>();
+const ASYNC_IDLE_MS = Math.max(1_000, Number(process.env.FD_MEMORY_PG_ASYNC_IDLE_MS ?? "") || 30_000);
+
+function scheduleAsyncIdleClose(key: string, entry: AsyncPgEntry): void {
+  if (entry.idle) clearTimeout(entry.idle);
+  entry.idle = setTimeout(() => {
+    if (entry.pending > 0 || asyncPool.get(key) !== entry) return;
+    asyncPool.delete(key);
+    const c = entry.client;
+    entry.client = null;
+    if (c) void c.end().catch(() => {});
+  }, ASYNC_IDLE_MS);
+  entry.idle.unref?.();
+}
+
+async function asyncQueryAll(connectionString: string, sql: string, params: unknown[]): Promise<unknown[]> {
+  let entry = asyncPool.get(connectionString);
+  if (!entry) {
+    entry = { client: null, chain: Promise.resolve(), pending: 0, idle: null };
+    asyncPool.set(connectionString, entry);
+  }
+  if (entry.idle) { clearTimeout(entry.idle); entry.idle = null; }
+  entry.pending += 1;
+  const run = entry.chain.then(async () => {
+    if (!entry!.client) {
+      const c = new Client({ connectionString });
+      await c.connect();
+      entry!.client = c;
+    }
+    try {
+      const res = await entry!.client.query(sql, params as never[]);
+      return res.rows as unknown[];
+    } catch (e) {
+      const dead = entry!.client;
+      entry!.client = null;
+      if (dead) void dead.end().catch(() => {});
+      throw e;
+    }
+  });
+  entry.chain = run.catch(() => undefined);
+  run.finally(() => {
+    entry!.pending -= 1;
+    if (entry!.pending === 0) scheduleAsyncIdleClose(connectionString, entry!);
+  }).catch(() => {});
+  return run;
+}
+
 
 function syncCall(connectionString: string, sql: string, params: unknown[], mode: Mode): unknown {
   const { sab } = bridge(connectionString);
@@ -417,6 +478,17 @@ export class PgClient {
       txLeave(this.wireConnectionString);
     }
     return undefined;
+  }
+
+  /**
+   * Async read lane for already-async callers (page-vector cache refresh /
+   * cold digest reads). Uses the same rewritten SQL and RLS wire connection as
+   * the synchronous bridge, but never blocks the event loop.
+   */
+  async queryAllAsync(sql: string, params: unknown[] = []): Promise<Array<Record<string, unknown>>> {
+    this.ensureSchema();
+    const rows = await asyncQueryAll(this.wireConnectionString, prepareSql(sql), params);
+    return rows as Array<Record<string, unknown>>;
   }
 
   prepare(sql: string): PgStatement {

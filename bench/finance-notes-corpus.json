@@ -1,0 +1,2997 @@
+{
+  "schema": "finance-notes-eval/1",
+  "description": "Synthetic annual-report + notes corpus for the finance-facts recipe: 41 multi-section pages (statements, notes, quarterly data, governance/risk) and 40 cases (30 correct recomputes, 6 wrong claims, 2 timepoint guards, 2 insufficient-evidence guards). Every page is fictional and deterministic; it evaluates retrieval + arithmetic/time-point recompute, not prose fact extraction.",
+  "provenance": {
+    "synthetic": true,
+    "entity": "海岳智造股份有限公司（虚构）",
+    "disclaimer": "All company names, figures and events are synthetic. Not investment research and not real listed-company filings.",
+    "generator": "deterministic in-repo fixture generated 2027-01-02"
+  },
+  "domain": "finance",
+  "profile": "finance-facts",
+  "title": "财务报告与附注大语料（合成基准，41 pages / 40 cases）",
+  "pages": [
+    {
+      "slug": "company-profile",
+      "title": "公司基本情况",
+      "body": "海岳智造股份有限公司（虚构示例主体，非真实上市公司）主营智能装备、工业软件与运维服务三大业务。\n报告期为 2026 年 1 月 1 日至 2026 年 12 月 31 日，记账本位币为人民币，金额单位除特别注明外均为万元，合并财务报表口径。\n公司于 2020 年在深圳证券交易所上市，2026 年年度报告于 2027 年 3 月 18 日披露。审计机构为信岳会计师事务所（特殊普通合伙）。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "source",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "audit-opinion",
+      "title": "审计意见与关键审计事项",
+      "body": "信岳会计师事务所对海岳智造 2026 年年度财务报表出具了标准无保留意见的审计报告，报告日期为 2027 年 3 月 18 日。\n关键审计事项包括：营业收入确认（尤其是智能装备验收时点与工业软件时段确认）、存货跌价准备以及应收账款预期信用损失。\n审计报告强调，2026 年年度报告披露日期为 2027 年 3 月 18 日，此前不得将 2026 年度审定数据用于更早时点的问答。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "source",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "accounting-policies",
+      "title": "重要会计政策与计量基础",
+      "body": "收入确认：智能装备在客户验收取得控制权时按“时点确认”确认收入；工业软件实施与运维服务按履约进度在合同期内按“时段确认”确认收入。\n存货按成本与可变现净值孰低计量，存货跌价准备按单个存货项目计提。应收账款采用预期信用损失模型计提坏账准备。\n研发支出区分研究阶段与开发阶段：研究阶段全部费用化，开发阶段同时满足五项资本化条件时予以资本化。\n财务报表按合并口径编制，母公司财务报表与合并财务报表不得混用于同一复算。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "source",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "consolidated-income-2026",
+      "title": "2026年度合并利润表主要数据",
+      "body": "2026 年度合并营业收入 186,420 万元，上年同期 2025 年度营业收入 162,350 万元，同比增长 14.83%。\n2026 年度营业成本 121,180 万元，毛利 65,240 万元；研发费用 18,240 万元，销售费用 9,860 万元，管理费用 7,420 万元，财务费用 1,280 万元。\n2026 年度营业利润 28,440 万元，利润总额 28,440 万元，所得税费用 4,210 万元，净利润 24,230 万元，归属于母公司股东的净利润 22,890 万元，少数股东损益 1,340 万元。\n基本每股收益按归属于母公司股东的净利润除以加权平均股本计算，加权平均普通股股数为 47,300 万股，基本每股收益 0.4839 元/股。\n营业收入增长额 24,070 万元，营业收入增长率 14.83%，与上年同期相比增加 24,070 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "consolidated-income-2025",
+      "title": "2025年度合并利润表主要数据",
+      "body": "2025 年度合并营业收入 162,350 万元，营业成本 108,760 万元，毛利 53,590 万元。\n2025 年度研发费用 15,980 万元，净利润 20,480 万元，归属于母公司股东的净利润 19,360 万元。\n2025 年度基本每股收益 0.4889 元/股，加权平均普通股股数 39,600 万股。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2025A"
+      }
+    },
+    {
+      "slug": "consolidated-balance-2026",
+      "title": "2026年末合并资产负债表主要数据",
+      "body": "截至 2026 年 12 月 31 日，合并资产总额 268,500 万元，负债总额 142,300 万元，所有者权益合计 126,200 万元。\n其中：货币资金 52,400 万元，应收账款净额 45,200 万元，存货净额 38,600 万元，固定资产净额 103,400 万元。\n短期借款 18,000 万元，长期借款 22,000 万元，资产负债率 53.00%。\n资产总额等于负债总额与所有者权益合计之和，合并口径与母公司口径不得混用。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "consolidated-balance-2025",
+      "title": "2025年末合并资产负债表主要数据",
+      "body": "截至 2025 年 12 月 31 日，合并资产总额 238,600 万元，负债总额 132,800 万元，所有者权益合计 105,800 万元。\n货币资金 46,800 万元，应收账款净额 39,400 万元，存货净额 34,100 万元，短期借款 16,000 万元，长期借款 24,000 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2025A"
+      }
+    },
+    {
+      "slug": "consolidated-cashflow-2026",
+      "title": "2026年度合并现金流量表主要数据",
+      "body": "2026 年度经营活动产生的现金流量净额 31,480 万元；投资活动产生的现金流量净额 -19,200 万元，其中购建固定资产等支付的现金（资本开支）17,600 万元。\n筹资活动产生的现金流量净额 -6,300 万元；期末现金及现金等价物余额 52,400 万元。\n报告期计提固定资产折旧 9,800 万元，资产减值及信用减值损失合计 3,820 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "consolidated-cashflow-2025",
+      "title": "2025年度合并现金流量表主要数据",
+      "body": "2025 年度经营活动产生的现金流量净额 27,900 万元，投资活动产生的现金流量净额 -15,800 万元，筹资活动产生的现金流量净额 -4,100 万元，期末现金及现金等价物余额 46,800 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2025A"
+      }
+    },
+    {
+      "slug": "note-revenue-disaggregation-2026",
+      "title": "附注：2026年度营业收入分产品、分地区、分确认时点",
+      "body": "营业收入按产品线划分：智能装备 104,300 万元，工业软件 46,820 万元，运维服务 35,300 万元，合计 186,420 万元。\n按经营地区划分：境内 152,300 万元，境外 34,120 万元，合计 186,420 万元。\n按收入确认时间划分：在某一时点确认收入 128,700 万元，在某一时段内确认收入 57,720 万元，合计 186,420 万元。\n本附注与合并利润表营业收入一致，分部间收入已抵销。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-revenue-disaggregation-2025",
+      "title": "附注：2025年度营业收入分产品、分地区、分确认时点",
+      "body": "2025 年度营业收入按产品线划分：智能装备 92,100 万元，工业软件 40,350 万元，运维服务 29,900 万元，合计 162,350 万元。\n按经营地区划分：境内 135,820 万元，境外 26,530 万元，合计 162,350 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2025A"
+      }
+    },
+    {
+      "slug": "note-cost-breakdown-2026",
+      "title": "附注：2026年度营业成本构成",
+      "body": "营业成本按成本性质列示：直接材料 72,400 万元，直接人工 21,300 万元，制造费用 15,480 万元，软件交付成本 12,000 万元，合计 121,180 万元。\n报告期内直接材料价格同比上涨，带动智能装备板块营业成本增加；软件交付成本主要为工业软件实施人员成本。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-cost-breakdown-2025",
+      "title": "附注：2025年度营业成本构成",
+      "body": "2025 年度营业成本：直接材料 66,200 万元，直接人工 19,100 万元，制造费用 13,460 万元，软件交付成本 10,000 万元，合计 108,760 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2025A"
+      }
+    },
+    {
+      "slug": "note-gross-margin-by-product-2026",
+      "title": "附注：2026年度分产品营业收入、营业成本与毛利率",
+      "body": "智能装备：营业收入 104,300 万元，营业成本 74,100 万元，毛利 30,200 万元，毛利率 28.95%。\n工业软件：营业收入 46,820 万元，营业成本 15,280 万元，毛利 31,540 万元，毛利率 67.36%。\n运维服务：营业收入 35,300 万元，营业成本 31,800 万元，毛利 3,500 万元，毛利率 9.92%。\n三项业务合计营业收入 186,420 万元、营业成本 121,180 万元、毛利 65,240 万元、综合毛利率 35.00%。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "metric",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-rd-expense-2026",
+      "title": "附注：2026年度研发费用与研发投入",
+      "body": "2026 年度研发投入合计 22,500 万元，其中费用化研发支出 18,240 万元，资本化开发支出 4,260 万元；研发人员数量 1,280 人。\n研发费用中职工薪酬 12,600 万元，材料及测试费 3,240 万元，折旧摊销 1,100 万元，其他费用 1,300 万元。\n公司开发支出资本化政策为同时满足技术可行性、使用或出售意图、经济利益、资源支持与可靠计量五项条件。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-selling-admin-2026",
+      "title": "附注：2026年度销售费用、管理费用与财务费用",
+      "body": "销售费用 9,860 万元，其中产品质量保证 2,140 万元、运输费 1,820 万元、市场推广费 3,900 万元、销售人员薪酬 2,000 万元。\n管理费用 7,420 万元；财务费用 1,280 万元，其中利息费用 1,760 万元，利息收入 -620 万元，汇兑损益 140 万元。\n其他收益中政府补助 2,460 万元；信用减值损失 1,120 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-tax-2026",
+      "title": "附注：2026年度所得税费用与有效税率",
+      "body": "2026 年度利润总额 28,440 万元，所得税费用 4,210 万元，有效税率 14.80%。\n其中当期所得税费用 4,680 万元，递延所得税费用 -470 万元；公司及主要子公司享受高新技术企业 15% 优惠税率。\n年末递延所得税资产 1,860 万元，递延所得税负债 420 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-share-capital-2026",
+      "title": "附注：2026年末股本结构与每股收益",
+      "body": "截至 2026 年 12 月 31 日，公司总股本 48,000 万股，其中 A 股 32,000 万股，H 股 16,000 万股；库存股 1,200 万股。\n报告期加权平均普通股股数 47,300 万股，归属于母公司股东的净利润 22,890 万元，基本每股收益 0.4839 元/股。\nA 股占总股本比例为 66.67%，H 股占总股本比例为 33.33%。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-share-capital-2025",
+      "title": "附注：2025年末股本结构与每股收益",
+      "body": "截至 2025 年 12 月 31 日，公司总股本 40,000 万股，其中 A 股 28,000 万股，H 股 12,000 万股；加权平均普通股股数 39,600 万股，基本每股收益 0.4889 元/股。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2025A"
+      }
+    },
+    {
+      "slug": "note-receivables-2026",
+      "title": "附注：2026年末应收账款账龄与坏账准备",
+      "body": "应收账款账面余额按账龄列示：1 年以内 38,600 万元，1 至 2 年 7,200 万元，2 至 3 年 2,800 万元，3 年以上 1,200 万元，账面余额合计 49,800 万元。\n减：坏账准备 4,600 万元；应收账款账面价值（净额）45,200 万元。\n前五名应收账款客户余额合计占应收账款余额的 42.00%，坏账准备按预期信用损失模型计提。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-inventory-2026",
+      "title": "附注：2026年末存货构成与跌价准备",
+      "body": "存货账面余额：原材料 12,400 万元，在产品 8,900 万元，库存商品 14,300 万元，备品备件 5,700 万元，合计 41,300 万元。\n减：存货跌价准备 2,700 万元；存货账面价值（净额）38,600 万元；存货周转天数 116 天。\n本期计提存货跌价准备 1,180 万元，转销 640 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-fixed-assets-2026",
+      "title": "附注：2026年末固定资产、在建工程与折旧",
+      "body": "固定资产原值 146,000 万元，累计折旧 42,600 万元，固定资产净值 103,400 万元；在建工程 14,800 万元；使用权资产 5,200 万元。\n2026 年度计提固定资产折旧 9,800 万元，购建固定资产、无形资产和其他长期资产支付的现金（资本开支）17,600 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-borrowings-2026",
+      "title": "附注：2026年末借款与利息费用",
+      "body": "2026 年末短期借款 18,000 万元（其中质押借款 6,000 万元、信用借款 12,000 万元），长期借款 22,000 万元，有息负债合计 40,000 万元。\n2026 年度利息费用 1,760 万元，利息支出资本化金额 120 万元；年末货币资金 52,400 万元，尚未使用银行授信额度 30,000 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-cashflow-reconciliation-2026",
+      "title": "附注：2026年度净利润与经营活动现金流量净额勾稽",
+      "body": "将净利润调节为经营活动现金流量：净利润 24,230 万元，加固定资产折旧 9,800 万元，加资产减值及信用减值损失 3,820 万元，减经营性应收项目增加及经营性应付项目减少等营运资金变动净额 6,370 万元，经营活动产生的现金流量净额 31,480 万元。\n营运资金变动净额以负数 -6,370 万元列示于勾稽表；投资活动现金净流出 19,200 万元，筹资活动现金净流出 6,300 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-related-party-2026",
+      "title": "附注：2026年度关联交易",
+      "body": "2026 年度向关联方销售商品及提供劳务 4,680 万元，占营业收入比例 2.51%；向关联方采购原材料及服务 2,150 万元。\n年末对关联方应收账款余额 1,320 万元，应付关联方款项 860 万元。\n控股股东海岳控股有限公司持有公司 32.00% 股份；关联交易定价参照市场公允价格。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-segments-2026",
+      "title": "附注：2026年度分部报告",
+      "body": "报告分部为智能装备、工业软件、运维服务三个分部。\n分部营业收入：智能装备 104,300 万元，工业软件 46,820 万元，运维服务 35,300 万元；分部毛利：30,200 万元、31,540 万元、3,500 万元。\n分部资产：智能装备 150,000 万元，工业软件 60,000 万元，运维服务 58,500 万元，合计 268,500 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-debt-maturity-2026",
+      "title": "附注：2026年末有息负债到期安排与偿债能力",
+      "body": "2026 年末有息负债合计 40,000 万元，按到期日划分：1 年以内 26,000 万元，1 至 2 年 8,000 万元，2 至 5 年 6,000 万元。\n其中短期借款 18,000 万元、长期借款 22,000 万元，一年内到期的长期借款 8,000 万元计入“1年以内”。\n年末货币资金 52,400 万元，尚未使用银行授信额度 30,000 万元，资产负债率 53.00%，偿债压力可控。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-subsequent-events",
+      "title": "附注：资产负债表日后事项",
+      "body": "2027 年 2 月 15 日，公司董事会提议 2026 年度利润分配预案：每 10 股派发现金红利 2.5 元（含税），合计派发现金红利 12,000 万元，尚待股东大会审议。\n2027 年 1 月 20 日，公司签署协议以现金 9,800 万元收购海岳云检 60% 股权，该交易于 2027 年 2 月完成交割，不纳入 2026 年度合并报表。\n除上述事项外，截至审计报告日 2027 年 3 月 18 日，无其他重大资产负债表日后事项。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "revision",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-contingencies",
+      "title": "附注：或有事项与承诺事项",
+      "body": "截至 2026 年 12 月 31 日，公司为全资子公司提供连带责任保证担保 5,000 万元。\n公司涉及一起合同纠纷诉讼，原告索赔 1,200 万元，管理层根据法律意见判断败诉可能性较低，未计提预计负债。\n因历史厂区环保整改计提预计负债 300 万元；资本性支出承诺 4,200 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-dividend-2026",
+      "title": "附注：2026年度利润分配与现金分红",
+      "body": "2026 年中期已派发现金红利 8,640 万元（每 10 股派 1.8 元）；2026 年度利润分配预案拟派发现金红利 12,000 万元（每 10 股派 2.5 元）。\n2026 年度现金分红合计 20,640 万元，占归属于母公司股东净利润 22,890 万元的比例为 90.17%。\n上述年度利润分配预案尚待 2027 年股东大会审议批准，不构成 2026 年末负债。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "risk-factors",
+      "title": "2026年度主要风险因素",
+      "body": "客户集中度：2026 年前五大客户销售额合计 108,124 万元，占营业收入比例 58.00%，存在大客户依赖风险。\n原材料价格波动：直接材料占营业成本比重较高；境外收入占营业收入比例 18.30%，公司存在汇率波动风险。\n应收账款回收风险：账龄 1 年以上应收账款余额 11,200 万元，公司已按预期信用损失模型计提坏账准备。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "quarterly-summary-2026",
+      "title": "2026年度分季度主要财务数据",
+      "body": "2026 年分季度营业收入：第一季度 38,200 万元，第二季度 46,800 万元，第三季度 51,300 万元，第四季度 50,120 万元，全年合计 186,420 万元。\n分季度归属于母公司股东的净利润：4,800 万元、6,100 万元、6,900 万元、6,430 万元，全年合计 24,230 万元（含少数股东损益）。\n2026 年第三季度报告于 2026 年 10 月 28 日披露。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "fact",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-quarterly-cost-2026",
+      "title": "附注：2026年度分季度营业成本与毛利",
+      "body": "2026 年分季度营业成本：第一季度 25,600 万元，第二季度 30,800 万元，第三季度 33,200 万元，第四季度 31,580 万元，全年合计 121,180 万元。\n第三季度营业收入 51,300 万元，营业成本 33,200 万元，毛利 18,100 万元，毛利率 35.28%。\n第三季度报告披露日期为 2026 年 10 月 28 日；此前不得引用第三季度数据。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026Q3"
+      }
+    },
+    {
+      "slug": "note-opex-quarterly-2026",
+      "title": "附注：2026年第三季度期间费用与营业利润",
+      "body": "2026 年第三季度研发费用 4,700 万元，销售费用 2,450 万元，管理费用 1,820 万元，财务费用 320 万元，期间费用合计 9,290 万元。\n第三季度毛利 18,100 万元，扣除期间费用 9,290 万元后营业利润 8,810 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026Q3"
+      }
+    },
+    {
+      "slug": "note-restatement-policy",
+      "title": "附注：比较期间数据重述与列报调整",
+      "body": "2025 年度比较数据因新收入准则实施进行列报重分类：将原计入其他应付款的合同负债 3,200 万元重分类至合同负债，不影响 2025 年度营业收入 162,350 万元、营业成本 108,760 万元及净利润 20,480 万元。\n2026 年度未发生会计政策变更导致的实质性重述；本报告所有 2026 年数据均为经审计合并口径，披露日为 2027 年 3 月 18 日。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "revision",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-capex-commitments",
+      "title": "附注：资本性支出与在建项目",
+      "body": "2026 年度资本开支 17,600 万元，主要用于智能装备产线扩建与工业软件研发中心建设；2026 年末在建工程 14,800 万元。\n2027 年计划资本开支 20,000 万元，已签订未执行合同金额 4,200 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-credit-impairment",
+      "title": "附注：应收款项及合同资产减值",
+      "body": "2026 年度信用减值损失 1,120 万元，其中应收账款坏账损失 860 万元、合同资产减值损失 260 万元。\n2026 年末坏账准备余额 4,600 万元，应收账款账面余额 49,800 万元，坏账准备计提比例 9.24%。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-other-income",
+      "title": "附注：其他收益与政府补助",
+      "body": "2026 年度其他收益中与日常活动相关的政府补助 2,460 万元，其中研发补助 1,520 万元、设备更新补助 640 万元、其他补助 300 万元。\n政府补助均计入其他收益，无递延收益重大余额。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-employee-benefits",
+      "title": "附注：职工薪酬",
+      "body": "2026 年末在职员工 6,480 人，其中研发人员 1,280 人、生产人员 3,520 人、销售及管理人员 1,680 人。\n2026 年度支付给职工以及为职工支付的现金 42,300 万元，期末应付职工薪酬 5,180 万元。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-foreign-currency",
+      "title": "附注：外币货币性项目与汇兑损益",
+      "body": "2026 年末外币货币性资产折合人民币 18,600 万元，外币货币性负债折合人民币 7,400 万元；2026 年度汇兑损失 140 万元。\n境外收入 34,120 万元，以美元及欧元结算为主；公司未使用重大衍生金融工具进行套期。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    },
+    {
+      "slug": "note-going-concern",
+      "title": "附注：持续经营与流动性评估",
+      "body": "截至 2026 年 12 月 31 日，公司货币资金 52,400 万元，尚未使用授信 30,000 万元；一年内到期有息负债 26,000 万元，流动性覆盖充足。\n管理层评估认为自报告期末起至少 12 个月内持续经营能力不存在重大不确定性。",
+      "metadata": {
+        "domain": "finance",
+        "relation": "note",
+        "audience": "team",
+        "entity": "海岳智造股份有限公司",
+        "period": "2026A"
+      }
+    }
+  ],
+  "cases": [
+    {
+      "id": "annual-product-revenue-sum",
+      "question": "2026年营业收入按产品线划分为智能装备、工业软件和运维服务，三者合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "2026年度营业收入分产品",
+      "expected_paths": [
+        "note-revenue-disaggregation-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "equip_rev",
+            "value": 104300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "software_rev",
+            "value": 46820,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "service_rev",
+            "value": 35300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_product_rev",
+            "op": "sum",
+            "operands": [
+              "equip_rev",
+              "software_rev",
+              "service_rev"
+            ],
+            "claimed": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-region-revenue-sum",
+      "question": "2026年境内与境外营业收入合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "按经营地区划分：境内 152,300",
+      "expected_paths": [
+        "note-revenue-disaggregation-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "domestic_rev",
+            "value": 152300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "overseas_rev",
+            "value": 34120,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_region_rev",
+            "op": "sum",
+            "operands": [
+              "domestic_rev",
+              "overseas_rev"
+            ],
+            "claimed": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-timing-revenue-sum",
+      "question": "2026年按收入确认时点划分的时点确认收入和时段确认收入合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "收入确认时间划分合计",
+      "expected_paths": [
+        "note-revenue-disaggregation-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "point_rev",
+            "value": 128700,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "overtime_rev",
+            "value": 57720,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_timing_rev",
+            "op": "sum",
+            "operands": [
+              "point_rev",
+              "overtime_rev"
+            ],
+            "claimed": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-cost-breakdown-sum",
+      "question": "2026年营业成本附注中直接材料、直接人工、制造费用和软件交付成本合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "营业成本按成本性质列示直接材料直接人工制造费用软件交付成本",
+      "expected_paths": [
+        "note-cost-breakdown-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "material",
+            "value": 72400,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "labor",
+            "value": 21300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "overhead",
+            "value": 15480,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "software_delivery",
+            "value": 12000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "total_cost_components",
+            "op": "sum",
+            "operands": [
+              "material",
+              "labor",
+              "overhead",
+              "software_delivery"
+            ],
+            "claimed": 121180,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-gross-profit",
+      "question": "2026年营业收入减去营业成本后的毛利是多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "2026年度合并利润表主要数据",
+      "expected_paths": [
+        "consolidated-income-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "rev2026",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "cost2026",
+            "value": 121180,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross_profit_2026",
+            "op": "difference",
+            "operands": [
+              "rev2026",
+              "cost2026"
+            ],
+            "claimed": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-gross-margin",
+      "question": "2026年综合毛利率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "2026年度合并利润表主要数据",
+      "expected_paths": [
+        "consolidated-income-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "gross2026",
+            "value": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "rev2026b",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "gross_margin_2026",
+            "op": "ratio",
+            "operands": [
+              "gross2026",
+              "rev2026b"
+            ],
+            "claimed": 35.0,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-equipment-gross-margin",
+      "question": "2026年智能装备业务毛利率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "智能装备营业收入营业成本毛利率",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "annual-equipment-gross-margin_rev",
+            "value": 104300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "annual-equipment-gross-margin_cost",
+            "value": 74100,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "annual-equipment-gross-margin_gross",
+            "value": 30200,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "annual-equipment-gross-margin_margin",
+            "op": "ratio",
+            "operands": [
+              "annual-equipment-gross-margin_gross",
+              "annual-equipment-gross-margin_rev"
+            ],
+            "claimed": 28.95,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-software-gross-margin",
+      "question": "2026年工业软件业务毛利率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "工业软件营业收入营业成本毛利率",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "annual-software-gross-margin_rev",
+            "value": 46820,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "annual-software-gross-margin_cost",
+            "value": 15280,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "annual-software-gross-margin_gross",
+            "value": 31540,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "annual-software-gross-margin_margin",
+            "op": "ratio",
+            "operands": [
+              "annual-software-gross-margin_gross",
+              "annual-software-gross-margin_rev"
+            ],
+            "claimed": 67.36,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-service-gross-margin",
+      "question": "2026年运维服务业务毛利率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "运维服务营业收入营业成本毛利率",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "annual-service-gross-margin_rev",
+            "value": 35300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "annual-service-gross-margin_cost",
+            "value": 31800,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "annual-service-gross-margin_gross",
+            "value": 3500,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "annual-service-gross-margin_margin",
+            "op": "ratio",
+            "operands": [
+              "annual-service-gross-margin_gross",
+              "annual-service-gross-margin_rev"
+            ],
+            "claimed": 9.92,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-rd-investment-sum",
+      "question": "2026年研发投入中费用化研发支出与资本化开发支出合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "研发投入合计22,500",
+      "expected_paths": [
+        "note-rd-expense-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "rd_expensed",
+            "value": 18240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "rd_capitalized",
+            "value": 4260,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "rd_total_investment",
+            "op": "sum",
+            "operands": [
+              "rd_expensed",
+              "rd_capitalized"
+            ],
+            "claimed": 22500,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-selling-expense-components",
+      "question": "2026年销售费用中质量保证、运输费、市场推广费和销售人员薪酬合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "销售费用产品质量保证运输费市场推广费销售人员薪酬",
+      "expected_paths": [
+        "note-selling-admin-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "warranty",
+            "value": 2140,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "freight",
+            "value": 1820,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "marketing",
+            "value": 3900,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "sales_staff",
+            "value": 2000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "selling_components",
+            "op": "sum",
+            "operands": [
+              "warranty",
+              "freight",
+              "marketing",
+              "sales_staff"
+            ],
+            "claimed": 9860,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-effective-tax-rate",
+      "question": "2026年所得税费用除以利润总额得到的有效税率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "有效税率14.80%",
+      "expected_paths": [
+        "note-tax-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "tax_expense",
+            "value": 4210,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "pretax_profit",
+            "value": 28440,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "effective_tax_rate",
+            "op": "ratio",
+            "operands": [
+              "tax_expense",
+              "pretax_profit"
+            ],
+            "claimed": 14.8,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-a-share-ratio",
+      "question": "2026年末A股股数占总股本的比例是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "总股本A股H股比例",
+      "expected_paths": [
+        "note-share-capital-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "a_shares",
+            "value": 32000,
+            "unit": "万股",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "total_shares",
+            "value": 48000,
+            "unit": "万股",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "a_share_ratio",
+            "op": "ratio",
+            "operands": [
+              "a_shares",
+              "total_shares"
+            ],
+            "claimed": 66.67,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-receivables-aging-and-net",
+      "question": "2026年末应收账款账龄合计是多少万元，扣除坏账准备后的净额是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "应收账款账面余额按账龄列示",
+      "expected_paths": [
+        "note-receivables-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "age_1y",
+            "value": 38600,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "age_1_2y",
+            "value": 7200,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "age_2_3y",
+            "value": 2800,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "age_3y",
+            "value": 1200,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "ar_gross",
+            "value": 49800,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "bad_debt",
+            "value": 4600,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "ar_aging_sum",
+            "op": "sum",
+            "operands": [
+              "age_1y",
+              "age_1_2y",
+              "age_2_3y",
+              "age_3y"
+            ],
+            "claimed": 49800,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          },
+          {
+            "id": "ar_net",
+            "op": "difference",
+            "operands": [
+              "ar_gross",
+              "bad_debt"
+            ],
+            "claimed": 45200,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-inventory-gross-and-net",
+      "question": "2026年末存货账面余额合计是多少万元，扣除跌价准备后的净额是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "存货账面余额原材料在产品库存商品备品备件跌价准备净额",
+      "expected_paths": [
+        "note-inventory-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "raw_mat",
+            "value": 12400,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "wip",
+            "value": 8900,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "finished",
+            "value": 14300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "spares",
+            "value": 5700,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "inv_gross",
+            "value": 41300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "inv_impair",
+            "value": 2700,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "inventory_gross_sum",
+            "op": "sum",
+            "operands": [
+              "raw_mat",
+              "wip",
+              "finished",
+              "spares"
+            ],
+            "claimed": 41300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          },
+          {
+            "id": "inventory_net",
+            "op": "difference",
+            "operands": [
+              "inv_gross",
+              "inv_impair"
+            ],
+            "claimed": 38600,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-balance-identity",
+      "question": "2026年末负债总额与所有者权益合计之和是否等于资产总额？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "合并资产总额268,500",
+      "expected_paths": [
+        "consolidated-balance-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "liabilities",
+            "value": 142300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "equity",
+            "value": 126200,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "assets_sum",
+            "op": "sum",
+            "operands": [
+              "liabilities",
+              "equity"
+            ],
+            "claimed": 268500,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-debt-ratio",
+      "question": "2026年末资产负债率（负债总额除以资产总额）是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "有息负债到期安排与偿债能力",
+      "expected_paths": [
+        "note-debt-maturity-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "debt_liabilities",
+            "value": 142300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "debt_assets",
+            "value": 268500,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "debt_ratio_2026",
+            "op": "ratio",
+            "operands": [
+              "debt_liabilities",
+              "debt_assets"
+            ],
+            "claimed": 53.0,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-cashflow-reconciliation",
+      "question": "2026年净利润加折旧、减值并调整营运资金变动后，经营活动现金流量净额是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "将净利润调节为经营活动现金流量",
+      "expected_paths": [
+        "note-cashflow-reconciliation-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "np_cf",
+            "value": 24230,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "dep_cf",
+            "value": 9800,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "impair_cf",
+            "value": 3820,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "wc_change",
+            "value": -6370,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "ocf_reconcile",
+            "op": "sum",
+            "operands": [
+              "np_cf",
+              "dep_cf",
+              "impair_cf",
+              "wc_change"
+            ],
+            "claimed": 31480,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-quarterly-revenue-sum",
+      "question": "2026年四个季度营业收入合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "分季度营业收入第一季度第二季度第三季度第四季度",
+      "expected_paths": [
+        "quarterly-summary-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "q1_rev",
+            "value": 38200,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "q2_rev",
+            "value": 46800,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "q3_rev",
+            "value": 51300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "q4_rev",
+            "value": 50120,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "quarterly_revenue_sum",
+            "op": "sum",
+            "operands": [
+              "q1_rev",
+              "q2_rev",
+              "q3_rev",
+              "q4_rev"
+            ],
+            "claimed": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-q3-gross-profit",
+      "question": "2026年第三季度营业收入减去营业成本后的毛利是多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "第三季度营业收入营业成本毛利",
+      "expected_paths": [
+        "note-quarterly-cost-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "q3_rev_gp",
+            "value": 51300,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "q3_cost_gp",
+            "value": 33200,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "q3_gross_profit",
+            "op": "difference",
+            "operands": [
+              "q3_rev_gp",
+              "q3_cost_gp"
+            ],
+            "claimed": 18100,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-15"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-q3-gross-margin",
+      "question": "2026年第三季度毛利率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "第三季度毛利率",
+      "expected_paths": [
+        "note-quarterly-cost-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "q3_gross_margin_num",
+            "value": 18100,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "q3_rev_margin",
+            "value": 51300,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "q3_gross_margin",
+            "op": "ratio",
+            "operands": [
+              "q3_gross_margin_num",
+              "q3_rev_margin"
+            ],
+            "claimed": 35.28,
+            "unit": "%",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-15"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-q3-opex-sum",
+      "question": "2026年第三季度研发、销售、管理和财务费用合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "第三季度研发费用销售费用管理费用财务费用合计",
+      "expected_paths": [
+        "note-opex-quarterly-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "q3_rd",
+            "value": 4700,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "q3_sell",
+            "value": 2450,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "q3_admin",
+            "value": 1820,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "q3_fin",
+            "value": 320,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "q3_opex_sum",
+            "op": "sum",
+            "operands": [
+              "q3_rd",
+              "q3_sell",
+              "q3_admin",
+              "q3_fin"
+            ],
+            "claimed": 9290,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-15"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-q3-operating-profit",
+      "question": "2026年第三季度毛利减去期间费用后的营业利润是多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "第三季度毛利",
+      "expected_paths": [
+        "note-opex-quarterly-2026",
+        "note-quarterly-cost-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "q3_gp_op",
+            "value": 18100,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "q3_opex_op",
+            "value": 9290,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "q3_operating_profit",
+            "op": "difference",
+            "operands": [
+              "q3_gp_op",
+              "q3_opex_op"
+            ],
+            "claimed": 8810,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-11-15"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-segment-assets-sum",
+      "question": "2026年末智能装备、工业软件和运维服务三个分部资产合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "分部资产合计",
+      "expected_paths": [
+        "note-segments-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "seg_assets_equip",
+            "value": 150000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "seg_assets_software",
+            "value": 60000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "seg_assets_service",
+            "value": 58500,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "segment_assets_sum",
+            "op": "sum",
+            "operands": [
+              "seg_assets_equip",
+              "seg_assets_software",
+              "seg_assets_service"
+            ],
+            "claimed": 268500,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-debt-maturity-sum",
+      "question": "2026年末有息负债按到期日划分的1年以内、1至2年和2至5年合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "有息负债到期日划分",
+      "expected_paths": [
+        "note-debt-maturity-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "debt_within1",
+            "value": 26000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "debt_1_2",
+            "value": 8000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "debt_2_5",
+            "value": 6000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "debt_maturity_sum",
+            "op": "sum",
+            "operands": [
+              "debt_within1",
+              "debt_1_2",
+              "debt_2_5"
+            ],
+            "claimed": 40000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-related-party-sales-ratio",
+      "question": "2026年向关联方销售商品及提供劳务金额占营业收入的比例是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "关联方销售商品提供劳务占营业收入比例",
+      "expected_paths": [
+        "note-related-party-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "rpt_sales",
+            "value": 4680,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "rpt_rev_base",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "rpt_sales_ratio",
+            "op": "ratio",
+            "operands": [
+              "rpt_sales",
+              "rpt_rev_base"
+            ],
+            "claimed": 2.51,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-top5-customer-ratio",
+      "question": "2026年前五大客户销售额占营业收入的比例是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "前五大客户销售额占营业收入比例",
+      "expected_paths": [
+        "risk-factors"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "top5_sales",
+            "value": 108124,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "top5_rev_base",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "top5_customer_ratio",
+            "op": "ratio",
+            "operands": [
+              "top5_sales",
+              "top5_rev_base"
+            ],
+            "claimed": 58.0,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "annual-dividend-total-and-payout",
+      "question": "2026年中期与年度现金分红合计多少万元，占归属于母公司股东净利润比例是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "中期年度现金分红合计比例",
+      "expected_paths": [
+        "note-dividend-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "interim_div",
+            "value": 8640,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "final_div",
+            "value": 12000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "dividend_profit",
+            "value": 22890,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "total_div",
+            "value": 20640,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "dividend_total",
+            "op": "sum",
+            "operands": [
+              "interim_div",
+              "final_div"
+            ],
+            "claimed": 20640,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          },
+          {
+            "id": "dividend_payout_ratio",
+            "op": "ratio",
+            "operands": [
+              "total_div",
+              "dividend_profit"
+            ],
+            "claimed": 90.17,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "fy2025-product-revenue-sum",
+      "question": "2025年智能装备、工业软件和运维服务营业收入合计多少万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "2025年度营业收入分产品",
+      "expected_paths": [
+        "note-revenue-disaggregation-2025"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "fy25_equip_rev",
+            "value": 92100,
+            "unit": "万元",
+            "period": "2025A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "fy25_software_rev",
+            "value": 40350,
+            "unit": "万元",
+            "period": "2025A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "fy25_service_rev",
+            "value": 29900,
+            "unit": "万元",
+            "period": "2025A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "fy25_product_rev_sum",
+            "op": "sum",
+            "operands": [
+              "fy25_equip_rev",
+              "fy25_software_rev",
+              "fy25_service_rev"
+            ],
+            "claimed": 162350,
+            "unit": "万元",
+            "period": "2025A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "fy2026-revenue-growth",
+      "question": "2026年营业收入较2025年增加多少万元，增长率是多少？",
+      "as_of": "2027-03-31",
+      "claim_kind": "correct",
+      "retrieval_query": "营业收入增长额增长率",
+      "expected_paths": [
+        "consolidated-income-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "growth_rev26",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "growth_rev25",
+            "value": 162350,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "growth_amount",
+            "value": 24070,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "revenue_growth_amount",
+            "op": "difference",
+            "operands": [
+              "growth_rev26",
+              "growth_rev25"
+            ],
+            "claimed": 24070,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          },
+          {
+            "id": "revenue_growth_rate",
+            "op": "ratio",
+            "operands": [
+              "growth_amount",
+              "growth_rev25"
+            ],
+            "claimed": 14.83,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "pass"
+      }
+    },
+    {
+      "id": "wrong-product-revenue-sum",
+      "question": "2026年智能装备、工业软件和运维服务营业收入合计是否达到190,000万元？",
+      "as_of": "2027-03-31",
+      "claim_kind": "wrong_claim",
+      "retrieval_query": "营业收入按产品线划分：智能装备 104,300",
+      "expected_paths": [
+        "note-revenue-disaggregation-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "w_equip_rev",
+            "value": 104300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "w_software_rev",
+            "value": 46820,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "w_service_rev",
+            "value": 35300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "wrong_product_rev_sum",
+            "op": "sum",
+            "operands": [
+              "w_equip_rev",
+              "w_software_rev",
+              "w_service_rev"
+            ],
+            "claimed": 190000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "wrong-effective-tax-rate",
+      "question": "2026年有效税率是否为16.00%？",
+      "as_of": "2027-03-31",
+      "claim_kind": "wrong_claim",
+      "retrieval_query": "所得税费用有效税率",
+      "expected_paths": [
+        "note-tax-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "w_tax",
+            "value": 4210,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "w_pretax",
+            "value": 28440,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "wrong_tax_rate",
+            "op": "ratio",
+            "operands": [
+              "w_tax",
+              "w_pretax"
+            ],
+            "claimed": 16.0,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "wrong-inventory-net-ignores-impairment",
+      "question": "2026年末存货净额是否等于账面余额41,300万元、无需扣除跌价准备？",
+      "as_of": "2027-03-31",
+      "claim_kind": "wrong_claim",
+      "retrieval_query": "存货账面余额跌价准备净额",
+      "expected_paths": [
+        "note-inventory-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "w_inv_gross",
+            "value": 41300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "w_inv_impair",
+            "value": 2700,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "wrong_inventory_net",
+            "op": "difference",
+            "operands": [
+              "w_inv_gross",
+              "w_inv_impair"
+            ],
+            "claimed": 41300,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "value_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "unit-mismatch-cost-labor",
+      "question": "2026年营业成本各构成项目是否可直接用万元相加？",
+      "as_of": "2027-03-31",
+      "claim_kind": "wrong_claim",
+      "retrieval_query": "直接材料72,400",
+      "expected_paths": [
+        "note-cost-breakdown-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "u_material",
+            "value": 72400,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "u_labor",
+            "value": 21300,
+            "unit": "元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "u_overhead",
+            "value": 15480,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "u_software",
+            "value": 12000,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "cost_unit_mismatch",
+            "op": "sum",
+            "operands": [
+              "u_material",
+              "u_labor",
+              "u_overhead",
+              "u_software"
+            ],
+            "claimed": 121180,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "unit_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "period-mismatch-gross-profit",
+      "question": "2026年营业收入减去2025年营业成本是否等于2026年毛利？",
+      "as_of": "2027-03-31",
+      "claim_kind": "wrong_claim",
+      "retrieval_query": "年度合并利润表主要数据",
+      "expected_paths": [
+        "consolidated-income-2026",
+        "consolidated-income-2025"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "p_rev26",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "p_cost25",
+            "value": 108760,
+            "unit": "万元",
+            "period": "2025A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "period_mismatch_gross",
+            "op": "difference",
+            "operands": [
+              "p_rev26",
+              "p_cost25"
+            ],
+            "claimed": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "period_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "basis-mismatch-cost",
+      "question": "用母公司口径营业成本与合并口径营业收入计算毛利是否成立？",
+      "as_of": "2027-03-31",
+      "claim_kind": "wrong_claim",
+      "retrieval_query": "2026年度合并利润表主要数据",
+      "expected_paths": [
+        "consolidated-income-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "b_rev26",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "b_cost_parent",
+            "value": 121180,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "母公司",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "basis_mismatch_gross",
+            "op": "difference",
+            "operands": [
+              "b_rev26",
+              "b_cost_parent"
+            ],
+            "claimed": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "basis_mismatch"
+        ]
+      }
+    },
+    {
+      "id": "timepoint-annual-before-disclosure",
+      "question": "截至2026年12月31日，能否引用2027年3月18日才披露的2026年年度报告营业收入与营业成本计算毛利？",
+      "as_of": "2027-03-31",
+      "claim_kind": "timepoint",
+      "retrieval_query": "2026年度合并利润表主要数据",
+      "expected_paths": [
+        "consolidated-income-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "t_rev26",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "t_cost26",
+            "value": 121180,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "stale_annual_gross",
+            "op": "difference",
+            "operands": [
+              "t_rev26",
+              "t_cost26"
+            ],
+            "claimed": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2026-12-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "stale_fact"
+        ]
+      }
+    },
+    {
+      "id": "timepoint-q3-before-disclosure",
+      "question": "截至2026年10月15日，能否引用2026年10月28日披露的第三季度营业收入和营业成本计算毛利？",
+      "as_of": "2026-11-15",
+      "claim_kind": "timepoint",
+      "retrieval_query": "分季度营业成本与毛利",
+      "expected_paths": [
+        "note-quarterly-cost-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "t_q3_rev",
+            "value": 51300,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          },
+          {
+            "id": "t_q3_cost",
+            "value": 33200,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-28",
+            "source": "海岳智造2026年第三季度报告（2026-10-28）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "stale_q3_gross",
+            "op": "difference",
+            "operands": [
+              "t_q3_rev",
+              "t_q3_cost"
+            ],
+            "claimed": 18100,
+            "unit": "万元",
+            "period": "2026Q3",
+            "basis": "合并",
+            "as_of": "2026-10-15"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "fail",
+        "findings_include": [
+          "stale_fact"
+        ]
+      }
+    },
+    {
+      "id": "insufficient-missing-cost",
+      "question": "缺少营业成本事实时，能否复算2026年毛利？",
+      "as_of": "2027-03-31",
+      "claim_kind": "insufficient",
+      "retrieval_query": "2026年度合并利润表主要数据",
+      "expected_paths": [
+        "consolidated-income-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "m_rev26",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "missing_cost_gross",
+            "op": "difference",
+            "operands": [
+              "m_rev26",
+              "missing_cost"
+            ],
+            "claimed": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.0001
+      },
+      "expect": {
+        "verdict": "insufficient_evidence",
+        "findings_include": [
+          "missing_fact"
+        ]
+      }
+    },
+    {
+      "id": "insufficient-missing-as-of",
+      "question": "营业成本事实缺少 as_of 时，能否在时点校验下确认2026年毛利率？",
+      "as_of": "2027-03-31",
+      "claim_kind": "insufficient",
+      "retrieval_query": "分产品营业收入营业成本与毛利率",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ],
+      "input": {
+        "facts": [
+          {
+            "id": "ma_gross",
+            "value": 65240,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-18",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          },
+          {
+            "id": "ma_rev",
+            "value": 186420,
+            "unit": "万元",
+            "period": "2026A",
+            "basis": "合并",
+            "source": "海岳智造2026年年度报告（2027-03-18）"
+          }
+        ],
+        "checks": [
+          {
+            "id": "missing_as_of_margin",
+            "op": "ratio",
+            "operands": [
+              "ma_gross",
+              "ma_rev"
+            ],
+            "claimed": 35.0,
+            "unit": "%",
+            "period": "2026A",
+            "basis": "合并",
+            "as_of": "2027-03-31"
+          }
+        ],
+        "tolerance": 0.001
+      },
+      "expect": {
+        "verdict": "insufficient_evidence",
+        "findings_include": [
+          "missing_fact_as_of"
+        ]
+      }
+    }
+  ],
+  "semantic_cases": [
+    {
+      "query": "公司三大业务板块全年分别贡献多少营收，加起来是多少",
+      "expected_paths": [
+        "note-revenue-disaggregation-2026"
+      ]
+    },
+    {
+      "query": "生产成本主要由哪些项目构成，总额是多少",
+      "expected_paths": [
+        "note-cost-breakdown-2026"
+      ]
+    },
+    {
+      "query": "智能装备板块的毛利水平怎么样",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ]
+    },
+    {
+      "query": "工业软件业务的盈利能力如何",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ]
+    },
+    {
+      "query": "运维服务板块赚不赚钱",
+      "expected_paths": [
+        "note-gross-margin-by-product-2026"
+      ]
+    },
+    {
+      "query": "研发投入里费用化和资本化各占多少，总投入多少",
+      "expected_paths": [
+        "note-rd-expense-2026"
+      ]
+    },
+    {
+      "query": "客户欠款按账龄怎么分布，扣除坏账准备后净额多少",
+      "expected_paths": [
+        "note-receivables-2026"
+      ]
+    },
+    {
+      "query": "存货由哪些部分构成，计提跌价准备后的账面价值是多少",
+      "expected_paths": [
+        "note-inventory-2026"
+      ]
+    },
+    {
+      "query": "经营现金流和净利润之间是怎么勾稽的，营运资金变动有多少",
+      "expected_paths": [
+        "note-cashflow-reconciliation-2026"
+      ]
+    },
+    {
+      "query": "有息负债分别什么时候到期，合计规模多大",
+      "expected_paths": [
+        "note-debt-maturity-2026"
+      ]
+    },
+    {
+      "query": "跟控股股东的买卖往来占全年营收多少",
+      "expected_paths": [
+        "note-related-party-2026"
+      ]
+    },
+    {
+      "query": "中期分红和年度分红合计派了多少钱，占净利润多少",
+      "expected_paths": [
+        "note-dividend-2026"
+      ]
+    }
+  ]
+}

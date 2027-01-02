@@ -2118,7 +2118,49 @@ export class RootDb {
     model: string;
     match: (pageRel: string) => boolean;
     rows: Array<{ page_rel: string; vector: Float32Array }>;
+    refreshing?: Promise<void> | null;
   }>();
+  // Bumped by every local vector write/delete/clear; an async refresh that
+  // started before a write must not publish its older snapshot over the cache.
+  private pageVectorGen = 0;
+
+  /** In-process TTL for decoded page vectors (default 5min, env override for tests). */
+  private static vectorCacheTtlMs(): number {
+    const raw = process.env.FD_MEMORY_VECTOR_CACHE_TTL_MS;
+    if (raw === undefined || raw === "") return 300_000;
+    const n = Number(raw);
+    return Number.isFinite(n) && n >= 0 ? n : 300_000;
+  }
+
+  private static decodePageVectorRows(
+    rows: Array<{ page_rel: string; vector: Uint8Array | Buffer; dim: number }>,
+  ): Array<{ page_rel: string; vector: Float32Array }> {
+    return rows.map((r) => {
+      // pg-sync yields Uint8Array/Buffer; view the bytes, do not method-call them.
+      const view = new DataView(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength);
+      const out = new Float32Array(r.dim);
+      for (let i = 0; i < r.dim; i++) out[i] = view.getFloat32(i * 4, true);
+      return { page_rel: r.page_rel, vector: out };
+    });
+  }
+
+  private putPageVectorCache(
+    cacheKey: string,
+    model: string,
+    match: (pageRel: string) => boolean,
+    rows: Array<{ page_rel: string; vector: Float32Array }>,
+    gen: number,
+  ): void {
+    if (gen !== this.pageVectorGen) return; // a local write landed mid-refresh; do not publish a stale snapshot
+    this.pageVectorCache.set(cacheKey, { at: Date.now(), model, match, rows });
+    // Bound the cache: a 4096-dim model is ~16KB per vector, so a full scan is
+    // tens of MB. Keep at most five projections (all / pages / dirs variants).
+    while (this.pageVectorCache.size > 5) {
+      const oldest = [...this.pageVectorCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (!oldest) break;
+      this.pageVectorCache.delete(oldest[0]);
+    }
+  }
 
   setPageVector(pageRel: string, model: string, vector: Float32Array): void {
     if (!model || !String(model).trim()) {
@@ -2130,9 +2172,10 @@ export class RootDb {
       `INSERT INTO page_vectors (page_rel, model, dim, vector) VALUES (?,?,?,?)
        ON CONFLICT(root_key, page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector`,
     ).run(pageRel, model, vector.length, Buffer.from(vector.buffer, vector.byteOffset, vector.byteLength));
+    this.pageVectorGen += 1;
     // Patch live caches in place instead of clearing them: after a note write
     // (incremental embedding) a full clear would force the next /digest to pay
-    // the ~7s synchronous notes scan again.
+    // the notes scan again.
     for (const entry of this.pageVectorCache.values()) {
       if (entry.model !== model || !entry.match(pageRel)) continue;
       const idx = entry.rows.findIndex((r) => r.page_rel === pageRel);
@@ -2195,6 +2238,10 @@ export class RootDb {
     return { sql: patterns.map(() => "page_rel LIKE ?").join(" OR "), params: patterns };
   }
 
+  private pageVectorSelectSql(filterSql: string): string {
+    return `SELECT page_rel, vector, dim FROM page_vectors WHERE model=?${filterSql ? ` AND (${filterSql})` : ""} ORDER BY page_rel LIMIT ? OFFSET ?`;
+  }
+
   private readPageVectors(
     model: string,
     cacheKey: string,
@@ -2204,44 +2251,116 @@ export class RootDb {
   ): Array<{ page_rel: string; vector: Float32Array }> {
     const now = Date.now();
     const hit = this.pageVectorCache.get(cacheKey);
-    // 5-minute in-process TTL: loading 1012 note vectors (4096-dim) through
-    // pg-sync takes ~7s cold, which used to be paid every 30s of idle time.
     // Writes/deletes through this RootDb patch these rows in place; a bounded
     // TTL still covers cross-process writers (distiller/reembed CLI).
-    if (hit && now - hit.at < 300_000) return hit.rows;
+    if (hit && now - hit.at < RootDb.vectorCacheTtlMs()) return hit.rows;
+    const gen = this.pageVectorGen;
     const batchSize = 256;
-    const sql = `SELECT page_rel, vector, dim FROM page_vectors WHERE model=?${filterSql ? ` AND (${filterSql})` : ""} ORDER BY page_rel LIMIT ? OFFSET ?`;
+    const sql = this.pageVectorSelectSql(filterSql);
     const rows: Array<{ page_rel: string; vector: Uint8Array; dim: number }> = [];
     for (let offset = 0; ; offset += batchSize) {
       const batch = this.db.prepare(sql).all(model, ...filterParams, batchSize, offset) as Array<{ page_rel: string; vector: Uint8Array; dim: number }>;
       rows.push(...batch);
       if (batch.length < batchSize) break;
     }
-    const decoded = rows.map((r) => {
-      // node:sqlite yields Uint8Array (not Buffer) — view it, don't method-call it
-      const view = new DataView(r.vector.buffer, r.vector.byteOffset, r.vector.byteLength);
-      const out = new Float32Array(r.dim);
-      for (let i = 0; i < r.dim; i++) out[i] = view.getFloat32(i * 4, true);
-      return { page_rel: r.page_rel, vector: out };
-    });
-    this.pageVectorCache.set(cacheKey, { at: Date.now(), model, match, rows: decoded });
-    // Bound the cache: a 4096-dim model is ~16KB per vector, so a full scan is
-    // tens of MB. Keep at most five projections (all / pages / dirs variants).
-    while (this.pageVectorCache.size > 5) {
-      const oldest = [...this.pageVectorCache.entries()].sort((a, b) => a[1].at - b[1].at)[0];
-      if (!oldest) break;
-      this.pageVectorCache.delete(oldest[0]);
+    const decoded = RootDb.decodePageVectorRows(rows);
+    this.putPageVectorCache(cacheKey, model, match, decoded, gen);
+    return decoded;
+  }
+
+  private async loadPageVectorsAsync(
+    model: string,
+    filterSql: string,
+    filterParams: string[],
+  ): Promise<Array<{ page_rel: string; vector: Float32Array }>> {
+    // Keep one statement's response below the TCP socket buffer: each 4096-dim
+    // vector travels as ~32KB of hex text, so a 256-row batch is ~8MB. If the
+    // event loop is blocked in a synchronous PG call that is itself queued
+    // behind a concurrent DDL lock, a multi-MB response leaves the async
+    // connection stuck in ClientWrite while holding AccessShare — the DDL waits
+    // for it and the sync call waits for the DDL (a cross-connection deadlock).
+    // Two rows (~64KB) let PG finish sending and release the statement lock
+    // between batches; cold loads still yield between batches.
+    const batchSize = 2;
+    const sql = this.pageVectorSelectSql(filterSql);
+    const decoded: Array<{ page_rel: string; vector: Float32Array }> = [];
+    for (let offset = 0; ; offset += batchSize) {
+      const batch = await this.db.queryAllAsync(sql, [model, ...filterParams, batchSize, offset]) as Array<{
+        page_rel: string; vector: Uint8Array | Buffer; dim: number;
+      }>;
+      decoded.push(...RootDb.decodePageVectorRows(batch));
+      if (decoded.length > 0 && decoded.length % 64 === 0) await new Promise<void>((r) => setImmediate(r));
+      if (batch.length < batchSize) break;
     }
     return decoded;
+  }
+
+  private refreshPageVectorsInBackground(
+    model: string,
+    cacheKey: string,
+    filterSql: string,
+    filterParams: string[],
+    match: (pageRel: string) => boolean,
+  ): void {
+    const hit = this.pageVectorCache.get(cacheKey);
+    if (!hit || hit.refreshing) return;
+    const gen = this.pageVectorGen;
+    const run = (async () => {
+      const rows = await this.loadPageVectorsAsync(model, filterSql, filterParams);
+      this.putPageVectorCache(cacheKey, model, match, rows, gen);
+    })();
+    hit.refreshing = run.catch((e) => {
+      const cur = this.pageVectorCache.get(cacheKey);
+      // Backoff: keep serving stale rows and retry only after another TTL
+      // instead of hammering a broken PG connection on every request.
+      if (cur) cur.at = Date.now();
+      console.warn(`[vector-cache] async refresh ${cacheKey} failed: ${String((e as Error)?.message ?? e)}`);
+    }).finally(() => {
+      const cur = this.pageVectorCache.get(cacheKey);
+      if (cur) cur.refreshing = null;
+    });
+  }
+
+  private async readPageVectorsAsync(
+    model: string,
+    cacheKey: string,
+    filterSql: string,
+    filterParams: string[],
+    match: (pageRel: string) => boolean,
+    opts: { force?: boolean } = {},
+  ): Promise<Array<{ page_rel: string; vector: Float32Array }>> {
+    const now = Date.now();
+    const hit = this.pageVectorCache.get(cacheKey);
+    if (hit && !opts.force && now - hit.at < RootDb.vectorCacheTtlMs()) return hit.rows;
+    if (hit && !opts.force) {
+      // Stale-while-revalidate: a request never waits for the PG scan again;
+      // it gets the stale projection immediately and a coalesced async refresh
+      // swaps the cache entry when the new rows land.
+      this.refreshPageVectorsInBackground(model, cacheKey, filterSql, filterParams, match);
+      return hit.rows;
+    }
+    if (hit?.refreshing) {
+      await hit.refreshing;
+      const after = this.pageVectorCache.get(cacheKey);
+      if (after) return after.rows;
+    }
+    const gen = this.pageVectorGen;
+    const rows = await this.loadPageVectorsAsync(model, filterSql, filterParams);
+    this.putPageVectorCache(cacheKey, model, match, rows, gen);
+    return rows;
   }
 
   allPageVectors(model: string): Array<{ page_rel: string; vector: Float32Array }> {
     // Code/hybrid recall calls this once per query; a 4096-dim model over ~2k
     // symbols is tens of MB decoded per call. Keep a short-lived in-process
     // cache so repeated queries don't re-read/re-decode the same PG rows; any
-    // write through this RootDb invalidates it, and a 5-minute TTL bounds
+    // write through this RootDb invalidates it, and a bounded TTL covers
     // cross-process staleness (e.g. a distiller writing in another process).
     return this.readPageVectors(model, `all:${model}`, "", [], () => true);
+  }
+
+  async allPageVectorsAsync(model: string, opts: { force?: boolean } = {}): Promise<Array<{ page_rel: string; vector: Float32Array }>> {
+    return this.readPageVectorsAsync(model, `all:${model}`, "", [], () => true, opts);
   }
 
   /**
@@ -2266,9 +2385,25 @@ export class RootDb {
     return rows.filter((r) => pats.some((prefix) => r.page_rel.startsWith(prefix)) && match(r.page_rel));
   }
 
+  async pageVectorsForPageDirsAsync(model: string, dirs: string[], projects?: string[] | null, opts: { force?: boolean } = {}): Promise<Array<{ page_rel: string; vector: Float32Array }>> {
+    const f = RootDb.pageDirFilter(dirs, null);
+    if (!f.sql) return [];
+    const sortedDirs = dirs.slice().sort();
+    const key = `dirs:${model}|${sortedDirs.join(",")}`;
+    const match = (rel: string): boolean => sortedDirs.some((d) => rel.includes(`/${d}/`));
+    const rows = await this.readPageVectorsAsync(model, key, f.sql, f.params, match, opts);
+    if (!projects || !projects.length) return rows;
+    const pats = projects.map((p) => `${p}/`);
+    return rows.filter((r) => pats.some((prefix) => r.page_rel.startsWith(prefix)) && match(r.page_rel));
+  }
+
   /** Wiki page vectors only — excludes `code:<repo>@<sym>` symbol rows. */
   pageVectorsOnly(model: string): Array<{ page_rel: string; vector: Float32Array }> {
     return this.readPageVectors(model, `pages:${model}`, "page_rel NOT LIKE 'code:%'", [], (rel) => !rel.startsWith("code:"));
+  }
+
+  async pageVectorsOnlyAsync(model: string, opts: { force?: boolean } = {}): Promise<Array<{ page_rel: string; vector: Float32Array }>> {
+    return this.readPageVectorsAsync(model, `pages:${model}`, "page_rel NOT LIKE 'code:%'", [], (rel) => !rel.startsWith("code:"), opts);
   }
 
   /** Cheap existence check (never selects the vector column) for the same filter. */
@@ -2293,6 +2428,7 @@ export class RootDb {
 
   dropPageVector(pageRel: string): void {
     this.db.prepare("DELETE FROM page_vectors WHERE page_rel=?").run(pageRel);
+    this.pageVectorGen += 1;
     for (const entry of this.pageVectorCache.values()) {
       if (!entry.match(pageRel)) continue;
       entry.rows = entry.rows.filter((r) => r.page_rel !== pageRel);
@@ -2301,6 +2437,7 @@ export class RootDb {
 
   /** Drop decoded caches (tests / explicit model switch); normal writes patch them in place. */
   clearPageVectorCache(): void {
+    this.pageVectorGen += 1;
     this.pageVectorCache.clear();
   }
 

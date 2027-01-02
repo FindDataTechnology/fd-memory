@@ -269,6 +269,9 @@ bindings:
       propagation/cycle bound/determinism; PPR codeRecall integration). Default remains ego: on the 2027-01-02 live A3
       PPR raises only the relational caller query internal-who-calls-parse from rank 4 to 3 (NDCG 0.767 vs 0.763,
       MRR 0.710 vs 0.706) at ~0.4s extra warm latency per query; report bench/code-memory-live-ppr-report.json.
+      2027-01-03 v22 MCP exposure: memory_query now accepts graph_ranking (ego default / ppr / legacy) and graph_weight
+      (finite non-negative); invalid values return named invalid_graph_ranking / invalid_graph_weight errors, and
+      code graph reports graph.ranking. code-memory.test.ts 12/12 pass with the new assertions.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
     scenario: A2
@@ -542,6 +545,26 @@ bindings:
       静默放过；eval-matrix 将 finance_recompute 段与 domain_semantic_retrieval 段折入 7 域覆盖（gaps=[]）。
       测试 src/test/finance-recompute.test.ts 2/2 + eval-matrix.test.ts 通过。
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-domain-memory
+    scenario: A3
+    tests:
+      - "src/test/finance-notes-eval.test.ts::finance-notes benchmark: 41 synthetic pages, 40 cases recompute cleanly and keyword retrieval is near-perfect"
+      - "src/test/finance-notes-eval.test.ts::finance-notes semantic face embeds notes and scores pure-vector recall through the pipeline"
+      - "src/test/finance-notes-eval.test.ts::finance-notes benchmark rejects duplicate pages and unknown expected paths"
+    evidenceMode: real
+    note: >-
+      2027-01-03 v22 更大财报/附注语料评测：bench/finance-notes-corpus.json 为虚拟主体「海岳智造股份有限公司」的
+      41 页合并报表与附注语料（2026+2025 三表、收入分产品/地区/时点、成本、毛利率、研发、费用、税、股东、往来、
+      存货、固定资产、借款、现金流勾稽、关联交易、分部、期后/或有、分红、风险、季度、重述等），40 个 case
+      （30 correct / 6 wrong_claim / 2 timepoint / 2 insufficient，30 个检索 expected_paths，12 条 semantic_cases）。
+      语料 provenance.synthetic=true 且带免责声明（虚构、非真实上市公司财报），仅作规模/格式与机制评测，不冒充真实披露。
+      src/finance-notes-eval.ts 先做复算 evaluateFinanceRecompute，再用 evaluateDomain 走 finance-facts profile 关键词检索，
+      可选 --semantic 走纯向量；scripts/finance-notes-eval.mjs 写 bench/finance-notes-report.json。实测（2027-01-03）：
+      recompute 40/40 passed（verdict_accuracy 1.0，含跨期 fact period 修正）；keyword hit@1=1.000、hit@5=1.000、
+      MRR=0.988、recall@5=0.988；live Qwen3-Embedding-8B 语义面 hit@1=0.917、hit@5=1.000、MRR=0.944、recall@5=1.000。
+      测试 src/test/finance-notes-eval.test.ts 3/3 通过（校验 41 页/40 case 唯一性、expected_paths、复算全过、
+      committed report sha 一致、fake embed 语义链路、重复页/未知路径拒绝）。
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-digest-read-nonblocking
     scenario: A3
     tests:
@@ -565,6 +588,7 @@ bindings:
       - "src/test/reembed-loss.test.ts::/admin/reembed async job: per-batch committed, pollable by job_id, a resume fills only what is missing"
       - "src/test/reembed-loss.test.ts::page vector cache: project filtering shares one dirs projection and writes patch it in place"
       - "src/test/reembed-loss.test.ts::vector maintenance scope: only opened roots and the allowlist by default, never every owner dir"
+      - "src/test/reembed-loss.test.ts::page vector cache: async cold load avoids the sync bridge and an expired entry serves stale while refreshing"
     evidenceMode: real
     note: >-
       2027-01-02 v21 写路径与运维化：HTTP /pages/write、POST /pages（person 写入面）、MCP memory_write_page（session 主写面）、
@@ -579,9 +603,15 @@ bindings:
       splitOnFailure 可恢复，POST {job_id} 轮询 done/failed+result；同 root 运行中任务去重。RootDb dirs 缓存按
       model+dirs 键共用并内存过滤 projects，setPageVector/dropPageVector 原位补丁不再整表清空，code-index 批量 DELETE code 向量后 clearPageVectorCache
       （修复 model-A 缓存残留）；Service 启动
-      FD_MEMORY_VECTOR_WARM_MS（默认 15s）预热主导模型 notes 与 facts+experiences 投影（同样受 scope 约束）。6 条新增测试均使用真实
-      Service/StoreRoot/PG（scope 测试无需假车道）与本地假 embed 车道（reembed-loss.test.ts 共 11 条）。live <live-root> 实测：
-      重启仅 [vector-warm] <live-root> 且 legacy root 不再被 reconcile，missing=0（1026/1026 notes）；POST /pages/write 写 probe
+      FD_MEMORY_VECTOR_WARM_MS（默认 15s）预热主导模型 notes 与 facts+experiences 投影（同样受 scope 约束）。
+      2027-01-03 v22 冷扫描降延迟：src/pg-sync.ts 新增按连接串行的异步 PG 读通道（pg.Client 惰性连接，复用 RLS options，
+      空闲 FD_MEMORY_PG_ASYNC_IDLE_MS 默认 30s 自动关闭，出错重置）；RootDb 向量缓存 TTL 改动态 FD_MEMORY_VECTOR_CACHE_TTL_MS（默认 300000），
+      新增 pageVectorGen 代际保护，loadPageVectorsAsync 每 64 条 setImmediate 让出事件循环，refreshPageVectorsInBackground 同 cacheKey 合并，
+      过期缓存先返回 stale 再后台刷新（stale-while-revalidate），无缓存才 await 异步加载；/digest、profile-recall、distill-scheduler、
+      code-recall 的向量读路径切到异步；startVectorSyncLoop 在初始 warm 后按 FD_MEMORY_VECTOR_WARM_INTERVAL_MS（默认 240000，<1000 禁用）
+      周期 force 预热 notes 与 facts+experiences 投影，/admin/reembed 完成后的 warm 改为不阻塞响应。新增测试用 60ms TTL、spy 同步
+      prepare 断言冷读不经过同步 SELECT page_vectors、跨进程写入后先返回 stale 再刷出新增行（reembed-loss.test.ts 共 12 条）。
+      live <live-root> 实测：重启仅 [vector-warm] <live-root> 且 legacy root 不再被 reconcile，missing=0（1026/1026 notes）；POST /pages/write 写 probe
       note 后台落 Qwen3-Embedding-8B 4096 维向量，POST /forget confirm 后 page_vectors 与 pages 均为 0；POST /admin/reembed
       {async:true,onlyMissing:true} 返回 202 job_id→done（skipped=1026, reembedded=0）；/digest 实测 rung=vector note_vec=4
       （主机高负载时 query embed 可能超过 15s deadline 回退 keyword，属自适应 deadline 的既定降级）。

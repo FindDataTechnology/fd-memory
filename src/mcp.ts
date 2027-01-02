@@ -468,6 +468,8 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
           profile: { type: "string", description: "Declared domain memory profile name (see memory_profile_list). When set, results are filtered by that profile and profile_report carries the exclusion counts and the retention policy cited. A code-domain profile (domain=code, e.g. code-repo) recalls the indexed symbol graph instead of wiki pages." },
           repo: { type: "string", description: "Code profiles only: restrict the code memory query to one indexed repository name." },
           budget: { type: "number", description: "Code profiles only: token budget for the repo-map view (default 2000)." },
+          graph_ranking: { type: "string", enum: ["ego", "ppr", "legacy"], description: "Code profiles only: graph face ranking. ego (default) is the lightweight ego propagation; ppr runs weighted personalized PageRank (heavier, opt-in); legacy keeps exact-name 1–2 hop graph expansion." },
+          graph_weight: { type: "number", description: "Code profiles only: non-relational graph face weight (default 0.35; relational caller/reference queries always use 1)." },
           semantic: { type: "boolean", description: "When true, recall is paraphrase-tolerant (us-mkf-cross-session-qa): the server asks the configured semantic LLM for related search terms, unions the keyword hits, reranks them, and returns each hit with its session_id attribution (metadata.session_id / session source / session page). Requires FD_MEMORY_SEMANTIC_URL + FD_MEMORY_SEMANTIC_KEY on the server; otherwise semantic_unavailable." },
           ...targetProps,
         },
@@ -542,10 +544,25 @@ export function buildTools(scope: Scope, root: StoreRoot, grants: GrantCheck, no
             }
             const repoArg = typeof args.repo === "string" && args.repo.trim() ? args.repo.trim() : null;
             const budget = typeof args.budget === "number" && Number.isFinite(args.budget) ? args.budget : 2000;
+            let graphRanking: "ego" | "ppr" | "legacy" | undefined;
+            if (args.graph_ranking !== undefined && args.graph_ranking !== null && args.graph_ranking !== "") {
+              if (typeof args.graph_ranking !== "string" || !["ego", "ppr", "legacy"].includes(args.graph_ranking)) {
+                return err("invalid_graph_ranking", { value: String(args.graph_ranking), allowed: ["ego", "ppr", "legacy"] });
+              }
+              graphRanking = args.graph_ranking as "ego" | "ppr" | "legacy";
+            }
+            let graphWeight: number | undefined;
+            if (args.graph_weight !== undefined && args.graph_weight !== null) {
+              const n = Number(args.graph_weight);
+              if (!Number.isFinite(n) || n < 0) return err("invalid_graph_weight", { value: args.graph_weight, hint: "graph_weight must be a non-negative number" });
+              graphWeight = n;
+            }
             return codeRecall({
               root, query: String(args.q), limit: cap, mechanisms: [...mech], repo: repoArg, embed, budget,
               profileDomain: profile.domain, profileVisibility: profile.visibility,
               ...(a.asOf ? { asOf: a.asOf } : {}),
+              ...(graphRanking ? { graphRanking } : {}),
+              ...(graphWeight !== undefined ? { graphWeight } : {}),
             }).then((out) => text({
               results: out.hits,
               total: out.hits.length,
