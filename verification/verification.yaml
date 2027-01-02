@@ -317,7 +317,12 @@ bindings:
       256-row paging + 30s in-process cache invalidated on writes (1994x4096d rows exceed pg-sync's 32MB JSON
       response cap and truncated mid-JSON before). Targeted vectors.test.js + embed-gate.test.js 13/13 pass;
       codeMechanismGate marginal-gain unit test added. Reports:
-      bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json.
+      bench/code-memory-live-vector-report.json + bench/code-memory-live-vector-ablation.json. 2027-01-02 afternoon
+      refresh after PR #10: incremental `code-index --embed` -> 258 files (TS 196 / JS 40 / Python 22), 2015 symbols,
+      8994 edges, 2015 Qwen3-Embedding-8B 4096-dim vectors 1:1 with symbols (missing=0 extra=0; a transient 32-vector
+      skipped batch was filled in 4-symbol batches); `code-eval --embed` rerun: keyword+vector hit@10 0.889 / NDCG 0.739 /
+      MRR 0.692; keyword+vector+graph hit@10 0.944 / NDCG 0.784 / MRR 0.733; gate keeps keyword+graph+vector with graph
+      +0.100 marginal on keyword+vector and vector +0.347. Reports updated.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-code-memory
     scenario: A1
@@ -391,8 +396,9 @@ bindings:
       domain answer QA bench/domain-qa-report.json: 20 questions 19 correct, qa_accuracy 0.95, 0 errors / 0 judge_unparsed,
       evidence_hit_rate 1 (finance/legal/erp/content/research 3/3 each; code 4/5 keyword, answer/judge deepseek-v4.1-flash,
       prompts domain-answer-batch/1 + domain-judge-batch/1); code retrieval active keyword+vector+graph 18 questions
-      hit@10 0.944, NDCG@10 0.805 (Qwen/Qwen3-Embedding-8B 4096-dim live ablation on 257 files / 1994 symbols; gate
-      keeps keyword+graph+vector with graph +0.067 marginal on keyword+vector, vector +0.368). Current coverage: all seven
+      hit@10 0.944, NDCG@10 0.784, MRR 0.733 (Qwen/Qwen3-Embedding-8B 4096-dim live ablation on refreshed 258 files /
+      2015 symbols / 2015 vectors; gate keeps keyword+graph+vector with graph +0.100 marginal on keyword+vector,
+      vector +0.347). Current coverage: all seven
       domains (long-memory-dialogue, finance, legal, erp, content, research, code) covered, gaps=[]; matrix regenerated
       2027-01-02. Tests 3/3 pass; `yongyi eval-matrix` CLI exit 0 on current reports. Does not call models and never
       invents metrics for missing sources.
