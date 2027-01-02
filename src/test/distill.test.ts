@@ -197,6 +197,13 @@ test("scheduler: success writes pages, advances cursor, bills budget; second run
   try {
     const fx = schedulerFixture(data, sidecar, { ...GATES });
     const root = fx.openRoot("d-pkS");
+    // Seed one L2 vector so hybridRank does not take its "no vectors -> keyword"
+    // early return; this test pins that the scheduler embeds the query once.
+    root.writePage("agentA", "facts", "seed", {
+      frontmatter: { type: "fact", title: "种子事实", statement: "用于启用向量车道", tier: "draft" },
+      body: "seed\n",
+    } as never);
+    root.db.setPageVector("agentA/facts/seed.md", "m-test", new Float32Array([0.1, 0.2]));
     const at = new Date().toISOString();
     const seed: Array<{ event: string; summary: string; tool?: string }> = [
       { event: "user-prompt-submit", summary: "查 5xx" },
