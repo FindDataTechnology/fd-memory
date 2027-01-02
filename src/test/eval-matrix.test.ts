@@ -82,3 +82,18 @@ test("eval-matrix folds domain semantic retrieval and finance recompute reports"
   assert.equal(m.finance_recompute?.summary.failed, 0);
   assert.equal(m.finance_recompute?.summary.timepoint_guard_rate, 1);
 });
+
+test("eval-matrix folds the synthetic finance-notes corpus report", () => {
+  const m = loadEvalMatrix({ financeNotes: bench("finance-notes-report.json"), now: new Date("2027-01-02T00:00:00Z") });
+  assert.equal(m.finance_notes?.corpus.pages, 41);
+  assert.equal(m.finance_notes?.corpus.cases, 40);
+  assert.equal(m.finance_notes?.corpus.semantic_cases, 12);
+  assert.equal(m.finance_notes?.corpus.synthetic, true);
+  assert.equal(m.finance_notes?.recompute.total, 40);
+  assert.equal(m.finance_notes?.recompute.failed, 0);
+  assert.equal(m.finance_notes?.retrieval.keyword?.questions, 40);
+  assert.equal(m.finance_notes?.retrieval.keyword?.hit_at_k, 1);
+  assert.equal(m.finance_notes?.retrieval.semantic?.questions, 12);
+  assert.equal(m.finance_notes?.retrieval.semantic?.hit_at_k, 1);
+  assert.ok((m.finance_notes?.retrieval.semantic?.embedding_model ?? "").includes("Qwen"));
+});

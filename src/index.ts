@@ -432,6 +432,7 @@ if (cmd === "serve") {
   const code = argValue("--code") ?? "bench/code-memory-live-vector-report.json";
   const domainSemantic = argValue("--domain-semantic") ?? "bench/domain-eval-semantic-report.json";
   const financeRecompute = argValue("--finance-recompute") ?? "bench/finance-recompute-report.json";
+  const financeNotes = argValue("--finance-notes") ?? "bench/finance-notes-report.json";
   const report = loadEvalMatrix({
     longMemoryQa: existing(longmemeval) ? longmemeval : undefined,
     domainRetrieval: existing(domain) ? domain : undefined,
@@ -439,6 +440,7 @@ if (cmd === "serve") {
     codeRetrieval: existing(code) ? code : undefined,
     domainSemanticRetrieval: existing(domainSemantic) ? domainSemantic : undefined,
     financeRecompute: existing(financeRecompute) ? financeRecompute : undefined,
+    financeNotes: existing(financeNotes) ? financeNotes : undefined,
   });
   const outPath = argValue("--out");
   if (outPath) writeFileSync(outPath, JSON.stringify(report, null, 2));
