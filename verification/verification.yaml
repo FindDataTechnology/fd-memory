@@ -101,6 +101,17 @@ bindings:
     evidenceMode: real
     note: Querying with the verbatim wording from the latest conclusion returns the same top path and session_id as the zero-overlap paraphrase; live run bench/cross-session-qa.json exact.results[0] = default/notes/camera-2.md / sess-cam-2.
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-digest-read-nonblocking
+    scenario: A1
+    tests:
+      - src/test/distill-output-contract.test.ts::async candidate scan returns the exact same result as the sync helper
+    evidenceMode: real
+    note: >-
+      2027-01-02: /digest 的关键词候选扫描由同步 fs 读改为 distillCandidatesDetailedAsync（fs/promises，每 16 页让出事件循环），
+      同步 distillCandidatesDetailed 保留给 CLI/测试；单测断言两者 candidates/matched/omitted 逐项一致。
+      live root 冷调用 GET /digest 返回 200（items=3, notes=1），重启后 /healthz stalls=0、
+      event_loop_max_ms 593–1130ms（k=10 评测高负载期间；同步 PG 等待仍是既有限制），watchdog 不再出现 GET /digest 数秒 stall。
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-long-term-durability
     scenario: A1
     tests:

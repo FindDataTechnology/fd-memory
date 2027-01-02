@@ -6,9 +6,10 @@
 // candidates, and supersede targets resolve only among live candidates.
 
 import { StoreRoot } from "./store.js";
-import { readPageFile } from "./okf.js";
+import { parsePage, readPageFile, OkfPage } from "./okf.js";
 import { join } from "node:path";
 import { existsSync, readdirSync } from "node:fs";
+import { readdir, readFile } from "node:fs/promises";
 
 export interface DistillCandidate {
   id: string;
@@ -23,8 +24,7 @@ export interface DistillCandidate {
   project?: string;
 }
 
-function readCandidateFile(root: StoreRoot, rel: string): DistillCandidate | null {
-  const page = readPageFile(join(root.wikiDir, rel));
+function candidateFromPage(rel: string, page: OkfPage): DistillCandidate | null {
   const fm = page.frontmatter as Record<string, unknown>;
   if (fm.forgotten_at) return null;
   const type = String(fm.type ?? "");
@@ -50,12 +50,39 @@ function readCandidateFile(root: StoreRoot, rel: string): DistillCandidate | nul
   };
 }
 
+function readCandidateFile(root: StoreRoot, rel: string): DistillCandidate | null {
+  return candidateFromPage(rel, readPageFile(join(root.wikiDir, rel)));
+}
+
+async function readCandidateFileAsync(root: StoreRoot, rel: string): Promise<DistillCandidate | null> {
+  const raw = await readFile(join(root.wikiDir, rel), "utf8");
+  return candidateFromPage(rel, parsePage(raw));
+}
+
 function listCandidateRels(root: StoreRoot, project: string): string[] {
   const out: string[] = [];
   for (const kindDir of ["experiences", "facts"]) {
     const dir = join(root.wikiDir, project, kindDir);
     if (!existsSync(dir)) continue;
     for (const entry of readdirSync(dir)) {
+      if (entry.endsWith(".md")) out.push(`${project}/${kindDir}/${entry}`);
+    }
+  }
+  return out;
+}
+
+async function listCandidateRelsAsync(root: StoreRoot, project: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const kindDir of ["experiences", "facts"]) {
+    const dir = join(root.wikiDir, project, kindDir);
+    let entries: string[];
+    try {
+      entries = await readdir(dir);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === "ENOENT") continue;
+      throw e;
+    }
+    for (const entry of entries) {
       if (entry.endsWith(".md")) out.push(`${project}/${kindDir}/${entry}`);
     }
   }
@@ -79,14 +106,12 @@ export interface DistillCandidatesResult {
   omitted: number;
 }
 
-function rankCandidates(root: StoreRoot, projects: string[], queryFor: string): DistillCandidate[] {
-  const live: DistillCandidate[] = [];
-  for (const project of projects) {
-    for (const rel of listCandidateRels(root, project)) {
-      const c = readCandidateFile(root, rel);
-      if (c) live.push(c);
-    }
-  }
+function rankLiveCandidates(
+  root: StoreRoot,
+  projects: string[],
+  queryFor: string,
+  live: DistillCandidate[],
+): DistillCandidate[] {
   // ONE definition of "retired" (optimize-yongyi-read-surfaces 3.4): read the
   // edge table the write path maintains, instead of re-deriving the set from
   // this project's page files. The old shape also missed a page retired by a
@@ -127,6 +152,41 @@ function rankCandidates(root: StoreRoot, projects: string[], queryFor: string): 
   return scored.filter((x) => x.score > 0).map((x) => x.c);
 }
 
+function rankCandidates(root: StoreRoot, projects: string[], queryFor: string): DistillCandidate[] {
+  const live: DistillCandidate[] = [];
+  for (const project of projects) {
+    for (const rel of listCandidateRels(root, project)) {
+      const c = readCandidateFile(root, rel);
+      if (c) live.push(c);
+    }
+  }
+  return rankLiveCandidates(root, projects, queryFor, live);
+}
+
+// Async read path for HTTP /digest and other event-loop callers: a cold wiki
+// with thousands of legacy pages must not block the server while reading them.
+// Per-project Promise.all keeps deterministic ordering while libuv bounds the
+// file I/O concurrency. Sync variants stay for CLI/test callers.
+async function rankCandidatesAsync(root: StoreRoot, projects: string[], queryFor: string): Promise<DistillCandidate[]> {
+  const live: DistillCandidate[] = [];
+  const batchSize = 16;
+  for (const project of projects) {
+    const rels = await listCandidateRelsAsync(root, project);
+    for (let i = 0; i < rels.length; i += batchSize) {
+      const batch = rels.slice(i, i + batchSize);
+      const candidates = await Promise.all(batch.map((rel) => readCandidateFileAsync(root, rel)));
+      for (const c of candidates) {
+        if (c) live.push(c);
+      }
+      // Parsing thousands of YAML frontmatters is CPU work on the main thread.
+      // Yield to timers/watchdog between batches so a cold /digest is slow to
+      // answer (it still scans), not a multi-second event-loop stall.
+      if (i + batchSize < rels.length) await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+  }
+  return rankLiveCandidates(root, projects, queryFor, live);
+}
+
 export function distillCandidatesDetailed(
   root: StoreRoot,
   projects: string[],
@@ -134,6 +194,17 @@ export function distillCandidatesDetailed(
   k = 8,
 ): DistillCandidatesResult {
   const ranked = rankCandidates(root, projects, queryFor);
+  const candidates = ranked.slice(0, k);
+  return { candidates, matched: ranked.length, omitted: Math.max(0, ranked.length - candidates.length) };
+}
+
+export async function distillCandidatesDetailedAsync(
+  root: StoreRoot,
+  projects: string[],
+  queryFor: string,
+  k = 8,
+): Promise<DistillCandidatesResult> {
+  const ranked = await rankCandidatesAsync(root, projects, queryFor);
   const candidates = ranked.slice(0, k);
   return { candidates, matched: ranked.length, omitted: Math.max(0, ranked.length - candidates.length) };
 }

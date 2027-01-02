@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { createServer } from "node:http";
 import { StoreRoot } from "../store.js";
 import { Service } from "../http.js";
-import { distillCandidates, distillCandidatesDetailed } from "../distill.js";
+import { distillCandidates, distillCandidatesDetailed, distillCandidatesDetailedAsync } from "../distill.js";
 import { hybridCandidatesDetailed } from "../distill-scheduler.js";
 
 function tmpData(): string {
@@ -99,6 +99,22 @@ test("hybridCandidatesDetailed reports the same remainder with the vector lane o
   } finally {
     if (prev === undefined) delete process.env.FD_MEMORY_EMBED;
     else process.env.FD_MEMORY_EMBED = prev;
+    rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test("async candidate scan returns the exact same result as the sync helper", async () => {
+  const data = tmpData();
+  try {
+    const root = new StoreRoot(data, "d-r6-async");
+    seed(root, 40);
+    const sync = distillCandidatesDetailed(root, ["agentA"], "巡检", 8);
+    const asyncRes = await distillCandidatesDetailedAsync(root, ["agentA"], "巡检", 8);
+    assert.deepEqual(asyncRes, sync);
+    assert.equal(asyncRes.candidates.length, 8);
+    assert.equal(asyncRes.matched, 40);
+    assert.equal(asyncRes.omitted, 32);
+  } finally {
     rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }
 });
