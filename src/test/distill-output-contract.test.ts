@@ -8,11 +8,12 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
 import { StoreRoot } from "../store.js";
+import { newPage, writePageFile } from "../okf.js";
 import { Service } from "../http.js";
 import { distillCandidates, distillCandidatesDetailed, distillCandidatesDetailedAsync } from "../distill.js";
 import { hybridCandidatesDetailed } from "../distill-scheduler.js";
@@ -114,6 +115,38 @@ test("async candidate scan returns the exact same result as the sync helper", as
     assert.equal(asyncRes.candidates.length, 8);
     assert.equal(asyncRes.matched, 40);
     assert.equal(asyncRes.omitted, 32);
+  } finally {
+    rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  }
+});
+
+test("async candidate scan yields to timers while reading a large legacy corpus", async () => {
+  const data = tmpData();
+  try {
+    const root = new StoreRoot(data, "d-r6-async-yield");
+    const dir = join(root.wikiDir, "agentA", "experiences");
+    mkdirSync(dir, { recursive: true });
+    for (let i = 0; i < 800; i++) {
+      writePageFile(
+        join(dir, `legacy_${String(i).padStart(4, "0")}.md`),
+        newPage("experience", `旧页 ${i}`, `## Task\n口径巡检 ${i}\n\n## Solution\n第 ${i} 条`, {
+          task: `口径巡检 ${i}`,
+          search_keys: ["巡检"],
+          sources: ["session:s-legacy"],
+          supersedes: [],
+        }),
+      );
+    }
+    let ticks = 0;
+    const heartbeat = setInterval(() => { ticks += 1; }, 2);
+    try {
+      const res = await distillCandidatesDetailedAsync(root, ["agentA"], "巡检", 8);
+      assert.equal(res.matched, 800, "all legacy pages scanned");
+      assert.equal(res.candidates.length, 8);
+    } finally {
+      clearInterval(heartbeat);
+    }
+    assert.ok(ticks > 0, `event loop must keep serving timers during the scan (ticks=${ticks})`);
   } finally {
     rmSync(data, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
   }

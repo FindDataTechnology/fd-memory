@@ -1,6 +1,6 @@
 {
   "schema": "memory-domain-eval/1",
-  "description": "四域真实解决方案文档快照评测：来源 fd-pages/objects/instances/<solution>/instance.json 的 blocks，按领域配方过滤后做关键词召回命中评测",
+  "description": "Domain memory recipe retrieval + end-to-end answer QA snapshots across finance/legal/erp/content/research (real solution instances with provenance hashes).",
   "domains": [
     {
       "profile": "finance-facts",
@@ -89,6 +89,32 @@
           "query": "单店金额/比率只能由三个计算器产出",
           "expected_paths": [
             "domain-eval/corpus/decisions.md"
+          ]
+        }
+      ],
+      "qa_cases": [
+        {
+          "id": "fin-qa-1",
+          "question": "对外发布具体投资建议前有什么合规要求？是否承诺收益或代客下单？",
+          "reference_answer": "对外发布具体投资建议前需持牌主体复核并承担适当性/合规责任；不承诺收益/保本/胜率，不代客下单或托管资金，交易执行归 securities-trading。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "id": "fin-qa-2",
+          "question": "单店金额或比率缺失数据时应该怎么处理？",
+          "reference_answer": "单店金额/比率只能由三个计算器产出并附公式/输入/来源；缺数据标「未取到」，禁止零填充或记忆补位；未安装计算器只能给公式骨架与待补参数。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "id": "fin-qa-3",
+          "question": "GTA 上市公司财务面板有多少变量？fd-find-data-business-mcp 有多少域工具和核心读工具？",
+          "reference_answer": "GTA 上市公司财务面板有 1,000+ 变量；fd-find-data-business-mcp 有 26 个域工具和 5 个核心读工具。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
           ]
         }
       ]
@@ -182,6 +208,33 @@
             "domain-eval/corpus/gaps.md"
           ]
         }
+      ],
+      "qa_cases": [
+        {
+          "id": "law-qa-1",
+          "question": "法律事项工作台的 Word 修订稿采用什么导出方式？为什么不做原生加载项？",
+          "reference_answer": "采用 OOXML 文件级修订稿导出（w:ins 修订、批注、引证核验表），不做 Word/WPS 原生加载项；交付物可在任意编辑器打开。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "id": "law-qa-2",
+          "question": "法律事项工作台多文件批量审查单次上限是多少格？",
+          "reference_answer": "多文件批量审查单次上限 120 格。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "id": "law-qa-3",
+          "question": "法律审查报告与修订稿需要带什么声明和复核要求？能否替代执业律师判断？",
+          "reference_answer": "需标注「AI 辅助审查材料，不构成正式法律意见」并保留人工复核门，引用前须人工复核；不替代执业律师判断，重大风险交回专业人士。",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/decisions.md"
+          ]
+        }
       ]
     },
     {
@@ -270,6 +323,34 @@
         {
           "query": "三方对账差异输出尚无独立测试样本",
           "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        }
+      ],
+      "qa_cases": [
+        {
+          "id": "erp-qa-1",
+          "question": "ERP 账本方案是否提供资金池、代收代付或分账执行？开票/税务申报是否提供？",
+          "reference_answer": "不提供资金池、代收代付或分账执行，资金走持牌通道；开票/税务申报不自研且当前不提供。",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md",
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "id": "erp-qa-2",
+          "question": "acme 租户 query_balance 实测的 1300 和 4000 科目余额分别是多少？",
+          "reference_answer": "1300 科目借/贷 50/50、余额 0；4000 科目借/贷 50/50、余额 0。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        },
+        {
+          "id": "erp-qa-3",
+          "question": "ERP 对账模板目前覆盖哪些行业？其他行业怎么办？",
+          "reference_answer": "行业模板覆盖跨境、餐饮、仓配；其他行业需做映射与模板扩展。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md",
             "domain-eval/corpus/gaps.md"
           ]
         }
@@ -372,6 +453,133 @@
           "query": "审片结论只能经 decide_event",
           "expected_paths": [
             "domain-eval/corpus/decisions.md"
+          ]
+        }
+      ],
+      "qa_cases": [
+        {
+          "id": "content-qa-1",
+          "question": "对外内容物料缺少 Brand Pack 时应该怎么处理？物料需要绑定什么？",
+          "reference_answer": "缺 Brand Pack 先交最小 v0.1 请用户确认；每条对外物料绑定 Brand Pack id@version，登记 reusedAssets[] / newAssets[]。",
+          "expected_paths": [
+            "domain-eval/corpus/capabilities.md"
+          ]
+        },
+        {
+          "id": "content-qa-2",
+          "question": "审片结论如何留档？哪些情况必须打回？",
+          "reference_answer": "审片结论只能经 decide_event 以 accepted/rejected 留档；缺 Brand Pack、泛化 AI 开场或审美闸不通过必打回，第 4 轮升级人工。",
+          "expected_paths": [
+            "domain-eval/corpus/decisions.md"
+          ]
+        },
+        {
+          "id": "content-qa-3",
+          "question": "Brand Pack finddata-tide@0.1.0 的 13 条模板里有多少可用、多少待建？官方 Logo 源文件情况如何？",
+          "reference_answer": "13 条模板中 4 条 derived 可用、9 条 to_build；官方 Logo 源文件与安全区未取得，暂用 Tide 文字字标 + 三波纹占位并请用户确认。",
+          "expected_paths": [
+            "domain-eval/corpus/evidence.md"
+          ]
+        }
+      ]
+    },
+    {
+      "profile": "research-snapshot",
+      "domain": "research",
+      "source_instance": "investment-research-solution",
+      "source_path": "fd-pages/objects/instances/investment-research-solution/instance.json",
+      "source_sha256": "1bab978bc2b1acd3322ff53012c7a1e824d49c05eaa87ac1a9d4ba37cfbef312",
+      "title": "投研时点快照：柏讯 · 商业与投研决策（investment-research-solution）",
+      "version": "1.1.2",
+      "pages": [
+        {
+          "slug": "snapshot",
+          "title": "投研时点快照 · 柏讯商业与投研决策 1.1.2",
+          "body": "as_of: 2027-01-02\nversion: 1.1.2\nstatus: review\n\n柏讯 · 商业分析围绕商业与投研决策装配信息源、分析工具与看板，覆盖单店经营、宏观/国家/区域、行业/产业链与上市公司基本面/估值/投资建议，交付可执行建议与商业计划书（对象模板 doc-business-plan@1.0.0）。",
+          "metadata": {
+            "domain": "research",
+            "relation": "snapshot",
+            "audience": "desk",
+            "as_of": "2027-01-02"
+          }
+        },
+        {
+          "slug": "revision",
+          "title": "投研快照修订记录 · 1.0.0 到 1.1.2",
+          "body": "[\n  {\n    \"version\": \"1.0.0\",\n    \"change\": \"从 packs/wire-investment-research 真源生成领域能力解决方案：6 个能力原子 + 4 个岗位档案 + 5 条证据\"\n  },\n  {\n    \"version\": \"1.1.0\",\n    \"change\": \"升级模板 doc-capability-solution@1.0.0 → doc-capability-solution@1.1.0：为能力原子补充结构化 skills/toolkits 绑定（仅绑定 skills-catalog.json 可解析的真实技能）\"\n  },\n  {\n    \"version\": \"1.1.1\",\n    \"change\": \"内容更新：能力 6 项、岗位 4 项、证据 5 条、缺口 5 条（真实技能绑定或事实口径更新，重新校验后发布）\"\n  },\n  {\n    \"version\": \"1.1.2\",\n    \"change\": \"内容更新：能力 6 项、岗位 4 项、证据 5 条、缺口 5 条（真实技能绑定或事实口径更新，重新校验后发布）\"\n  }\n]",
+          "metadata": {
+            "domain": "research",
+            "relation": "revision",
+            "audience": "desk",
+            "as_of": "2027-01-02"
+          }
+        },
+        {
+          "slug": "evidence",
+          "title": "投研快照证据 · 数据面板与工具供给",
+          "body": "[\n  {\n    \"claim\": \"fd-find-data-business-mcp 有 26 个域工具（9 源 search/read + 8 工具 daas 供给域）+ 5 个核心读工具；GTA 上市公司财务面板 1,000+ 变量；World Bank 1,499 / 统计年鉴 53,925 / GTA 1,468 / 中国城市面板 209 指标锚点\",\n    \"source\": \"packs/wire-investment-research/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"fd-vertical-packs 有 42 个垂类技能（含 mb-business-checkup、3 个计算器、餐饮/零售信号、宏观/行业链/基本面/估值/区域经济等）；DAAS 161 工具 / 9 组 / 13 产品 skill\",\n    \"source\": \"packs/wire-investment-research/01-project-canvas.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"商业分析试点 manifest 提供 info-source-dashboard / store-business-checkup / business-plan-draft 三个真实技能；已补商业计划书对象模板 doc-business-plan@1.0.0（blocks 含问题/市场/竞争/商业模式/财务假设/情景/风险/行动），模板可初始化且 schema 校验通过，但尚未用真实案例填充评审；投资建议卡端到端、回测/胜率校准未验证；小微工商登记最新 2023 批次且无关店口径\",\n    \"source\": \"pilots/ability-v1/packs/commercial-analysis/manifest.json\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"ability-v1 商业分析试点已有 7 个能力原子、3 个岗位档案及店铺装配样例，作为本 pack 的历史试点实例\",\n    \"source\": \"pilots/ability-v1/README.md\",\n    \"status\": \"source-reviewed\"\n  },\n  {\n    \"claim\": \"本机复跑 node check-pack.mjs packs/wire-investment-research 与 python3 packs/wire-investment-research/06-golden-samples/verify-golden.py 均通过（2026-12-28）\",\n    \"source\": \"packs/wire-investment-research/06-golden-samples/verify-golden.py\",\n    \"status\": \"verified\"\n  }\n]",
+          "metadata": {
+            "domain": "research",
+            "relation": "snapshot",
+            "audience": "desk",
+            "as_of": "2027-01-02"
+          }
+        },
+        {
+          "slug": "gaps",
+          "title": "投研快照缺口与边界 · 估值通道与投资建议",
+          "body": "[\n  \"商业计划书对象模板 doc-business-plan@1.0.0 已发布并可初始化校验，但仍缺用真实商业分析案例填充并评审的带日期回执；未填充前不得宣称商业计划书已端到端交付（R-02）\",\n  \"小微/单店数据为历史批次（工商最新 2023、滞后约 3 年），无注销/吊销/关店口径，无实时客流、租金与区县以下颗粒度，城市/行业均值不能套单店（R-03）\",\n  \"估值需本地 DAAS 价格/市值通道，未连接不给目标价；宏观无收益率曲线/实际利率分解/利率互换；行业链不做未上市/海外实证（R-04）\",\n  \"投资建议卡端到端、回测/胜率/置信度校准、fd-sentiment v3、fd-openbb terms、代理信号有效性均未验证；对外发布具体投资建议需持牌主体复核并承担适当性/合规责任（R-07/R-08）\",\n  \"目录金样本 domain-entry.json 仍含旧边界「不做投资建议、不给买卖指令或仓位时点」，与 v3 商业分析口径（可给建议，对外需持牌复核）冲突，需刷新源目录与快照\"\n]",
+          "metadata": {
+            "domain": "research",
+            "relation": "revision",
+            "audience": "desk",
+            "as_of": "2027-01-02"
+          }
+        }
+      ],
+      "cases": [
+        {
+          "query": "投研时点快照",
+          "expected_paths": [
+            "domain-eval/corpus/snapshot.md"
+          ]
+        },
+        {
+          "query": "修订记录",
+          "expected_paths": [
+            "domain-eval/corpus/revision.md"
+          ]
+        },
+        {
+          "query": "估值需本地 DAAS 价格/市值通道，未连接不给目标价",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
+          ]
+        }
+      ],
+      "qa_cases": [
+        {
+          "id": "res-qa-1",
+          "question": "截至 2027-01-02 的投研快照，investment-research-solution 的版本和状态是什么？",
+          "reference_answer": "版本 1.1.2，状态为 review（评审中）。",
+          "expected_paths": [
+            "domain-eval/corpus/snapshot.md"
+          ]
+        },
+        {
+          "id": "res-qa-2",
+          "question": "该投研快照从 1.0.0 到 1.1.2 的主要修订有哪些？",
+          "reference_answer": "1.0.0 从 packs/wire-investment-research 真源生成（6 个能力、4 个岗位、5 条证据）；1.1.0 升级到 doc-capability-solution@1.1.0 并补 skills/toolkits 绑定；1.1.1 与 1.1.2 做内容更新（6 能力、4 岗位、5 证据、5 缺口）并重新校验发布。",
+          "expected_paths": [
+            "domain-eval/corpus/revision.md"
+          ]
+        },
+        {
+          "id": "res-qa-3",
+          "question": "投研快照里估值目标价和对外投资建议有什么限制？",
+          "reference_answer": "估值需本地 DAAS 价格/市值通道，未连接不给目标价；对外发布具体投资建议需持牌主体复核并承担适当性/合规责任。",
+          "expected_paths": [
+            "domain-eval/corpus/gaps.md"
           ]
         }
       ]

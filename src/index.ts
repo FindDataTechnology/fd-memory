@@ -56,7 +56,7 @@ yongyi observe-replay              deliver the local observe spool after an outa
   yongyi code-index <repoDir> --root <rootKey> [--repo <name>] [--embed] [--reembed]   index a repository's symbol graph (code-repo profiles)
   yongyi code-eval <dataset.json> --root <rootKey> [--k 10] [--budget 2000] [--embed] [--as-of ISO] [--out report.json]   code retrieval ablation
   yongyi domain-eval <dataset.json> [--k 5] [--recipe-dir docs/memory-recipes] [--out report.json]   four-domain recipe recall eval
-  yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--code FILE] [--out report.json]   normalize report families into one coverage matrix
+  yongyi eval-matrix [--longmemeval FILE] [--domain FILE] [--domain-qa FILE] [--code FILE] [--out report.json]   normalize report families into one coverage matrix
   yongyi import claude-code|zcode|summary --root <rootKey> [--project P] [--dry-run] [--batch N] [--profile light|full] [--yes]
   yongyi import-retract --root <rootKey> --harness <claude-code|zcode|summary> [--dry-run]
   yongyi index --root <rootKey> [--project P]   sync cross-harness memory index
@@ -365,10 +365,12 @@ if (cmd === "serve") {
       ? "bench/longmemeval-s-qa-k10-report.json"
       : "bench/longmemeval-s-qa-report.json");
   const domain = argValue("--domain") ?? "bench/domain-eval-report.json";
+  const domainQa = argValue("--domain-qa") ?? "bench/domain-qa-report.json";
   const code = argValue("--code") ?? "bench/code-memory-live-vector-report.json";
   const report = loadEvalMatrix({
     longMemoryQa: existing(longmemeval) ? longmemeval : undefined,
     domainRetrieval: existing(domain) ? domain : undefined,
+    domainQa: existing(domainQa) ? domainQa : undefined,
     codeRetrieval: existing(code) ? code : undefined,
   });
   const outPath = argValue("--out");

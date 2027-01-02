@@ -115,6 +115,16 @@ bindings:
       返回 200，服务日志 rung=vector items=7 notes=1（ms=30863 与 95092，host load average 曾约 43，/mcp watchdog
       stalls 2–26s 放大了等待；向量逻辑正常，同步 PG/embed 等待仍是延迟边界）。
   - blueprint: memory-knowledge-fabric
+    story: us-mkf-digest-read-nonblocking
+    scenario: A2
+    tests:
+      - src/test/distill-output-contract.test.ts::async candidate scan yields to timers while reading a large legacy corpus
+    evidenceMode: real
+    note: >-
+      2027-01-02: 新增单测在临时 root 写入 800 个旧经验页，扫描期间以 2ms 心跳计时器确认事件循环仍能调度
+      （ticks>0），覆盖 800/800 匹配并返回 top-8 候选；同步 PG 等待另计（A2 范围只约束候选文件扫描）。
+      live 侧证据复用 A1 记录的 /digest 200 与 /healthz stalls=0、event_loop_max_ms 593–1130ms。
+  - blueprint: memory-knowledge-fabric
     story: us-mkf-long-term-durability
     scenario: A1
     tests:
@@ -349,15 +359,17 @@ bindings:
     story: us-mkf-domain-recipe-matrix
     scenario: A4
     tests:
-      - "src/test/domain-eval.test.ts::domain-eval ingests real four-domain solution snapshots and scores shipped recipes"
+      - "src/test/domain-eval.test.ts::domain-eval ingests real five-domain solution snapshots and scores shipped recipes"
     evidenceMode: real
     note: >-
       2027-01-01 src/domain-eval.ts adds memory-domain-eval/1: bench/domain-eval.json snapshots real solution
       documents from investment-research/law-workbench/erp/content-production instances with source_path +
       source_sha256, maps their pages to each shipped recipe's domain/relation/audience, and runs
       recallWithProfile in an isolated temp root (purged afterwards). CLI `yongyi domain-eval <dataset> --k 5
-      --out report` writes memory-domain-eval-report/1; report bench/domain-eval-report.json: 4 domains,
-      12 anchor questions, hit@1=1, hit@k=1, MRR=1, recall@k=1, admitted>=1. Honest retrieval face is only
+      --out report` writes memory-domain-eval-report/1. 2027-01-02 expands to five domains: research snapshot
+      (research-snapshot profile, snapshot/revision + desk, window 30d) adds 4 snapshot pages and 3 anchors;
+      every domain now carries 3 qa_cases validated against page slugs. Current report: 5 domains, 15 anchor
+      questions, hit@1=1, hit@k=1, MRR=1, recall@k=1, admitted>=1. Honest retrieval face is only
       "profile keyword recall (recallWithProfile)" — contiguous Chinese anchor phrases, not semantic/vector
       quality. Test 1/1 passes on Mac against real PG; source sha256 pins provenance.
   - blueprint: memory-knowledge-fabric
@@ -365,6 +377,7 @@ bindings:
     scenario: A4
     tests:
       - "src/test/eval-matrix.test.ts::eval-matrix joins LongMemEval QA, domain retrieval and code retrieval into one coverage view"
+      - "src/test/eval-matrix.test.ts::eval-matrix folds the domain QA report into coverage"
       - "src/test/eval-matrix.test.ts::eval-matrix records missing sources as coverage gaps instead of inventing metrics"
     evidenceMode: real
     note: >-
@@ -374,12 +387,15 @@ bindings:
       writes bench/memory-eval-matrix.json and computes coverage/gaps across long-memory-dialogue, finance, legal,
       erp, content, research, code. 2027-01-02 matrix regenerated against the k=10 LongMemEval report:
       long_memory_qa k=10 500 questions, 295 correct, qa_accuracy 0.590, 0 errors / 0 judge_unparsed,
-      evidence hit@k 0.962, recall@k 0.906, abstention 13/30; domain retrieval 12/12 hit@1/MRR/recall=1;
-      code retrieval active keyword+vector+graph 18 questions hit@10 0.944, NDCG@10 0.805 (Qwen/Qwen3-Embedding-8B
-      4096-dim live ablation on 257 files / 1994 symbols; gate keeps keyword+graph+vector with graph +0.067
-      marginal on keyword+vector, vector +0.368). Current coverage: long-memory-dialogue covered; finance/legal/erp/content/code
-      partial (retrieval only, domain answer QA missing); research missing. Tests 2/2 pass; `yongyi eval-matrix`
-      CLI exit 0 on current reports. Does not call models and never invents metrics for missing sources.
+      evidence hit@k 0.962, recall@k 0.906, abstention 13/30; domain retrieval 5 domains 15 questions hit@1/MRR/recall=1;
+      domain answer QA bench/domain-qa-report.json: 20 questions 19 correct, qa_accuracy 0.95, 0 errors / 0 judge_unparsed,
+      evidence_hit_rate 1 (finance/legal/erp/content/research 3/3 each; code 4/5 keyword, answer/judge deepseek-v4.1-flash,
+      prompts domain-answer-batch/1 + domain-judge-batch/1); code retrieval active keyword+vector+graph 18 questions
+      hit@10 0.944, NDCG@10 0.805 (Qwen/Qwen3-Embedding-8B 4096-dim live ablation on 257 files / 1994 symbols; gate
+      keeps keyword+graph+vector with graph +0.067 marginal on keyword+vector, vector +0.368). Current coverage: all seven
+      domains (long-memory-dialogue, finance, legal, erp, content, research, code) covered, gaps=[]; matrix regenerated
+      2027-01-02. Tests 3/3 pass; `yongyi eval-matrix` CLI exit 0 on current reports. Does not call models and never
+      invents metrics for missing sources.
   - blueprint: memory-knowledge-fabric
     story: us-mkf-frontier-score
     scenario: A3

@@ -25,6 +25,13 @@ export interface DomainEvalCase {
   expected_paths: string[];
 }
 
+export interface DomainQaCase {
+  id: string;
+  question: string;
+  reference_answer: string;
+  expected_paths: string[];
+}
+
 export interface DomainEvalDomain {
   profile: string;
   domain: string;
@@ -35,6 +42,8 @@ export interface DomainEvalDomain {
   version?: string;
   pages: DomainEvalPage[];
   cases: DomainEvalCase[];
+  /** Optional end-to-end answer-QA cases consumed by scripts/domain-qa.mjs. */
+  qa_cases?: DomainQaCase[];
 }
 
 export interface DomainEvalDataset {
