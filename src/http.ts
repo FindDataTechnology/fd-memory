@@ -124,6 +124,7 @@ export class Service {
   private vectorSyncPending = new Set<string>();
   private vectorSyncRunning = false;
   private vectorWarmTimer: NodeJS.Timeout | null = null;
+  private vectorWarmInterval: NodeJS.Timeout | null = null;
   private vectorSyncTimer: NodeJS.Timeout | null = null;
   private vectorSyncInitTimer: NodeJS.Timeout | null = null;
   private vectorSyncFollowup: NodeJS.Timeout | null = null;
@@ -422,18 +423,22 @@ export class Service {
     }
   }
 
-  /** Decode-and-cache the dominant page-vector projections a live /digest will read. */
-  private warmVectorCacheForRoot(root: StoreRoot): boolean {
+  /**
+   * Decode-and-cache the dominant page-vector projections a live /digest will
+   * read. Async: the query lane never blocks the event loop, and force=true
+   * refreshes an existing (possibly stale) projection in the background loop.
+   */
+  private async warmVectorCacheForRoot(root: StoreRoot, opts: { force?: boolean } = {}): Promise<boolean> {
     const counts = root.db.vectorModelCounts();
     if (!counts.length) return false;
     const dominant = counts.slice().sort((a, b) => b.n - a.n)[0].model;
     let warmed = false;
     if (root.db.hasPageVectorsForPageDirs(["notes"], null)) {
-      root.db.pageVectorsForPageDirs(dominant, ["notes"], null);
+      await root.db.pageVectorsForPageDirsAsync(dominant, ["notes"], null, opts);
       warmed = true;
     }
     if (root.db.hasPageVectorsForPageDirs(["facts", "experiences"], null)) {
-      root.db.pageVectorsForPageDirs(dominant, ["facts", "experiences"], null);
+      await root.db.pageVectorsForPageDirsAsync(dominant, ["facts", "experiences"], null, opts);
       warmed = true;
     }
     return warmed;
@@ -486,11 +491,11 @@ export class Service {
     return [...keys];
   }
 
-  private warmVectorCaches(): void {
+  private async warmVectorCaches(): Promise<void> {
     for (const rootKey of this.vectorScopeRoots()) {
       try {
         const root = this.rootForKey(rootKey);
-        const warmed = this.warmVectorCacheForRoot(root);
+        const warmed = await this.warmVectorCacheForRoot(root, { force: true });
         if (warmed) console.log(`[vector-warm] ${rootKey} cached`);
       } catch (e) {
         console.warn(`[vector-warm] ${rootKey} failed: ${String((e as Error)?.message ?? e)}`);
@@ -550,8 +555,18 @@ export class Service {
     const warmMsRaw = env.FD_MEMORY_VECTOR_WARM_MS;
     const warmMs = warmMsRaw === undefined || warmMsRaw === "" ? 15_000 : Number(warmMsRaw);
     if (Number.isFinite(warmMs) && warmMs >= 0) {
-      this.vectorWarmTimer = setTimeout(() => this.warmVectorCaches(), warmMs);
+      this.vectorWarmTimer = setTimeout(() => void this.warmVectorCaches(), warmMs);
       this.vectorWarmTimer.unref?.();
+    }
+    // Keep the decoded projections hot before the cache TTL expires. The warm
+    // itself runs on the async PG lane, so a refresh never stalls /digest or
+    // the event loop; a request that still sees an expired entry returns the
+    // stale rows immediately and refreshes in the background.
+    const warmIntervalRaw = env.FD_MEMORY_VECTOR_WARM_INTERVAL_MS;
+    const warmIntervalMs = warmIntervalRaw === undefined || warmIntervalRaw === "" ? 240_000 : Number(warmIntervalRaw);
+    if (Number.isFinite(warmIntervalMs) && warmIntervalMs >= 1_000) {
+      this.vectorWarmInterval = setInterval(() => void this.warmVectorCaches(), warmIntervalMs);
+      this.vectorWarmInterval.unref?.();
     }
     if (!this.vectorEmbedConfigured(env)) return;
     const intervalMs = Math.max(1_000, Number(env.FD_MEMORY_VECTOR_SYNC_INTERVAL_MS ?? 300_000) || 300_000);
@@ -2997,7 +3012,7 @@ export class Service {
       job.result = out.body;
       if (out.status === 200) {
         job.status = "done";
-        try { this.warmVectorCacheForRoot(root); } catch { /* cache warm is best-effort */ }
+        void this.warmVectorCacheForRoot(root, { force: true }).catch(() => { /* cache warm is best-effort */ });
       } else if (out.status === 413 && out.body.error === "page_cap_exceeded") {
         job.status = "failed";
         job.error = "page_cap_exceeded";

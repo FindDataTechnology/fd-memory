@@ -160,8 +160,8 @@ export async function vectorSeedCandidates(
   const scored: Array<{ rel: string; score: number }> = [];
   let scanned = 0;
   const vectors = opts.dirs && opts.dirs.length
-    ? root.db.pageVectorsForPageDirs(q.model, opts.dirs, projects)
-    : root.db.pageVectorsOnly(q.model);
+    ? await root.db.pageVectorsForPageDirsAsync(q.model, opts.dirs, projects)
+    : await root.db.pageVectorsOnlyAsync(q.model);
   for (const v of vectors) {
     if (v.vector.length !== qv.length) continue;
     scanned++;

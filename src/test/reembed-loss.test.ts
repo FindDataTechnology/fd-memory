@@ -383,6 +383,43 @@ test("page vector cache: project filtering shares one dirs projection and writes
   });
 });
 
+test("page vector cache: async cold load avoids the sync bridge and an expired entry serves stale while refreshing", async () => {
+  await withLane(null, { FD_MEMORY_VECTOR_CACHE_TTL_MS: "60" }, async ({ svc }) => {
+    const root = svc.rootForKey("d-probe");
+    const a = root.writePage("default", "notes", "a", newPage("note", "甲", "正文甲", {}));
+    root.db.setPageVector(a, "model-new", new Float32Array([1, 0]));
+    let syncVectorReads = 0;
+    const raw = root.db.db as unknown as { prepare: (sql: string) => unknown };
+    const origPrepare = raw.prepare.bind(root.db.db);
+    raw.prepare = (sql: string) => {
+      if (/^\s*SELECT\b/i.test(sql) && String(sql).includes("FROM page_vectors")) syncVectorReads += 1;
+      return origPrepare(sql);
+    };
+    const first = await root.db.pageVectorsForPageDirsAsync("model-new", ["notes"], null);
+    assert.deepEqual(first.map((r) => r.page_rel), [a]);
+    assert.equal(syncVectorReads, 0, "cold async load uses the non-blocking pg lane, not the sync bridge");
+
+    // A cross-process-style writer bypasses this RootDb's in-place cache patch.
+    const b = root.writePage("default", "notes", "b", newPage("note", "乙", "正文乙", {}));
+    const vec = new Float32Array([0, 1]);
+    root.db.db
+      .prepare("INSERT INTO page_vectors (page_rel, model, dim, vector) VALUES (?,?,?,?) ON CONFLICT(root_key, page_rel) DO UPDATE SET model=excluded.model, dim=excluded.dim, vector=excluded.vector")
+      .run(b, "model-new", 2, Buffer.from(vec.buffer, vec.byteOffset, vec.byteLength));
+    await new Promise((r) => setTimeout(r, 90));
+
+    const stale = await root.db.pageVectorsForPageDirsAsync("model-new", ["notes"], null);
+    assert.deepEqual(stale.map((r) => r.page_rel), [a], "expired cache returns its stale projection immediately");
+    for (let i = 0; i < 100; i++) {
+      await new Promise((r) => setTimeout(r, 20));
+      const after = await root.db.pageVectorsForPageDirsAsync("model-new", ["notes"], null);
+      if (after.some((r) => r.page_rel === b)) break;
+    }
+    const refreshed = await root.db.pageVectorsForPageDirsAsync("model-new", ["notes"], null);
+    assert.deepEqual(refreshed.map((r) => r.page_rel).sort(), [a, b].sort(), "background refresh swaps in the new rows");
+    assert.equal(syncVectorReads, 0, "refresh stays off the sync bridge");
+  });
+});
+
 test("vector maintenance scope: only opened roots and the allowlist by default, never every owner dir", async () => {
   const makeOwner = (data: string, rootKey: string, when: Date): void => {
     const dirs = ["", "wiki", join("wiki", "default"), join("wiki", "default", "notes")];

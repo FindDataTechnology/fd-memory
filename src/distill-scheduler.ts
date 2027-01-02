@@ -1300,7 +1300,7 @@ async function hybridRank(opts: {
     // allPageVectors() call loaded every code symbol vector (live: 2015 rows,
     // tens of MB through pg-sync = seconds per /digest) only to reject them
     // at the path regex below.
-    for (const v of root.db.pageVectorsForPageDirs(q.model, ["facts", "experiences"], projects)) {
+    for (const v of await root.db.pageVectorsForPageDirsAsync(q.model, ["facts", "experiences"], projects)) {
       if (v.vector.length !== qv.length) continue;
       const rel = v.page_rel;
       const baseId = rel.split("/").pop()?.replace(/\.md$/, "") ?? "";

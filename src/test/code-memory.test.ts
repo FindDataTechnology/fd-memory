@@ -215,7 +215,7 @@ test("memory_query profile=code-repo-kg recalls through the symbol graph and hon
         results: Array<{ ref: string; name: string; path: string; sources: string[]; via?: Array<{ relation: string; hop: number }> }>;
         mechanism: string;
         applied_mechanisms: string[];
-        code: { keyword: { tokens: string[]; candidates: number }; graph: { seeds: number; neighbors: number; hops: number; incoming: number; outgoing: number }; budget_tokens: number; used_tokens: number; repos: string[]; unindexed: boolean };
+        code: { keyword: { tokens: string[]; candidates: number }; graph: { seeds: number; neighbors: number; hops: number; incoming: number; outgoing: number; ranking?: string }; budget_tokens: number; used_tokens: number; repos: string[]; unindexed: boolean };
         truncated: boolean;
       };
       assert.equal(body.mechanism, "keyword");
@@ -246,6 +246,23 @@ test("memory_query profile=code-repo-kg recalls through the symbol graph and hon
       const other = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", repo: "nope" }) as Promise<{ content: Array<{ text: string }> }>);
       const ob = JSON.parse(other.content[0].text) as { results: unknown[]; code: { unindexed: boolean } };
       assert.equal(ob.results.length, 0);
+
+      // PPR is wired through MCP as an opt-in graph_ranking; default stays ego
+      // and invalid values fail loudly instead of silently falling back.
+      assert.equal(body.code.graph.ranking, "ego");
+      const pprRes = await (memQuery.handler({
+        q: "computeBackoff", profile: "code-repo-kg", limit: 10, graph_ranking: "ppr", graph_weight: 0.25,
+      }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      assert.equal(pprRes.isError === true, false, pprRes.content?.[0]?.text);
+      const pb = JSON.parse(pprRes.content[0].text) as { results: Array<{ name: string; sources: string[] }>; code: { graph: { ranking?: string; neighbors: number } } };
+      assert.equal(pb.code.graph.ranking, "ppr");
+      assert.ok(pb.results.some((r) => r.name === "computeBackoff"), "PPR recall keeps the keyword seed");
+      const bad = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", graph_ranking: "bogus" }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      assert.equal(bad.isError, true);
+      assert.match(bad.content[0].text, /invalid_graph_ranking/);
+      const badWeight = await (memQuery.handler({ q: "computeBackoff", profile: "code-repo-kg", graph_weight: -1 }) as Promise<{ content: Array<{ text: string }>; isError?: boolean }>);
+      assert.equal(badWeight.isError, true);
+      assert.match(badWeight.content[0].text, /invalid_graph_weight/);
     });
   } finally {
     rmSync(repoDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });

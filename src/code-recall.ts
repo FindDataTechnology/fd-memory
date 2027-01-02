@@ -62,6 +62,8 @@ export interface CodeGraphInfo {
   hops: number;
   incoming: number;
   outgoing: number;
+  /** Graph face ranking that produced this report (default ego when omitted). */
+  ranking?: "ego" | "ppr" | "legacy";
 }
 
 export interface CodeVia {
@@ -263,7 +265,7 @@ async function vectorSeed(
   const prefix = `${CODE_VECTOR_PREFIX}${repo}@`;
   const scored: Array<{ id: string; score: number }> = [];
   let scanned = 0;
-  for (const v of root.db.allPageVectors(q.model)) {
+  for (const v of await root.db.allPageVectorsAsync(q.model)) {
     if (!v.page_rel.startsWith(prefix)) continue;
     if (v.vector.length !== qv.length) continue;
     scanned++;
@@ -307,7 +309,7 @@ function graphExpand(
   let incoming = 0;
   let outgoing = 0;
   let order = 0;
-  const info: CodeGraphInfo = { seeds: seedCount, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  const info: CodeGraphInfo = { seeds: seedCount, neighbors: 0, hops: 0, incoming: 0, outgoing: 0, ranking: "legacy" };
   const edgeRank = (rel: string) => (rel === "calls" || rel === "references" ? 0 : rel === "imports" || rel === "contains" ? 1 : 2);
   for (let hop = 1; hop <= maxHops && frontier.length > 0; hop++) {
     const step: string[] = [];
@@ -399,7 +401,7 @@ function graphExpandEgo(
     .sort((a, b) => b[1].score - a[1].score || a[0].localeCompare(b[0]))
     .slice(0, Math.max(1, opts.seedLimit ?? EGO_SEED_LIMIT))
     .map(([id]) => id);
-  const info: CodeGraphInfo = { seeds: seeds.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  const info: CodeGraphInfo = { seeds: seeds.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0, ranking: "ego" };
   if (seeds.length === 0) return info;
 
   const edges = loadCodeSymbolEdges(root, repo, symbolsById);
@@ -483,7 +485,7 @@ function graphExpandPpr(
     .slice(0, Math.max(1, opts.seedLimit ?? PPR_SEED_LIMIT));
   const seedWeights: Record<string, number> = {};
   for (const [id, f] of seedEntries) seedWeights[id] = f.score;
-  const info: CodeGraphInfo = { seeds: seedEntries.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0 };
+  const info: CodeGraphInfo = { seeds: seedEntries.length, neighbors: 0, hops: 0, incoming: 0, outgoing: 0, ranking: "ppr" };
   if (seedEntries.length === 0) return info;
 
   const edges = loadCodeSymbolEdges(root, repo, symbolsById);
@@ -699,6 +701,7 @@ export async function codeRecall(args: CodeRecallArgs): Promise<CodeRecallOutcom
               hops: Math.max(graphInfo.hops, g.hops),
               incoming: graphInfo.incoming + g.incoming,
               outgoing: graphInfo.outgoing + g.outgoing,
+              ...(g.ranking ? { ranking: g.ranking } : {}),
             }
           : g;
       }

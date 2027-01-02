@@ -93,7 +93,7 @@ graphWeight?: number; // 可选：覆盖非 relational 查询的图融合权重�
 
 - 默认即 ego；回切 legacy：`codeRecall({ root, query, limit, mechanisms, repo, graphRanking: "legacy" })`。
 - 切换 PPR 对照：`codeRecall({ root, query, limit, mechanisms, repo, graphRanking: "ppr" })`，或 CLI `yongyi code-eval ... --embed --graph-ranking ppr --out report.json`（非 relational 权重可用 `--graph-weight` / `graphWeight` 覆盖；relational 固定 1）。
-- `memory_query`（MCP）当前按默认 `graphRanking: "ego"` 运行，未暴露该参数；需要对照时直接调用 `codeRecall`。
+- `memory_query`（MCP）已暴露 `graph_ranking`（`ego` 默认 / `ppr` / `legacy`）与 `graph_weight`（可选数字，需为有限非负数）；非法枚举返回 `invalid_graph_ranking`，非法权重返回 `invalid_graph_weight`。`memory_query` 的 code 结果报告实际使用的 `code.graph.ranking`，线上默认仍为 `ego`。
 
 ## 测试判据与已跑命令
 
@@ -132,4 +132,4 @@ node --test dist/test/code-ego-graph.test.js
 
 - 未在真实大型仓库（万级符号以上）上跑参数扫描/调参；默认权重、`decay=0.5`、PPR `damping=0.65`/60 次迭代是基于小样本（18 题）的取值，不宣称跨仓库最优；
 - 未修改数据库 schema 或 code-index 解析器；`code_edges` 按 repo 全量读取后交给纯函数，超大仓库的边表内存与延迟未做基准；
-- MCP `memory_query` 未暴露 `graphRanking` 开关，线上请求固定走默认 ego；PPR 尚未接入 MCP。
+- MCP `memory_query` 已接入 `graph_ranking` / `graph_weight`（默认仍 ego；非法值有命名错误），PPR 保持可选对照，未设为默认。

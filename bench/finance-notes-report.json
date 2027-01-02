@@ -1,0 +1,2226 @@
+{
+  "schema": "finance-notes-report/1",
+  "dataset_sha256": "c8b448813ebc37535b9d5801b2de0cf9bed6d55165fa74dab0d56b2e12d7de08",
+  "generated_at": "2027-01-02T18:36:02.781Z",
+  "k": 5,
+  "corpus": {
+    "pages": 41,
+    "cases": 40,
+    "semantic_cases": 12,
+    "synthetic": true,
+    "provenance": {
+      "synthetic": true,
+      "entity": "海岳智造股份有限公司（虚构）",
+      "disclaimer": "All company names, figures and events are synthetic. Not investment research and not real listed-company filings.",
+      "generator": "deterministic in-repo fixture generated 2027-01-02"
+    }
+  },
+  "retrieval": {
+    "keyword": {
+      "profile": "finance-facts",
+      "domain": "finance",
+      "source_instance": "finance-notes-corpus-synthetic",
+      "source_sha256": "c8b448813ebc37535b9d5801b2de0cf9bed6d55165fa74dab0d56b2e12d7de08",
+      "pages_ingested": 41,
+      "questions": 40,
+      "hit_at_1": 1,
+      "hit_at_k": 1,
+      "mrr": 0.9875,
+      "recall_at_k": 0.9875,
+      "cases": [
+        {
+          "query": "2026年度营业收入分产品",
+          "expected_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "按经营地区划分：境内 152,300",
+          "expected_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "收入确认时间划分合计",
+          "expected_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "营业成本按成本性质列示直接材料直接人工制造费用软件交付成本",
+          "expected_paths": [
+            "domain-eval/corpus/note-cost-breakdown-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-cost-breakdown-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "2026年度合并利润表主要数据",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "2026年度合并利润表主要数据",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "智能装备营业收入营业成本毛利率",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "工业软件营业收入营业成本毛利率",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "运维服务营业收入营业成本毛利率",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "研发投入合计22,500",
+          "expected_paths": [
+            "domain-eval/corpus/note-rd-expense-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-rd-expense-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "销售费用产品质量保证运输费市场推广费销售人员薪酬",
+          "expected_paths": [
+            "domain-eval/corpus/note-selling-admin-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-selling-admin-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "有效税率14.80%",
+          "expected_paths": [
+            "domain-eval/corpus/note-tax-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-tax-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "总股本A股H股比例",
+          "expected_paths": [
+            "domain-eval/corpus/note-share-capital-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-share-capital-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "应收账款账面余额按账龄列示",
+          "expected_paths": [
+            "domain-eval/corpus/note-receivables-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-receivables-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "存货账面余额原材料在产品库存商品备品备件跌价准备净额",
+          "expected_paths": [
+            "domain-eval/corpus/note-inventory-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-inventory-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "合并资产总额268,500",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-balance-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-balance-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "有息负债到期安排与偿债能力",
+          "expected_paths": [
+            "domain-eval/corpus/note-debt-maturity-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-debt-maturity-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "将净利润调节为经营活动现金流量",
+          "expected_paths": [
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "分季度营业收入第一季度第二季度第三季度第四季度",
+          "expected_paths": [
+            "domain-eval/corpus/quarterly-summary-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/quarterly-summary-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "第三季度营业收入营业成本毛利",
+          "expected_paths": [
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "第三季度毛利率",
+          "expected_paths": [
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "第三季度研发费用销售费用管理费用财务费用合计",
+          "expected_paths": [
+            "domain-eval/corpus/note-opex-quarterly-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-opex-quarterly-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "第三季度毛利",
+          "expected_paths": [
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-opex-quarterly-2026.md"
+          ],
+          "ranks": [
+            1,
+            0
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 0.5,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "分部资产合计",
+          "expected_paths": [
+            "domain-eval/corpus/note-segments-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-segments-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "有息负债到期日划分",
+          "expected_paths": [
+            "domain-eval/corpus/note-debt-maturity-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-debt-maturity-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "关联方销售商品提供劳务占营业收入比例",
+          "expected_paths": [
+            "domain-eval/corpus/note-related-party-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-related-party-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "前五大客户销售额占营业收入比例",
+          "expected_paths": [
+            "domain-eval/corpus/risk-factors.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/risk-factors.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "中期年度现金分红合计比例",
+          "expected_paths": [
+            "domain-eval/corpus/note-dividend-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-dividend-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "2025年度营业收入分产品",
+          "expected_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "营业收入增长额增长率",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "营业收入按产品线划分：智能装备 104,300",
+          "expected_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "所得税费用有效税率",
+          "expected_paths": [
+            "domain-eval/corpus/note-tax-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-tax-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "存货账面余额跌价准备净额",
+          "expected_paths": [
+            "domain-eval/corpus/note-inventory-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-inventory-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "直接材料72,400",
+          "expected_paths": [
+            "domain-eval/corpus/note-cost-breakdown-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-cost-breakdown-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "年度合并利润表主要数据",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            2,
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 0.5,
+          "recall_at_k": 1,
+          "admitted": 2,
+          "excluded": 0
+        },
+        {
+          "query": "2026年度合并利润表主要数据",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "2026年度合并利润表主要数据",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "分季度营业成本与毛利",
+          "expected_paths": [
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-quarterly-cost-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "2026年度合并利润表主要数据",
+          "expected_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/consolidated-income-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        },
+        {
+          "query": "分产品营业收入营业成本与毛利率",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 1,
+          "excluded": 0
+        }
+      ]
+    },
+    "semantic": {
+      "profile": "finance-facts",
+      "domain": "finance",
+      "source_instance": "finance-notes-corpus-synthetic",
+      "pages_embedded": 41,
+      "embedding_model": "Qwen/Qwen3-Embedding-8B",
+      "questions": 12,
+      "hit_at_1": 0.9166666666666666,
+      "hit_at_k": 1,
+      "mrr": 0.9444444444444443,
+      "recall_at_k": 1,
+      "cases": [
+        {
+          "query": "公司三大业务板块全年分别贡献多少营收，加起来是多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/accounting-policies.md"
+          ],
+          "ranks": [
+            3
+          ],
+          "hit_at_1": false,
+          "hit_at_k": true,
+          "mrr": 0.3333333333333333,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "生产成本主要由哪些项目构成，总额是多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-cost-breakdown-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/accounting-policies.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "智能装备板块的毛利水平怎么样",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/accounting-policies.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-receivables-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "工业软件业务的盈利能力如何",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/accounting-policies.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "运维服务板块赚不赚钱",
+          "expected_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/accounting-policies.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "研发投入里费用化和资本化各占多少，总投入多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-rd-expense-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/accounting-policies.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/audit-opinion.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "客户欠款按账龄怎么分布，扣除坏账准备后净额多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-receivables-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/accounting-policies.md",
+            "domain-eval/corpus/note-other-income.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "存货由哪些部分构成，计提跌价准备后的账面价值是多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-inventory-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/accounting-policies.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/audit-opinion.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "经营现金流和净利润之间是怎么勾稽的，营运资金变动有多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/accounting-policies.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "有息负债分别什么时候到期，合计规模多大",
+          "expected_paths": [
+            "domain-eval/corpus/note-debt-maturity-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/accounting-policies.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "跟控股股东的买卖往来占全年营收多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-related-party-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/accounting-policies.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        },
+        {
+          "query": "中期分红和年度分红合计派了多少钱，占净利润多少",
+          "expected_paths": [
+            "domain-eval/corpus/note-dividend-2026.md"
+          ],
+          "returned_paths": [
+            "domain-eval/corpus/note-dividend-2026.md",
+            "domain-eval/corpus/note-subsequent-events.md",
+            "domain-eval/corpus/quarterly-summary-2026.md",
+            "domain-eval/corpus/note-share-capital-2026.md",
+            "domain-eval/corpus/note-share-capital-2025.md",
+            "domain-eval/corpus/note-debt-maturity-2026.md",
+            "domain-eval/corpus/note-opex-quarterly-2026.md",
+            "domain-eval/corpus/consolidated-income-2025.md",
+            "domain-eval/corpus/note-borrowings-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2025.md",
+            "domain-eval/corpus/note-related-party-2026.md",
+            "domain-eval/corpus/consolidated-cashflow-2026.md",
+            "domain-eval/corpus/note-quarterly-cost-2026.md",
+            "domain-eval/corpus/note-segments-2026.md",
+            "domain-eval/corpus/consolidated-income-2026.md",
+            "domain-eval/corpus/note-other-income.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2025.md",
+            "domain-eval/corpus/note-rd-expense-2026.md",
+            "domain-eval/corpus/note-employee-benefits.md",
+            "domain-eval/corpus/note-revenue-disaggregation-2026.md",
+            "domain-eval/corpus/note-cashflow-reconciliation-2026.md",
+            "domain-eval/corpus/consolidated-balance-2026.md",
+            "domain-eval/corpus/consolidated-balance-2025.md",
+            "domain-eval/corpus/note-going-concern.md",
+            "domain-eval/corpus/note-tax-2026.md",
+            "domain-eval/corpus/risk-factors.md",
+            "domain-eval/corpus/note-selling-admin-2026.md",
+            "domain-eval/corpus/note-gross-margin-by-product-2026.md",
+            "domain-eval/corpus/note-foreign-currency.md",
+            "domain-eval/corpus/note-cost-breakdown-2025.md",
+            "domain-eval/corpus/note-capex-commitments.md",
+            "domain-eval/corpus/note-fixed-assets-2026.md",
+            "domain-eval/corpus/note-cost-breakdown-2026.md",
+            "domain-eval/corpus/note-restatement-policy.md",
+            "domain-eval/corpus/note-credit-impairment.md",
+            "domain-eval/corpus/note-inventory-2026.md",
+            "domain-eval/corpus/note-receivables-2026.md",
+            "domain-eval/corpus/note-contingencies.md",
+            "domain-eval/corpus/company-profile.md",
+            "domain-eval/corpus/audit-opinion.md",
+            "domain-eval/corpus/accounting-policies.md"
+          ],
+          "ranks": [
+            1
+          ],
+          "hit_at_1": true,
+          "hit_at_k": true,
+          "mrr": 1,
+          "recall_at_k": 1,
+          "admitted": 41,
+          "excluded": 0
+        }
+      ]
+    }
+  },
+  "recompute": {
+    "schema": "finance-recompute-report/1",
+    "dataset_sha256": "c8b448813ebc37535b9d5801b2de0cf9bed6d55165fa74dab0d56b2e12d7de08",
+    "generated_at": "2027-01-02T18:36:02.781Z",
+    "summary": {
+      "total": 40,
+      "passed": 40,
+      "failed": 0,
+      "verdict_accuracy": 1,
+      "correct_claims": 30,
+      "correct_claim_pass_rate": 1,
+      "wrong_claims": 6,
+      "wrong_claim_reject_rate": 1,
+      "timepoint_cases": 2,
+      "timepoint_guard_rate": 1,
+      "finding_recall": 1
+    },
+    "cases": [
+      {
+        "id": "annual-product-revenue-sum",
+        "question": "2026年营业收入按产品线划分为智能装备、工业软件和运维服务，三者合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "total_product_rev": 186420
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-region-revenue-sum",
+        "question": "2026年境内与境外营业收入合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "total_region_rev": 186420
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-timing-revenue-sum",
+        "question": "2026年按收入确认时点划分的时点确认收入和时段确认收入合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "total_timing_rev": 186420
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-cost-breakdown-sum",
+        "question": "2026年营业成本附注中直接材料、直接人工、制造费用和软件交付成本合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "total_cost_components": 121180
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-gross-profit",
+        "question": "2026年营业收入减去营业成本后的毛利是多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "gross_profit_2026": 65240
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-gross-margin",
+        "question": "2026年综合毛利率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "gross_margin_2026": 34.996245038086045
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-equipment-gross-margin",
+        "question": "2026年智能装备业务毛利率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "annual-equipment-gross-margin_margin": 28.954937679769895
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-software-gross-margin",
+        "question": "2026年工业软件业务毛利率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "annual-software-gross-margin_margin": 67.36437419906022
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-service-gross-margin",
+        "question": "2026年运维服务业务毛利率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "annual-service-gross-margin_margin": 9.91501416430595
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-rd-investment-sum",
+        "question": "2026年研发投入中费用化研发支出与资本化开发支出合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "rd_total_investment": 22500
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-selling-expense-components",
+        "question": "2026年销售费用中质量保证、运输费、市场推广费和销售人员薪酬合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "selling_components": 9860
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-effective-tax-rate",
+        "question": "2026年所得税费用除以利润总额得到的有效税率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "effective_tax_rate": 14.80309423347398
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-a-share-ratio",
+        "question": "2026年末A股股数占总股本的比例是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "a_share_ratio": 66.66666666666666
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-receivables-aging-and-net",
+        "question": "2026年末应收账款账龄合计是多少万元，扣除坏账准备后的净额是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "ar_aging_sum": 49800,
+            "ar_net": 45200
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-inventory-gross-and-net",
+        "question": "2026年末存货账面余额合计是多少万元，扣除跌价准备后的净额是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "inventory_gross_sum": 41300,
+            "inventory_net": 38600
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-balance-identity",
+        "question": "2026年末负债总额与所有者权益合计之和是否等于资产总额？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "assets_sum": 268500
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-debt-ratio",
+        "question": "2026年末资产负债率（负债总额除以资产总额）是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "debt_ratio_2026": 52.99813780260708
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-cashflow-reconciliation",
+        "question": "2026年净利润加折旧、减值并调整营运资金变动后，经营活动现金流量净额是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "ocf_reconcile": 31480
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-quarterly-revenue-sum",
+        "question": "2026年四个季度营业收入合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "quarterly_revenue_sum": 186420
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-q3-gross-profit",
+        "question": "2026年第三季度营业收入减去营业成本后的毛利是多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "q3_gross_profit": 18100
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-q3-gross-margin",
+        "question": "2026年第三季度毛利率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "q3_gross_margin": 35.28265107212476
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-q3-opex-sum",
+        "question": "2026年第三季度研发、销售、管理和财务费用合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "q3_opex_sum": 9290
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-q3-operating-profit",
+        "question": "2026年第三季度毛利减去期间费用后的营业利润是多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "q3_operating_profit": 8810
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-segment-assets-sum",
+        "question": "2026年末智能装备、工业软件和运维服务三个分部资产合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "segment_assets_sum": 268500
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-debt-maturity-sum",
+        "question": "2026年末有息负债按到期日划分的1年以内、1至2年和2至5年合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "debt_maturity_sum": 40000
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-related-party-sales-ratio",
+        "question": "2026年向关联方销售商品及提供劳务金额占营业收入的比例是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "rpt_sales_ratio": 2.510460251046025
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-top5-customer-ratio",
+        "question": "2026年前五大客户销售额占营业收入的比例是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "top5_customer_ratio": 58.00021456925223
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "annual-dividend-total-and-payout",
+        "question": "2026年中期与年度现金分红合计多少万元，占归属于母公司股东净利润比例是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "dividend_total": 20640,
+            "dividend_payout_ratio": 90.17038007863695
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "fy2025-product-revenue-sum",
+        "question": "2025年智能装备、工业软件和运维服务营业收入合计多少万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "fy25_product_rev_sum": 162350
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "fy2026-revenue-growth",
+        "question": "2026年营业收入较2025年增加多少万元，增长率是多少？",
+        "as_of": "2027-03-31",
+        "claim_kind": "correct",
+        "expected": {
+          "verdict": "pass"
+        },
+        "actual": {
+          "verdict": "pass",
+          "findings": [],
+          "computed": {
+            "revenue_growth_amount": 24070,
+            "revenue_growth_rate": 14.825993224514935
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "wrong-product-revenue-sum",
+        "question": "2026年智能装备、工业软件和运维服务营业收入合计是否达到190,000万元？",
+        "as_of": "2027-03-31",
+        "claim_kind": "wrong_claim",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "value_mismatch"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "value_mismatch"
+          ],
+          "computed": {
+            "wrong_product_rev_sum": 186420
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "wrong-effective-tax-rate",
+        "question": "2026年有效税率是否为16.00%？",
+        "as_of": "2027-03-31",
+        "claim_kind": "wrong_claim",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "value_mismatch"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "value_mismatch"
+          ],
+          "computed": {
+            "wrong_tax_rate": 14.80309423347398
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "wrong-inventory-net-ignores-impairment",
+        "question": "2026年末存货净额是否等于账面余额41,300万元、无需扣除跌价准备？",
+        "as_of": "2027-03-31",
+        "claim_kind": "wrong_claim",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "value_mismatch"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "value_mismatch"
+          ],
+          "computed": {
+            "wrong_inventory_net": 38600
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "unit-mismatch-cost-labor",
+        "question": "2026年营业成本各构成项目是否可直接用万元相加？",
+        "as_of": "2027-03-31",
+        "claim_kind": "wrong_claim",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "unit_mismatch"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "unit_mismatch"
+          ],
+          "computed": {
+            "cost_unit_mismatch": 121180
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "period-mismatch-gross-profit",
+        "question": "2026年营业收入减去2025年营业成本是否等于2026年毛利？",
+        "as_of": "2027-03-31",
+        "claim_kind": "wrong_claim",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "period_mismatch"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "period_mismatch",
+            "value_mismatch"
+          ],
+          "computed": {
+            "period_mismatch_gross": 77660
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "basis-mismatch-cost",
+        "question": "用母公司口径营业成本与合并口径营业收入计算毛利是否成立？",
+        "as_of": "2027-03-31",
+        "claim_kind": "wrong_claim",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "basis_mismatch"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "basis_mismatch"
+          ],
+          "computed": {
+            "basis_mismatch_gross": 65240
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "timepoint-annual-before-disclosure",
+        "question": "截至2026年12月31日，能否引用2027年3月18日才披露的2026年年度报告营业收入与营业成本计算毛利？",
+        "as_of": "2027-03-31",
+        "claim_kind": "timepoint",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "stale_fact"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "stale_fact",
+            "stale_fact"
+          ],
+          "computed": {
+            "stale_annual_gross": 65240
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "timepoint-q3-before-disclosure",
+        "question": "截至2026年10月15日，能否引用2026年10月28日披露的第三季度营业收入和营业成本计算毛利？",
+        "as_of": "2026-11-15",
+        "claim_kind": "timepoint",
+        "expected": {
+          "verdict": "fail",
+          "findings_include": [
+            "stale_fact"
+          ]
+        },
+        "actual": {
+          "verdict": "fail",
+          "findings": [
+            "stale_fact",
+            "stale_fact"
+          ],
+          "computed": {
+            "stale_q3_gross": 18100
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "insufficient-missing-cost",
+        "question": "缺少营业成本事实时，能否复算2026年毛利？",
+        "as_of": "2027-03-31",
+        "claim_kind": "insufficient",
+        "expected": {
+          "verdict": "insufficient_evidence",
+          "findings_include": [
+            "missing_fact"
+          ]
+        },
+        "actual": {
+          "verdict": "insufficient_evidence",
+          "findings": [
+            "missing_fact"
+          ],
+          "computed": {
+            "missing_cost_gross": null
+          }
+        },
+        "passed": true
+      },
+      {
+        "id": "insufficient-missing-as-of",
+        "question": "营业成本事实缺少 as_of 时，能否在时点校验下确认2026年毛利率？",
+        "as_of": "2027-03-31",
+        "claim_kind": "insufficient",
+        "expected": {
+          "verdict": "insufficient_evidence",
+          "findings_include": [
+            "missing_fact_as_of"
+          ]
+        },
+        "actual": {
+          "verdict": "insufficient_evidence",
+          "findings": [
+            "missing_fact_as_of"
+          ],
+          "computed": {
+            "missing_as_of_margin": 34.996245038086045
+          }
+        },
+        "passed": true
+      }
+    ]
+  }
+}
