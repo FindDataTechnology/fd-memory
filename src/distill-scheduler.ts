@@ -11,7 +11,7 @@
 
 import { StoreRoot } from "./store.js";
 import { TokenStore } from "./auth.js";
-import { distillCandidates, DistillCandidate } from "./distill.js";
+import { distillCandidatesDetailedAsync, DistillCandidate } from "./distill.js";
 import { HandoffRow, ObservationRow } from "./db.js";
 import { deploymentDefaults, distillEnabled } from "./policy.js";
 import { noteDistillStages, noteDistillTruncation, extractHitCeiling, noteDistill, notePromotion, notePolicyReadFailure, noteVectorEvent } from "./metrics.js";
@@ -1231,7 +1231,7 @@ async function hybridRank(opts: {
     : project === "shared" ? [project] : [project, "shared"];
   // No slice here: the caller slices once and reports what it hid (R6). A
   // count taken after `.slice(0, k)` cannot say how much was dropped.
-  const keyword = distillCandidates(root, projects, queryFor, Number.MAX_SAFE_INTEGER);
+  const keyword = (await distillCandidatesDetailedAsync(root, projects, queryFor, Number.MAX_SAFE_INTEGER)).candidates;
   // Vector lane kill switch (2026-11-18). `EMBED_DISABLED` was only honoured
   // inside the scheduler, so every /digest and /memory read still reached for
   // the embed lane and ate a 404 round-trip before falling back to keywords —

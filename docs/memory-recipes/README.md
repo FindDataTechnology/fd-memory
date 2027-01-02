@@ -98,6 +98,8 @@ yongyi domain-eval bench/domain-eval.json --k 5 --out bench/domain-eval-report.j
 
 矩阵报告落盘 `bench/memory-eval-matrix.json`；长跑 `k=10` 报告生成后无需改代码，重新执行命令即自动优先读取 k=10 报告。
 
+> 2027-01-02 冷扫描性能：`/digest` 的关键词候选扫描改走 `distillCandidatesDetailedAsync`（`fs/promises` 异步列目录/读页，`src/distill.ts`），避免旧 wiki 数千页文件同步扫描阻塞 HTTP 事件循环；同步 `distillCandidatesDetailed` 保留给 CLI/测试，异步结果与其逐项一致（`src/test/distill-output-contract.test.ts`）。
+
 ### LongMemEval-S 偏好子集消融（2027-01-01 实测）
 
 `scripts/longmemeval-qa.mjs` 增加 `--semantic`（需 `FD_MEMORY_SEMANTIC_URL` / `FD_MEMORY_SEMANTIC_KEY`，语义召回面为 LLM 查询扩展 + 重排）与 `--question-type <type>` 过滤；报告记录 `semantic`、`question_type_filter` 与 `retrieval_face`。同一 `single-session-preference` 30 题（数据集 sha256 `d6f21ea9…a442`，answer/judge 均为 `deepseek-v4.1-flash`，全部 0 error / 0 judge_unparsed）四组真实结果见 `bench/longmemeval-s-pref-ablation.json`：
